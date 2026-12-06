@@ -54,7 +54,7 @@ to I2. Ren'Py/mixed-engine roots cannot select a Unity installation adapter.
 
 `SourceDescriptor` retains its numeric `source_object` for compatibility; Ren'Py uses
 the documented not-applicable sentinel `-1`, one logical source per file. It accepts
-`protected-i2-v4`, `literal-lines-v1`, `renpy-text-v1` and `renpy-text-v2` explicitly.
+`protected-i2-v4`, `literal-lines-v1` and `renpy-text-v1` to `renpy-text-v3` explicitly.
 `result_from_report` still associates records using file/object pairs. Native Ren'Py
 staging requires a separate explicit language mapping and current approvals;
 a reader or exporter does not grant deployment.
@@ -106,7 +106,7 @@ tool calls and invalid values are rejected with bounded retries. Model output ne
 chooses a path, command, executable or interpolation expression.
 
 I2 uses `protected-i2-v4`; TextAsset uses `literal-lines-v1`; Ren'Py sources use
-`renpy-text-v1` or, for new projects, `renpy-text-v2`. I2 recognizes its tested
+`renpy-text-v1`, `renpy-text-v2` or, for new projects, `renpy-text-v3`. I2 recognizes its tested
 parameter/rich-text grammar and plural branches; these rules do not apply to Ren'Py.
 Current multilingual review checks are `review-multilingual-v6`. The implementation
 and fixtures define the authoritative grammar. Preserve line endings and exact
@@ -350,15 +350,21 @@ uses `\u000d` for carriage returns. Dialogue literals collapse raw repeated spac
 before decoding and use escaped spaces to preserve them; `old`/`new` literals use
 Python string-literal space rules. These distinct fixed grammars match the pinned
 engine. A fixed `nointeract` suffix is supported; source comments and target statements
-must have identical structure. Other escapes, triple quotes,
-expressions, other suffixes, Python, screen/style code, duplicate keys in one
-file and incomplete blocks reject the whole source set. The original bytes and
+must have identical structure. Recognised unsupported blocks are excluded whole and
+counted by kind: voice/nvl groups, `extend`, literal speaker expressions and other say
+clauses (`with`, `id`, arguments), dialogue with unsupported text syntax, and
+language `python`/`style` blocks, which are skipped as data and never run or exported.
+String pairs with unsupported text syntax or an empty key are counted alone. Excluded
+blocks still need one matching source comment per statement. Any exclusion makes the
+input partial in its report, capability evidence and staged manifest. Other escapes,
+triple quotes, unrecognised statements, duplicate keys in one file and incomplete
+blocks reject the whole source set. The original bytes and
 character spans remain in source snapshots. Native IDs must be unique across files;
 conflicting global string candidates reject extraction. Source-location comments
 grant no filesystem access. Changed dialogue structure invalidates affected approvals.
 
-Template reader bounds are 128 files, 2 MiB per file, 8 MiB total, 4,096 directory entries,
-16 directory levels and 10,000 records per file. The shared worker enforces timeout,
+Template reader bounds are 128 files, 2 MiB per file, 8 MiB total, 4,096 directories
+and `.rpy` files (50,000 entries in all), 16 directory levels and 10,000 records per file. The shared worker enforces timeout,
 cancellation and 32 MiB IPC limits; the parent reparses bounded current bytes against
 the worker result. Previously active missing templates or another active template
 language set block activation, preserving existing history instead of resetting it.
@@ -374,6 +380,10 @@ IDs use the audited canonical say/label/MD5/serial-allocation rules. Explicit li
 direct menu choices/captions use global string keys; dialogue does not fall back
 to string tables. Screens and Python blocks contribute only explicit literal `_()`
 keys. Comments, quoted examples and arbitrary literals cannot introduce statements.
+Menu headers follow the audited `menu_statement` and label-name grammar: spacing,
+continuations and bracketed arguments over several lines are accepted, only the label
+name affects identity, a non-ASCII menu label is counted like an unsupported label
+statement, and shapes that grammar rejects refuse the member with a precise reason.
 Menu say statements before choices retain implicit `nointeract`; say statements
 after choices or mixed with captions reject the set because lexical processing
 does not prove the engine's reordered serial allocation. Other suffixes, voice/nvl groups,
@@ -546,6 +556,30 @@ string blocks. Shared vectors in `tests/fixtures/renpy-format-v1.json` and
 `renpy-format-v2.json` run against the Python validator and the recipient tokenizer.
 The recipient deliberately stays stricter for ruby brackets anywhere and for UTF-16
 length limits on astral characters; these pinned cases fail closed at review time.
+
+`renpy-text-v3` is a descriptor rule that adds balanced custom text tags: dialogue uses
+`renpy-text-v3-dialogue` (v1 plus custom tags) and string keys `renpy-text-v3` (v2 plus
+custom tags). A custom tag has a name outside every built-in engine tag, so ruby,
+`plain`, `shader` and the other unsupported built-ins stay rejected, matching
+`[A-Za-z][A-Za-z0-9_]{0,31}`, and an optional ASCII value of 1-256 characters from a
+fixed set without quotes, `%`, `<`, `>`, brackets or braces. It must close explicitly in
+stack order; self-closing or unbalanced custom tags stay excluded and counted. Open and
+close tags are opaque tokens ordered with the v1 tokens, so a translation cannot drop,
+add, move or change one. Each distinct tag in a source adds the review code
+`custom_tag_review:<name>`, because the game's tag function may transform the enclosed
+text; the code needs no new review-check version, since earlier rules accept no custom
+tag. Every v1/v2 decision and token list is unchanged under v3. Readers need the rule
+before reading: extraction resolves the explicit, persisted or default rule first,
+readers accept custom tags only under v3 and declare that rule in their descriptors, and
+ingest refuses a result read under another rule. Ingesting a base reading directly into
+a new project keeps v2. New projects start with v3. Existing projects keep their rule
+until an explicit re-extraction with `--format-rules renpy-text-v3`, which follows the v2
+upgrade steps: it rechecks translations containing `{` (and, from v1, string keys with
+`%`), invalidates only those failing the new rule, records `format_rules_upgrade` and
+changes the pilot identity. Export rereads with the stored rule, packages declare
+`format_rules: renpy-text-v3`, and the recipient accepts custom tags only under that
+declaration. `tests/fixtures/renpy-format-v3.json` runs against the Python validator and
+the recipient tokenizer.
 
 ### Export and separate deployment gate
 
@@ -786,7 +820,7 @@ Items are in priority order; C1 runs alongside the others.
 | C1 Engine family matrix | A developer-side step outside the app, after explicit user authorization for each download, license activation, SDK or Editor run and synthetic-game launch: build small synthetic games with pinned official Ren'Py SDKs across 7.x and 8.x and with Unity Editor LTS versions under the user's own license (Mono first). The app itself never runs a Ren'Py launcher, compiler or translation generator. Contract digests per release become validated data with provenance, summarized in Compatibility. Only derived vectors, fingerprints and minimal synthetic data whose license permits redistribution enter the repository, with notices; engine or player binaries and Unity built-in resources never do. CI never downloads SDKs or uses real games. Acceptance: at least one pinned release per claimed family. |
 | C2 Ren'Py compiled-ID cross-check | For sources with a paired `.rpyc`, a data-only opcode scan, never unpickling, confirms that each computed dialogue ID occurs exactly once in the compiled file, using the slot and string forms C1 records per family. This is additional evidence for dialogue identity; it does not replace engine-source contracts for string keys, escapes, block grouping or source order. Sources without a paired `.rpyc` keep the current checks. Ren'Py 7 dialogue becomes readable only after C1 establishes its family, and Python 2 string semantics stay unsupported until separately verified. The persisted `renpy-script-8.1.2-v1` parser label stays unchanged as source identity, and a separate versioned dialect record names the verified family. Acceptance: synthetic vectors with a shifted serial fail. |
 | C3 Ren'Py runtime family gate | A new recipient ZIP format binds to the script-bearing files whose IDs were computed and to a runtime family whose translation loading, language selection and `.rpyc` sidecar/cache behavior C1 verified with synthetic and separately authorized pilot evidence, instead of one build string and every build file. Recipient checks still require a clean target namespace and refuse conflicts across loose files and archives. Builds that only match the static contract are reported without an installation route. Formats 1-3 keep their checks. Installation still needs the package's frozen current approvals and a reviewed create-new plan. Acceptance: synthetic recipients with the same runtime contract and unchanged script files pass; a changed loader function or script file is refused with a reason. |
-| C4 Ren'Py input breadth | Template input reports unsupported blocks such as `extend`, `voice` and `nvl clear` as counted exclusions and is never presented as complete. A new text-rule version may protect balanced unknown source tags as opaque tokens with a per-tag review diagnostic; allowlisted tags keep their pairing rules, and self-closing or unbalanced custom tags stay excluded. As in F3, existing units keep their rule until explicit re-extraction, which invalidates only affected approvals. Voice/nvl groups and say suffixes follow verified vectors. Discovery budgets count only relevant files. New snapshots store source bytes in content-addressed storage through a numbered migration; existing snapshots move only with verified byte and hash equality or stay as they are. Last, a data-only `.rpyc` reader for compiled-only games maps an allowlist of class names to plain records and never constructs objects. Acceptance: each unsupported block is counted, and tag vectors pass in the exporter and recipient validators. |
+| C4 Ren'Py input breadth | Template input reports unsupported blocks such as `extend`, `voice` and `nvl clear` as counted exclusions and is never presented as complete. A new text-rule version may protect balanced unknown source tags as opaque tokens with a per-tag review diagnostic; allowlisted tags keep their pairing rules, and self-closing or unbalanced custom tags stay excluded. As in F3, existing units keep their rule until explicit re-extraction, which invalidates only affected approvals. Voice/nvl groups and say suffixes follow verified vectors. Discovery budgets count only relevant files. New snapshots store source bytes in content-addressed storage through a numbered migration; existing snapshots move only with verified byte and hash equality or stay as they are. Last, a data-only `.rpyc` reader for compiled-only games maps an allowlist of class names to plain records and never constructs objects. Acceptance: each unsupported block is counted, and tag vectors pass in the exporter and recipient validators. **In progress: parser side and tag text rule implemented.** Template input excludes recognised unsupported blocks whole and counts them by kind (voice/nvl groups, `extend`, literal speaker expressions, `with`/`id`/argument clauses, dialogue with unsupported text syntax, and language `python`/`style` blocks skipped as data); string pairs with unsupported text or an empty key are counted alone. Excluded blocks keep the one-comment-per-statement check and unrecognised statements still refuse the file. Reports gain per-file and total `exclusion_counts` and `coverage_state: partial`, the extraction capability becomes `native_templates_extracted_partial` with `coverage=partial` and per-kind evidence, the parent re-derives the counts, staged manifests record them, the desktop says coverage is partial, and generated output must reparse without exclusions. Files without exclusions keep their previous snapshots and report keys. Original-source menu headers follow the audited `menu_statement`/label-name grammar; menu names resolve like label statements (a local name keeps the global label, an underscore name only sets the alternate, and a nested label or named menu changes the global label only for its own block, as `Lexer.subblock_lexer` does), a primary name outside the ASCII subset is counted like an unsupported label statement, and other shapes the grammar rejects refuse the member. Only the audited translatable registrations (`voice`, `voice sustain`, `nvl clear`) start a voice/nvl group, and a group ends with the block of its head; `nvl show`/`nvl hide` are ordinary statements, and an `nvl "..."` menu item is counted as an unsupported say prefix. Template comments count as generated statements only in generated voice/nvl/extend shapes, so free-text notes stay ignored. `_ren.py` prelude lines and empty literals are reported as `ignored:` evidence and never make coverage or a template report's `coverage_state` partial. `tests/fixtures/renpy-say-vectors-v1.json` pins say-clause and voice/nvl group vectors from an independent restatement of the audited ID rules for both readers; group IDs are not reproduced, since the `UserStatement` code is unaudited. Ren'Py discovery budgets count directories and script, compiled-script and archive files (templates: directories and `.rpy`); every entry still counts against hard bounds of 1,000,000 entries and 30 s (templates: 50,000), which fail closed. A `renpy-text-v3` descriptor rule protects balanced custom tags as opaque tokens with one `custom_tag_review:<name>` review code per tag ([Ren'Py text protection](#renpy-text-protection)); new projects use it, existing projects keep their rule until an explicit re-extraction that invalidates only failing translations, readers accept custom tags only under v3, and the exporter and recipient share `tests/fixtures/renpy-format-v3.json`. Read-only evidence is in [Compatibility](compatibility.md#next-support-boundary). Remaining: content-addressed snapshot storage and the `.rpyc` reader. |
 | C5 Unity content-based selection | Each bundled reader exposes a cheap static detector, and a bounded scan of serialized candidates, including StreamingAssets bundles, reports detected content without extracting it. For new selections, reader choice follows that content; company/product profiles remain hints. A different detected reader for an existing project is reported and needs explicit re-selection that preserves history. Detection never grants extraction or installation. Acceptance: a synthetic I2 object read through the type-tree path reports the same GameObject name as the managed fallback; the suspected empty-name failure, found by code reading only, is confirmed by that test first. |
 | C6 Unity static type-tree generator | `managed_schema` replaces its Unity 2017-only gate with explicit Unity version dialects. It resolves inheritance and type references across `Managed/*.dll`, Unity built-in structs, more primitives, non-int32 enums, object references, serialized references and generic fields beyond `List<T>`. It reads both I2 layout families, ScriptableObject sources and text fields of `UI.Text`, TextMeshPro and `TextMesh` in scenes and prefabs without executing game code. Exact byte consumption remains the per-object contract; unknown layouts fail with reasons. Acceptance: synthetic stub assemblies and serialized vectors per dialect, including rejected layouts. |
 | C7 Unity ABI-checked runtime | The I2 plugin's compatibility check moves from author-side game hashes to an install-time static check that every type, field and method the shipped plugin references exists in the user's assemblies with matching signatures, together with Mono x64 and loader-family checks. Payloads keep binding to the assembly hash and per-entry source hashes of the build they were extracted from. A second compiled variant covers the `LanguageSourceData` layout family. Installation rules are unchanged. Acceptance: stub assemblies that differ by one member or signature are refused with a reason. |

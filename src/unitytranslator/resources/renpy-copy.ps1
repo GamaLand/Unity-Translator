@@ -44,8 +44,11 @@ public static class RenpyCopyFormat {
   static bool Match(string value,string pattern) { return System.Text.RegularExpressions.Regex.IsMatch(value,"\\A(?:"+pattern+")\\z",System.Text.RegularExpressions.RegexOptions.CultureInvariant); }
   // renpy-text-v2 string keys: Python %-conversions, without the space flag.
   static readonly System.Text.RegularExpressions.Regex Printf=new System.Text.RegularExpressions.Regex("\\G%(?:\\([A-Za-z_][A-Za-z0-9_]{0,127}\\))?[#0+\\-]{0,8}(?:\\*|[0-9]{1,4})?(?:\\.(?:\\*|[0-9]{1,4}))?[hlL]?[diouxXeEfFgGcrsa]",System.Text.RegularExpressions.RegexOptions.CultureInvariant);
-  public static System.Collections.Generic.List<string> Tokens(string text) { return Tokens(text,false); }
-  public static System.Collections.Generic.List<string> Tokens(string text,bool printf) {
+  // renpy-text-v3: balanced custom tags with a bounded ASCII name and value; built-in names never qualify.
+  const string Builtin="b i u s alt noalt color outlinecolor size alpha cps k font a w p nw fast done image space vspace art axis clear feature horiz instance plain rb rt shader vert";
+  public static System.Collections.Generic.List<string> Tokens(string text) { return Tokens(text,false,false); }
+  public static System.Collections.Generic.List<string> Tokens(string text,bool printf) { return Tokens(text,printf,false); }
+  public static System.Collections.Generic.List<string> Tokens(string text,bool printf,bool custom) {
     if(text.Length>1000000 || text.Contains("__UT_")) throw new IOException("Invalid native text bounds");
     for(int j=0;j<text.Length;j++) {
       char c=text[j];
@@ -97,7 +100,8 @@ public static class RenpyCopyFormat {
           } else if(In(name,"w p nw fast done") && (separator<0 || (In(name,"w p") && Match(argument,"\\d+(?:\\.\\d+)?")))) { }
           else if(In(name,"image space vspace") && separator>=0 && argument.Length>0) {
             if(name!="image" && !Match(argument,"\\d+")) throw new IOException("Invalid native spacing tag");
-          } else throw new IOException("Unknown native text tag");
+          } else if(custom && !In(name,Builtin) && Match(name,"[A-Za-z][A-Za-z0-9_]{0,31}") && (separator<0 || Match(argument,"[A-Za-z0-9 _#.,:;+*/=@!?()|~-]{1,256}"))) tags.Push(name);
+          else throw new IOException("Unknown native text tag");
           if(tags.Count>32) throw new IOException("Native tag nesting exceeded");
         }
         i=end+1;
@@ -109,7 +113,8 @@ public static class RenpyCopyFormat {
     if(tags.Count!=0) throw new IOException("Native tags must close explicitly");
     return result;
   }
-  public static void Compare(string source,string target) { Compare(source,target,false); }
+  public static void Compare(string source,string target) { Compare(source,target,false,false); }
+  public static void Compare(string source,string target,bool printf) { Compare(source,target,printf,false); }
   static int Stray(string text,System.Collections.Generic.List<string> tokens) {
     int count=0; foreach(char c in text) if(c=='%') count++;
     foreach(string token in tokens) foreach(char c in token) if(c=='%') count--;
@@ -124,11 +129,11 @@ public static class RenpyCopyFormat {
     foreach(string token in tokens) if(token.StartsWith("%",StringComparison.Ordinal) && token!="%%") result.Add(token);
     return result;
   }
-  public static void Compare(string source,string target,bool printf) {
-    Same(Tokens(source,false),Tokens(target,false));
+  public static void Compare(string source,string target,bool printf,bool custom) {
+    Same(Tokens(source,false,custom),Tokens(target,false,custom));
     if(!printf) return;
     // Conversions keep their order; '%%' may move, as in Turkish '%50'.
-    var left=Tokens(source,true); var right=Tokens(target,true);
+    var left=Tokens(source,true,custom); var right=Tokens(target,true,custom);
     Same(Conversions(left),Conversions(right));
     // Same definition as the exporter: a conversion or an escaped '%%' marks a template.
     bool template=Conversions(left).Count>0 || left.Contains("%%");
@@ -208,7 +213,7 @@ function CheckNative([string]$Path) {
             $translation = [RenpyCopyFormat]::Literal($targetSay.Groups['literal'].Value,$true)
         }
         if (-not $translation.Trim()) { throw 'Native translation is empty.' }
-        [RenpyCopyFormat]::Compare($pending,$translation,($script:printfRules -and $block -ceq 'strings'))
+        [RenpyCopyFormat]::Compare($pending,$translation,($script:printfRules -and $block -ceq 'strings'),$script:customTags)
         $pending = $null; $records++; $blockRecords++
         if ($records -gt 10000) { throw 'Native record limit exceeded.' }
     }
@@ -221,10 +226,12 @@ if (-not (Test-Path -LiteralPath $manifestPath -PathType Leaf) -or (Get-Item -Li
 $manifestBytes = [IO.File]::ReadAllBytes($manifestPath)
 $manifestHash = BytesDigest $manifestBytes
 $package = [Text.Encoding]::UTF8.GetString($manifestBytes) | ConvertFrom-Json
-# Absent means renpy-text-v1; renpy-text-v2 also protects printf in string keys.
+# Absent means renpy-text-v1; renpy-text-v2 also protects printf in string keys;
+# renpy-text-v3 also accepts balanced custom tags as opaque tokens. Other values fail.
 $rulesProperty = $package.PSObject.Properties['format_rules']
-if ($null -ne $rulesProperty -and ($rulesProperty.Value -isnot [string] -or $rulesProperty.Value -cne 'renpy-text-v2')) { throw 'Unsupported native text rules.' }
+if ($null -ne $rulesProperty -and ($rulesProperty.Value -isnot [string] -or $rulesProperty.Value -cnotin @('renpy-text-v2','renpy-text-v3'))) { throw 'Unsupported native text rules.' }
 $script:printfRules = $null -ne $rulesProperty
+$script:customTags = $null -ne $rulesProperty -and $rulesProperty.Value -ceq 'renpy-text-v3'
 if ($package.format_version -eq 3 -and $package.purpose -ceq 'unitytranslator-renpy-additive') {
     $addonPath = Confined $packageRoot 'renpy-additive.ps1'
     if ((Digest $PSCommandPath) -cne $package.installer_sha256 -or (Digest $addonPath) -cne $package.addon_sha256) { throw 'Bundled installer hash mismatch.' }

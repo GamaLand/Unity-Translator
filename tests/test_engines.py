@@ -195,3 +195,42 @@ def test_cli_reports_engine_and_accepts_override(tmp_path, monkeypatch, capsys):
     summary = json.loads(capsys.readouterr().out)
     assert summary["engine_report"]["engine"] == "renpy"
     assert summary["capabilities"]["installation"]["status"] == "unsupported"
+
+
+def test_renpy_discovery_budgets_count_only_relevant_entries(tmp_path, monkeypatch):
+    paths = paths_for(tmp_path)
+    source = template(paths)
+    assets = paths.game / "game/images"
+    assets.mkdir()
+    for number in range(40):
+        (assets / f"asset{number}.png").write_bytes(b"Opaque asset")
+        (source.parent / f"font{number}.ttf").write_bytes(b"Opaque asset")
+    # Relevant: tl, images and sample directories plus one template file.
+    monkeypatch.setattr("unitytranslator.engines.MAX_ENTRIES", 4)
+    monkeypatch.setattr("unitytranslator.workers.renpy_probe.MAX_ENTRIES", 2)
+    found = renpy_inputs(paths.game)["source_candidates"]
+    assert [item["path"] for item in found] == ["game/tl/sample/dialogue.rpy"]
+    assert engine_evidence(paths.game)["engine"] == "renpy"
+    report = probe_source(paths, "game/tl/sample/dialogue.rpy", engine="renpy")
+    assert report["counts"]["records"] == 1 and len(report["excluded_files"]) == 40
+    monkeypatch.setattr("unitytranslator.engines.MAX_ENTRIES", 3)
+    with pytest.raises(ValueError, match="bounds exceeded"):
+        renpy_inputs(paths.game)
+
+
+def test_renpy_discovery_hard_entry_bounds_still_fail_closed(tmp_path, monkeypatch):
+    from unitytranslator.workers.renpy_probe import template_files
+
+    paths = paths_for(tmp_path)
+    source = template(paths)
+    for number in range(30):
+        (paths.game / f"game/asset{number}.png").write_bytes(b"Opaque asset")
+        (source.parent / f"font{number}.ttf").write_bytes(b"Opaque asset")
+    monkeypatch.setattr("unitytranslator.engines.MAX_SCANNED_ENTRIES", 20)
+    with pytest.raises(ValueError, match="bounds exceeded"):
+        renpy_inputs(paths.game)
+    with pytest.raises(ValueError, match="entry limit"):
+        engine_evidence(paths.game)
+    monkeypatch.setattr("unitytranslator.workers.renpy_probe.MAX_SCANNED_ENTRIES", 20)
+    with pytest.raises(ValueError, match="entry limit"):
+        template_files(paths.game, "game/tl/sample/dialogue.rpy")

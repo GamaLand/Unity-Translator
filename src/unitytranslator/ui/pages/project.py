@@ -175,6 +175,18 @@ class ProjectController(PageController):
     def extracted(self, command: str, result: Any) -> Completion:
         window = self.window
         window.show_capabilities(result.get("capabilities"))
+        evidence = list((result.get("capabilities") or {}).get("extraction", {}).get(
+            "evidence", ()
+        ))
+        if "coverage=partial" in evidence:
+            window.discovery.append(tr(
+                "Coverage is partial: {count} unsupported statements or blocks were "
+                "excluded and counted in the report.",
+                count=str(sum(
+                    int(item.rpartition("=")[2]) for item in evidence
+                    if item.startswith("excluded:") and item.rpartition("=")[2].isdigit()
+                )),
+            ))
         if result.get("counts", {}).get("sources"):
             window.discovery.append(tr(
                 "Verified game-text sources: {sources}. Reviewed exclusions: {excluded}. "

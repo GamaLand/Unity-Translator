@@ -1346,5 +1346,10 @@
   "The local review stopped: the model server does not support a requested option. Completed reviews were kept.": "Локальная проверка остановлена: сервер модели не поддерживает запросанную опцию. Завершенные проверки сохранены.",
   "The local review stopped because the model server reported an error. Completed reviews were kept.": "Локальная проверка остановлена из-за ошибки сервера модели. Завершенные проверки были сохранены.",
   "The open project changed during the local review check. Open the local review again.": "Открытый проект изменился во время локальной проверки. Откройте локальную проверку снова.",
-  "{p0} records have local reviewer codes (model suggestions, unverified).": "Записей с кодами локального рецензента: {p0} (предложения модели, не проверены)."
+  "{p0} records have local reviewer codes (model suggestions, unverified).": "Записей с кодами локального рецензента: {p0} (предложения модели, не проверены).",
+  "Coverage is partial: {count} unsupported statements or blocks were excluded and counted in the report.": "Охват частичный: исключено и учтено в отчёте неподдерживаемых инструкций или блоков: {count}.",
+  "Unsupported Ren'Py menu header.": "Неподдерживаемый заголовок меню Ren'Py.",
+  "Ren'Py template coverage differs from its verified sources.": "Охват шаблонов Ren'Py не совпадает с проверенными источниками.",
+  "Ren'Py sources were read under another text rule; read them again.": "Исходные файлы Ren'Py были прочитаны по другому правилу текста; перечитайте их.",
+  "Custom Ren'Py text tag {p0}: review the text it encloses": "Пользовательский тег текста Ren'Py {p0}: проверьте текст внутри него"
 }

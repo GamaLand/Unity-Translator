@@ -1,0 +1,491 @@
+{
+ "format_rules": "renpy-text-v3",
+ "cases": [
+  {
+   "source": "{shake}Run!{/shake}",
+   "target": "{shake}Koş!{/shake}",
+   "accepted": true,
+   "tokens": [
+    "{shake}",
+    "{/shake}"
+   ],
+   "note": "balanced custom tag"
+  },
+  {
+   "source": "{swap=Hi@Bye@0.5}Hello{/swap}",
+   "target": "{swap=Hi@Bye@0.5}Merhaba{/swap}",
+   "accepted": true,
+   "tokens": [
+    "{swap=Hi@Bye@0.5}",
+    "{/swap}"
+   ],
+   "note": "custom tag value is opaque source data"
+  },
+  {
+   "source": "{b}{wave}Hi{/wave}{/b} [name]",
+   "target": "{b}{wave}Selam{/wave}{/b} [name]",
+   "accepted": true,
+   "tokens": [
+    "{b}",
+    "{wave}",
+    "{/wave}",
+    "{/b}",
+    "[name]"
+   ],
+   "note": "custom inside allowlisted tag"
+  },
+  {
+   "source": "{wave}{wave}a{/wave}{/wave}",
+   "target": "{wave}{wave}b{/wave}{/wave}",
+   "accepted": true,
+   "tokens": [
+    "{wave}",
+    "{wave}",
+    "{/wave}",
+    "{/wave}"
+   ],
+   "note": "same-name nesting"
+  },
+  {
+   "source": "{B}x{/B}",
+   "target": "{B}y{/B}",
+   "accepted": true,
+   "tokens": [
+    "{B}",
+    "{/B}"
+   ],
+   "note": "names are case-sensitive; B is not built in"
+  },
+  {
+   "source": "{wave}[name]{/wave}",
+   "target": "{wave}[name]{/wave}",
+   "accepted": true,
+   "tokens": [
+    "{wave}",
+    "[name]",
+    "{/wave}"
+   ],
+   "note": "interpolation inside"
+  },
+  {
+   "source": "{glitch=a b,c:d+e*f/g=h!i?(j)|k~l-m_#.;}x{/glitch}",
+   "target": "{glitch=a b,c:d+e*f/g=h!i?(j)|k~l-m_#.;}y{/glitch}",
+   "accepted": true,
+   "tokens": [
+    "{glitch=a b,c:d+e*f/g=h!i?(j)|k~l-m_#.;}",
+    "{/glitch}"
+   ],
+   "note": "every allowed value character"
+  },
+  {
+   "source": "{taaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa}x{/taaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa}",
+   "target": "{taaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa}y{/taaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa}",
+   "accepted": true,
+   "note": "32-character name"
+  },
+  {
+   "source": [
+    [
+     "{t=",
+     1
+    ],
+    [
+     "v",
+     256
+    ],
+    [
+     "}x{/t}",
+     1
+    ]
+   ],
+   "target": [
+    [
+     "{t=",
+     1
+    ],
+    [
+     "v",
+     256
+    ],
+    [
+     "}y{/t}",
+     1
+    ]
+   ],
+   "accepted": true,
+   "note": "256-character value"
+  },
+  {
+   "source": "{wave}100%{/wave}",
+   "target": "{wave}%100{/wave}",
+   "accepted": true,
+   "tokens": [
+    "{wave}",
+    "{/wave}"
+   ],
+   "note": "dialogue has no printf"
+  },
+  {
+   "source": "{wave}%d{/wave} items",
+   "target": "{wave}%d{/wave} öğe",
+   "accepted": true,
+   "string": true,
+   "tokens": [
+    "{wave}",
+    "%d",
+    "{/wave}"
+   ],
+   "note": "string key: printf inside a custom tag"
+  },
+  {
+   "source": "{wave}%d{/wave} items",
+   "target": "{wave}{/wave} öğe",
+   "accepted": false,
+   "string": true,
+   "note": "conversion dropped"
+  },
+  {
+   "source": "{a=https://example.invalid}Link{/a}",
+   "target": "{a=https://example.invalid}Bağ{/a}",
+   "accepted": true,
+   "tokens": [
+    "{a=https://example.invalid}",
+    "{/a}"
+   ],
+   "note": "allowlisted link unchanged"
+  },
+  {
+   "source": "{shake}Run{/shake}",
+   "target": "Koş",
+   "accepted": false,
+   "note": "custom tag dropped"
+  },
+  {
+   "source": "Run",
+   "target": "{shake}Koş{/shake}",
+   "accepted": false,
+   "note": "custom tag introduced"
+  },
+  {
+   "source": "{shake}Run{/shake}",
+   "target": "{shake=1}Koş{/shake}",
+   "accepted": false,
+   "note": "value introduced"
+  },
+  {
+   "source": "{swap=a@b}x{/swap}",
+   "target": "{swap=b@a}y{/swap}",
+   "accepted": false,
+   "note": "value changed"
+  },
+  {
+   "source": "{x1}a{/x1} {x2}b{/x2}",
+   "target": "{x2}b{/x2} {x1}a{/x1}",
+   "accepted": false,
+   "note": "order changed"
+  },
+  {
+   "source": "{shake}Run{/shake}",
+   "target": "{shake}Koş",
+   "accepted": false,
+   "note": "target close removed"
+  },
+  {
+   "source": "{pause}Run",
+   "target": "{pause}Koş",
+   "accepted": false,
+   "note": "self-closing custom tag"
+  },
+  {
+   "source": "{wave}Run",
+   "target": "{wave}Koş",
+   "accepted": false,
+   "note": "unclosed custom tag"
+  },
+  {
+   "source": "Run{/wave}",
+   "target": "Koş{/wave}",
+   "accepted": false,
+   "note": "close without open"
+  },
+  {
+   "source": "{wave}Run{/wav}",
+   "target": "{wave}Koş{/wav}",
+   "accepted": false,
+   "note": "mismatched close"
+  },
+  {
+   "source": "{wave}{b}x{/wave}{/b}",
+   "target": "{wave}{b}y{/wave}{/b}",
+   "accepted": false,
+   "note": "misnested"
+  },
+  {
+   "source": "{wave}x{/b}",
+   "target": "{wave}y{/b}",
+   "accepted": false,
+   "note": "closed by an allowlisted name"
+  },
+  {
+   "source": "{t}x{/t=1}",
+   "target": "{t}y{/t=1}",
+   "accepted": false,
+   "note": "close with a value"
+  },
+  {
+   "source": "{rb}x{/rb}{rt}y{/rt}",
+   "target": "{rb}x{/rb}{rt}y{/rt}",
+   "accepted": false,
+   "note": "ruby stays unsupported"
+  },
+  {
+   "source": "{plain}x{/plain}",
+   "target": "{plain}y{/plain}",
+   "accepted": false,
+   "note": "built-in plain"
+  },
+  {
+   "source": "{shader=jitter}x{/shader}",
+   "target": "{shader=jitter}y{/shader}",
+   "accepted": false,
+   "note": "built-in shader"
+  },
+  {
+   "source": "{color=red}x{/color}",
+   "target": "{color=red}y{/color}",
+   "accepted": false,
+   "note": "allowlisted tag keeps its argument rule"
+  },
+  {
+   "source": "{b=1}x{/b}",
+   "target": "{b=1}y{/b}",
+   "accepted": false,
+   "note": "allowlisted tag keeps its pairing rule"
+  },
+  {
+   "source": "{_start}x{/_start}",
+   "target": "{_start}y{/_start}",
+   "accepted": false,
+   "note": "leading underscore"
+  },
+  {
+   "source": "{1tag}x{/1tag}",
+   "target": "{1tag}y{/1tag}",
+   "accepted": false,
+   "note": "leading digit"
+  },
+  {
+   "source": "{taaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa}x{/taaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa}",
+   "target": "{taaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa}y{/taaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa}",
+   "accepted": false,
+   "note": "33-character name"
+  },
+  {
+   "source": [
+    [
+     "{t=",
+     1
+    ],
+    [
+     "v",
+     257
+    ],
+    [
+     "}x{/t}",
+     1
+    ]
+   ],
+   "target": [
+    [
+     "{t=",
+     1
+    ],
+    [
+     "v",
+     257
+    ],
+    [
+     "}y{/t}",
+     1
+    ]
+   ],
+   "accepted": false,
+   "note": "257-character value"
+  },
+  {
+   "source": "{t=}x{/t}",
+   "target": "{t=}y{/t}",
+   "accepted": false,
+   "note": "empty value"
+  },
+  {
+   "source": "{t=a\"b}x{/t}",
+   "target": "{t=a\"b}y{/t}",
+   "accepted": false,
+   "note": "quote in value"
+  },
+  {
+   "source": "{t='a'}x{/t}",
+   "target": "{t='a'}y{/t}",
+   "accepted": false,
+   "note": "apostrophe in value"
+  },
+  {
+   "source": "{t=50%}x{/t}",
+   "target": "{t=50%}y{/t}",
+   "accepted": false,
+   "note": "percent in value"
+  },
+  {
+   "source": "{t=a<b}x{/t}",
+   "target": "{t=a<b}y{/t}",
+   "accepted": false,
+   "note": "angle bracket in value"
+  },
+  {
+   "source": "{t=ğ}x{/t}",
+   "target": "{t=ğ}y{/t}",
+   "accepted": false,
+   "note": "non-ASCII value"
+  },
+  {
+   "source": "{ğ}x{/ğ}",
+   "target": "{ğ}y{/ğ}",
+   "accepted": false,
+   "note": "non-ASCII name"
+  },
+  {
+   "source": "{t-1}x{/t-1}",
+   "target": "{t-1}y{/t-1}",
+   "accepted": false,
+   "note": "hyphen in name"
+  },
+  {
+   "source": "{=x}y{/}",
+   "target": "{=x}z{/}",
+   "accepted": false,
+   "note": "empty name"
+  },
+  {
+   "source": [
+    [
+     "{w",
+     1
+    ],
+    [
+     "{n}",
+     32
+    ],
+    [
+     "x",
+     1
+    ],
+    [
+     "{/n}",
+     32
+    ],
+    [
+     "}",
+     1
+    ]
+   ],
+   "target": [
+    [
+     "{w",
+     1
+    ],
+    [
+     "{n}",
+     32
+    ],
+    [
+     "y",
+     1
+    ],
+    [
+     "{/n}",
+     32
+    ],
+    [
+     "}",
+     1
+    ]
+   ],
+   "accepted": false,
+   "note": "brace inside a tag"
+  },
+  {
+   "source": [
+    [
+     "{n}",
+     33
+    ],
+    [
+     "x",
+     1
+    ],
+    [
+     "{/n}",
+     33
+    ]
+   ],
+   "target": [
+    [
+     "{n}",
+     33
+    ],
+    [
+     "y",
+     1
+    ],
+    [
+     "{/n}",
+     33
+    ]
+   ],
+   "accepted": false,
+   "note": "nesting limit"
+  },
+  {
+   "source": [
+    [
+     "{n}",
+     32
+    ],
+    [
+     "x",
+     1
+    ],
+    [
+     "{/n}",
+     32
+    ]
+   ],
+   "target": [
+    [
+     "{n}",
+     32
+    ],
+    [
+     "y",
+     1
+    ],
+    [
+     "{/n}",
+     32
+    ]
+   ],
+   "accepted": true,
+   "note": "nesting at the limit"
+  },
+  {
+   "source": "{{wave}} stays text",
+   "target": "{{wave}} metin",
+   "accepted": true,
+   "tokens": [
+    "{{"
+   ],
+   "note": "escaped brace is not a tag"
+  }
+ ]
+}

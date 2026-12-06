@@ -60,6 +60,7 @@ from unitytranslator.policy import GlossaryRule, PolicyStore
 from unitytranslator.portable import PortableService
 from unitytranslator.providers import LocalProvider, local_endpoint
 from unitytranslator.reader_adapters import deployment_adapter_for, result_from_report
+from unitytranslator.renpy_format import RENPY_FORMATS
 from unitytranslator.reports import job_report, save_current_quality_audit, save_job_report
 from unitytranslator.repository import REVIEW_PAGE_SIZE, ProjectRepository, now
 from unitytranslator.review_selection import (
@@ -439,7 +440,7 @@ class ApplicationSession:
             from unitytranslator.dialogue_context import DialogueContextStore
 
             DialogueContextStore(self.repo).preview(rows)
-        if any(row["format_rules"] in ("renpy-text-v1", "renpy-text-v2") for row in rows):
+        if any(row["format_rules"] in RENPY_FORMATS for row in rows):
             from unitytranslator.renpy_export import add_review_context
 
             add_review_context(self.repo, rows)
@@ -503,6 +504,8 @@ class ApplicationSession:
         self.extraction_cancelled.clear()
         self.extraction_task = asyncio.current_task()
         try:
+            # Readers apply the rule the project will hold, so v3 reads custom tags.
+            text_rules = self.repo.renpy_text_rules(data.get("format_rules"))
             report = await asyncio.to_thread(
                 probe_source,
                 self.repo.paths,
@@ -510,6 +513,7 @@ class ApplicationSession:
                 source_language=self.repo.source_language,
                 cancellation=self.extraction_cancelled.is_set,
                 engine=data.get("engine", "auto"),
+                text_rules=text_rules,
             )
             output = save_report(self.repo.paths, "extract", report)
             if self.extraction_cancelled.is_set():
@@ -804,7 +808,7 @@ class ApplicationSession:
     async def command_history(self, data: UnitPayload) -> dict[str, Any]:
         history = self.repo.history(data["unit_id"])
         attach_local_reviews(history["revisions"], self.repo, "id")
-        if self.repo.format_rules(data["unit_id"]) in ("renpy-text-v1", "renpy-text-v2"):
+        if self.repo.format_rules(data["unit_id"]) in RENPY_FORMATS:
             from unitytranslator.renpy_export import template_candidate
 
             history["template_candidate"] = template_candidate(self.repo, data["unit_id"])

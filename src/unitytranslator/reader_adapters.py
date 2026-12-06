@@ -204,16 +204,24 @@ class RenpyTemplateReader:
 
     def probe(self, context: ReaderContext, relative: str) -> ReaderProbe:
         from unitytranslator.capabilities import discovery_capabilities
+        from unitytranslator.renpy_format import reads_custom_tags
         from unitytranslator.renpy_templates import MAX_FILE_BYTES, parse_template
         from unitytranslator.worker_process import run_json_worker
-        from unitytranslator.workers.renpy_probe import template_files
+        from unitytranslator.workers.renpy_probe import (
+            template_coverage_state,
+            template_exclusions,
+            template_files,
+        )
 
+        exclusions: dict[str, dict[str, int]] = {}
         worker = (
             [sys.executable, "--renpy-worker"] if getattr(sys, "frozen", False)
             else [sys.executable, "-m", "unitytranslator.workers.renpy_probe"]
         )
+        custom = reads_custom_tags(context.text_rules)
         report = run_json_worker(
-            [*worker, str(context.game), relative, context.source_language],
+            [*worker, str(context.game), relative, context.source_language,
+             *(["--custom-tags"] if custom else [])],
             timeout=context.timeout, cancelled=context.cancelled,
         )
         if report.get("complete_source_set") is not True or report.get("adapter_id") != self.id:
@@ -235,11 +243,24 @@ class RenpyTemplateReader:
                 raw = stream.read(MAX_FILE_BYTES + 1)
             if sha256(raw).hexdigest() != report["fingerprints"][snapshot.source.source_file]:
                 raise ValueError("Ren'Py source changed before acceptance.")
-            verified = parse_template(raw, language).snapshot(
-                snapshot.source.source_file, context.source_language
-            )
+            document = parse_template(raw, language, custom_tags=custom)
+            verified = document.snapshot(snapshot.source.source_file, context.source_language)
             if verified != snapshot:
                 raise ValueError("Ren'Py records differ from their verified source snapshot.")
+            if document.exclusions:
+                exclusions[snapshot.source.source_file] = dict(document.exclusions)
+        # Counted exclusions come from the parent's own parse, never the worker's word.
+        expected_coverage = [
+            {"path": name, "kind": "native_template",
+             **({"exclusion_counts": exclusions[name]} if name in exclusions else {})}
+            for name in report["fingerprints"]
+        ]
+        if report.get("coverage") != expected_coverage or report.get(
+            "exclusion_counts"
+        ) != (template_exclusions(exclusions) if exclusions else None) or report.get(
+            "coverage_state"
+        ) != (template_coverage_state(template_exclusions(exclusions)) if exclusions else None):
+            raise ValueError("Ren'Py template coverage differs from its verified sources.")
         report["counts"] = {
             "records": len(report["units"]), "sources": len(files), "errors": 0,
             "unique_texts": len({u["source_text"] for u in report["units"]}),
@@ -263,6 +284,7 @@ class RenpyScriptReader:
 
     def probe(self, context: ReaderContext, relative: str) -> ReaderProbe:
         from unitytranslator.capabilities import discovery_capabilities
+        from unitytranslator.renpy_format import reads_custom_tags
         from unitytranslator.worker_process import run_json_worker
         from unitytranslator.workers.renpy_script_probe import (
             digest_summary,
@@ -271,6 +293,7 @@ class RenpyScriptReader:
         )
 
         anchor = _renpy_source_anchor(context)
+        custom = reads_custom_tags(context.text_rules)
         worker = (
             [sys.executable, "--renpy-script-worker"] if getattr(sys, "frozen", False)
             else [sys.executable, "-m", "unitytranslator.workers.renpy_script_probe"]
@@ -278,7 +301,8 @@ class RenpyScriptReader:
         # The worker returns only a canonical digest and counts, never the report.
         received = run_json_worker(
             [*worker, str(context.game), relative, context.source_language,
-             *(["--anchor", anchor] if anchor else []), "--digest-report"],
+             *(["--anchor", anchor] if anchor else []),
+             *(["--custom-tags"] if custom else []), "--digest-report"],
             timeout=context.timeout, cancelled=context.cancelled, max_output=64 * 1024,
         )
         if not valid_digest_summary(received):
@@ -290,6 +314,7 @@ class RenpyScriptReader:
         report = probe(
             context.game, relative, context.source_language,
             cancelled=context.cancelled, timeout=context.timeout, anchor=anchor,
+            custom_tags=custom,
         )
         local = digest_summary(report)
         if local != received:

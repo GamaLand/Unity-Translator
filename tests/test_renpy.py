@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+from pathlib import Path
 
 import httpx
 import pytest
@@ -12,7 +13,7 @@ from unitytranslator.filesystem import ProjectPaths, hash_file
 from unitytranslator.jobs import JobStore, TranslationJobService
 from unitytranslator.portable import PortableProject, PortableService
 from unitytranslator.providers import LocalProvider, ProviderError
-from unitytranslator.renpy_format import RENPY_FORMAT
+from unitytranslator.renpy_format import RENPY_FORMAT, RENPY_TAG_DIALOGUE_FORMAT
 from unitytranslator.renpy_templates import parse_template, quoted_literal, read_literal
 from unitytranslator.repository import ProjectRepository
 from unitytranslator.source_contracts import ReaderContext
@@ -94,7 +95,10 @@ def test_parser_preserves_raw_bytes_bom_comments_newlines_and_literal_spans():
 
 @pytest.mark.parametrize("raw", [
     'label start:\n    e "Hi"',
-    'translate sample python:\n    import os',
+    # Counted Python blocks end at the next top-level line; code there still fails.
+    'translate sample python:\n    import os\nimport os',
+    'translate sample python:\n    import os\ntranslate sample id:\n    # e "Hello"\n    e ""\nx',
+    'translate other python:\n    import os\ntranslate sample id:\n    # e "Hello"\n    e ""',
     'translate sample id:\n    e "target with no source"',
     'translate sample id:\n    # e "Hello"\n    other ""',
     'translate sample id:\n    # e "Hello"\n    e happy ""',
@@ -164,7 +168,7 @@ def test_worker_and_shared_review_invalidate_ambiguous_structural_changes(tmp_pa
         repo.edit(row["unit_id"], row["version"], "Merhaba [name!q].")
         row = next(row for row in repo.page() if row["unit_id"] == unit_id)
         repo.approve(row["unit_id"], row["version"])
-        assert repo.format_rules(row["unit_id"]) == RENPY_FORMAT
+        assert repo.format_rules(row["unit_id"]) == RENPY_TAG_DIALOGUE_FORMAT
     assert hash_file(source) == before
     # Source insertion changes structural context, invalidating an ambiguous slot.
     source.write_text(TEMPLATE.replace('    e ""', '    e ""\n    # e "Another"\n    e ""'))
@@ -246,13 +250,13 @@ def test_portable_roundtrip_preserves_renpy_ownership_without_local_approval(tmp
     with ProjectRepository(restored_paths) as repo:
         result = PortableService(repo).restore(value)
         assert result["local_approvals"] == 0
-        assert repo.format_rules(unit_id) == RENPY_FORMAT
+        assert repo.format_rules(unit_id) == RENPY_TAG_DIALOGUE_FORMAT
         assert repo.page()[0]["status"] != "approved"
         assert repo.db.execute("SELECT count(*) FROM snapshot_sources").fetchone()[0] == 0
         row = next(row for row in repo.page() if row["unit_id"] == unit_id)
         with pytest.raises(ValueError):
             repo.edit(unit_id, row["version"], "[inject()]")
-        assert repo.format_rules(unit_id) == RENPY_FORMAT
+        assert repo.format_rules(unit_id) == RENPY_TAG_DIALOGUE_FORMAT
         damaged = value.model_dump()
         damaged["source_descriptors"][0]["format_rules"] = "literal-lines-v1"
         with pytest.raises(ValueError, match="ownership or format"):
@@ -286,12 +290,13 @@ def test_existing_pilot_queue_translates_renpy_sources_without_granting_approval
         assert len(seen) == 2
         assert all("Ren'Py" in value["context"] for value in seen)
         assert all(row["translation"] and row["status"] != "approved" for row in repo.page())
-        # New projects use renpy-text-v2: dialogue keeps v1, string keys add printf.
+        # New projects use renpy-text-v3: string keys add printf, both add custom tags.
         for row in repo.db.execute(
             "SELECT t.metadata_json,u.original_key FROM translation_revisions t "
             "JOIN source_revisions s ON s.id=t.source_revision JOIN text_units u USING(unit_id)"
         ):
-            expected = "renpy-text-v2" if row[1].startswith("string/") else RENPY_FORMAT
+            expected = ("renpy-text-v3" if row[1].startswith("string/")
+                        else RENPY_TAG_DIALOGUE_FORMAT)
             assert json.loads(row[0])["protected_format_version"] == expected
 
 
@@ -328,8 +333,8 @@ def test_desktop_scans_selects_and_extracts_native_templates(tmp_path):
              if button.text() == tr("Read the source and extract text")).click()
         wait_for(app, lambda: window.review_model.rowCount() == 2)
         assert all(
-            row["format_rules"] == ("renpy-text-v2" if row["original_key"].startswith("string/")
-                                    else RENPY_FORMAT)
+            row["format_rules"] == ("renpy-text-v3" if row["original_key"].startswith("string/")
+                                    else RENPY_TAG_DIALOGUE_FORMAT)
             for row in window.review_model.rows
         )
         assert not errors
@@ -362,3 +367,241 @@ def test_shared_provider_uses_renpy_tokens_without_i2_plural_interpretation(inje
         assert error.value.code == "protected_content_error"
     else:
         assert asyncio.run(call)["translation"] == "Merhaba [name!q]"
+
+
+PARTIAL = '''# Synthetic fixture, not game data.
+translate sample start_plain:
+
+    # e "Plain."
+    e ""
+
+translate sample start_voice:
+
+    # voice "line.ogg"
+    # e "Voiced."
+    voice "line.ogg"
+    e ""
+
+translate sample start_nvl:
+
+    # nvl clear
+    # n "Page."
+    nvl clear
+    n ""
+
+translate sample start_more:
+
+    # extend "More."
+    extend ""
+
+translate sample start_with:
+
+    # e "Faded." with dissolve
+    e "" with dissolve
+'''
+
+
+def test_template_unsupported_blocks_are_counted_and_never_complete(tmp_path):
+    paths, source = make_game(tmp_path)
+    source.write_text(PARTIAL, encoding="utf-8")
+    before = hash_file(source)
+    extracted = extract_to_project(paths, "game/tl/sample/script.rpy")
+    assert extracted["counts"]["records"] == 1
+    extraction = extracted["capabilities"]["extraction"]
+    assert extraction["reason"] == "native_templates_extracted_partial"
+    assert tuple(extraction["evidence"]) == (
+        "coverage=partial", "excluded:extend_say=1", "excluded:unsupported_say_suffix=1",
+        "excluded:voice_or_nvl_group=2",
+    )
+    report = json.loads(Path(extracted["report"]).read_text(encoding="utf-8"))
+    assert report["coverage_state"] == "partial"
+    assert report["exclusion_counts"] == {
+        "extend_say": 1, "unsupported_say_suffix": 1, "voice_or_nvl_group": 2,
+    }
+    assert report["coverage"][0]["exclusion_counts"] == report["exclusion_counts"]
+    assert report["payloads"][0]["excluded_blocks"] == [
+        "start_voice", "start_nvl", "start_more", "start_with",
+    ]
+    assert hash_file(source) == before
+
+
+def test_complete_template_keeps_its_previous_report_shape(tmp_path):
+    paths, _ = make_game(tmp_path)
+    extracted = extract_to_project(paths, "game/tl/sample/script.rpy")
+    extraction = extracted["capabilities"]["extraction"]
+    assert extraction["reason"] == "native_templates_extracted"
+    assert list(extraction["evidence"]) == ["coverage=complete"]
+    report = json.loads(Path(extracted["report"]).read_text(encoding="utf-8"))
+    assert "coverage_state" not in report and "exclusion_counts" not in report
+    assert "exclusions" not in report["payloads"][0]
+
+
+@pytest.mark.parametrize("raw", [
+    # Arbitrary code cannot hide inside a counted block.
+    'translate sample a:\n    # voice "a.ogg"\n    # e "Hi"\n    voice "a.ogg"\n    $ run()\n',
+    # Comments and statements of an excluded block keep the generator's structure.
+    'translate sample a:\n    # voice "a.ogg"\n    # e "Hi"\n    voice "a.ogg"\n',
+    'translate sample a:\n    # e "Hi" with dissolve\n    e ""\n',
+    'translate sample a:\n    # extend "Hi"\n    e ""\n',
+    # Only excluded blocks: no supported record and no silent empty success.
+    'translate sample a:\n    # extend "Hi"\n    extend ""\n',
+])
+def test_excluded_template_blocks_still_fail_closed(raw):
+    if raw.endswith('extend ""\n'):
+        document = parse_template(raw.encode(), "sample")
+        assert not document.records and dict(document.exclusions) == {"extend_say": 1}
+        return
+    with pytest.raises(ValueError):
+        parse_template(raw.encode(), "sample")
+
+
+def test_template_folder_without_supported_records_and_duplicate_excluded_ids_refuse(tmp_path):
+    paths, source = make_game(tmp_path)
+    source.write_text('translate sample a:\n    # extend "Hi"\n    extend ""\n')
+    with pytest.raises(ValueError, match="incomplete"):
+        extract_to_project(paths, "game/tl/sample/script.rpy")
+    source.write_text(PARTIAL, encoding="utf-8")
+    source.with_name("other.rpy").write_text(
+        'translate sample start_voice:\n    # "Other"\n    ""\n', encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="Duplicate native"):
+        extract_to_project(paths, "game/tl/sample/script.rpy")
+
+
+def test_parent_rejects_worker_template_coverage_that_hides_exclusions(tmp_path, monkeypatch):
+    from unitytranslator import worker_process
+    from unitytranslator.reader_adapters import RenpyTemplateReader
+
+    paths, source = make_game(tmp_path)
+    source.write_text(PARTIAL, encoding="utf-8")
+    original = worker_process.run_json_worker
+
+    def tampered(*args, **kwargs):
+        report = original(*args, **kwargs)
+        for key in ("coverage_state", "exclusion_counts"):
+            report.pop(key)
+        report["coverage"] = [{"path": item["path"], "kind": item["kind"]}
+                              for item in report["coverage"]]
+        return report
+
+    monkeypatch.setattr(worker_process, "run_json_worker", tampered)
+    with pytest.raises(ValueError, match="coverage differs"):
+        RenpyTemplateReader().probe(
+            ReaderContext(paths.game, paths.project, "en"), "game/tl/sample/script.rpy",
+        )
+
+
+def test_partial_template_export_omits_excluded_blocks_and_records_counts(tmp_path):
+    from unitytranslator.renpy_export import export_native
+
+    paths, source = make_game(tmp_path)
+    source.write_text(PARTIAL, encoding="utf-8")
+    extract_to_project(paths, "game/tl/sample/script.rpy")
+    with ProjectRepository(paths) as repo:
+        row = next(row for row in repo.page() if row["source_text"] == "Plain.")
+        repo.edit(row["unit_id"], row["version"], "Sade.")
+        row = next(item for item in repo.page() if item["unit_id"] == row["unit_id"])
+        repo.approve(row["unit_id"], row["version"])
+        result = export_native(repo, "turkish")
+    manifest = json.loads(Path(result["manifest"]).read_text(encoding="utf-8"))
+    assert manifest["coverage_state"] == "partial"
+    assert manifest["exclusion_counts"]["voice_or_nvl_group"] == 2
+    staged = b"".join(
+        path.read_bytes() for path in
+        (paths.project / "exports").glob("renpy-*/game/tl/turkish/*.rpy")
+    )
+    assert b"start_plain" in staged
+    assert all(name not in staged for name in (b"start_voice", b"start_nvl", b"voice", b"nvl"))
+
+
+def test_template_unsupported_text_syntax_is_counted_per_pair_or_whole_block():
+    raw = '''translate sample start_ok:
+    # e "Plain."
+    e ""
+
+translate sample start_tag:
+    # e "First."
+    e ""
+    # e "Second {custom}tag{/custom}."
+    e ""
+
+translate sample strings:
+    old "Keep"
+    new ""
+    old "Size {size=-5}"
+    new ""
+    old "Later"
+    new ""
+'''
+    document = parse_template(raw.encode(), "sample")
+    assert [(r.kind, r.block, r.slot, r.source) for r in document.records] == [
+        ("dialogue", "start_ok", 0, "Plain."),
+        ("string", "strings", 0, "Keep"), ("string", "strings", 2, "Later"),
+    ]
+    assert dict(document.exclusions) == {"unsupported_text_syntax": 2}
+    assert document.excluded_blocks == ("start_tag",)
+    with pytest.raises(ValueError, match="Duplicate"):
+        parse_template((raw + '    old "Size {size=-5}"\n    new ""\n').encode(), "sample")
+
+
+def test_template_python_style_blocks_and_empty_keys_are_counted_never_read():
+    raw = '''translate sample python:
+    raise RuntimeError("NEVER EXECUTE")
+        nested = "never a record"
+# game/script.rpy:1
+translate sample style default:
+    font "never.ttf"
+
+translate sample start_ok:
+    # e "Plain."
+    e ""
+
+translate sample strings:
+    old ""
+    new ""
+    old "Keep"
+    new ""
+'''
+    document = parse_template(raw.encode(), "sample")
+    assert [(r.kind, r.slot, r.source) for r in document.records] == [
+        ("dialogue", 0, "Plain."), ("string", 1, "Keep"),
+    ]
+    assert dict(document.exclusions) == {
+        "empty_text": 1, "translate_python_block": 1, "translate_style_block": 1,
+    }
+    assert document.excluded_blocks == ()
+    only_python = parse_template(b"translate sample python:\n    import os\n", "sample")
+    assert not only_python.records
+    assert dict(only_python.exclusions) == {"translate_python_block": 1}
+
+
+@pytest.mark.parametrize("note", ["voice over here later", "extend this one", "nvl note"])
+def test_free_text_template_notes_are_not_generated_statements(note):
+    document = parse_template(f'''translate sample start_aaaa1111:
+
+    # {note}
+    # e "Hello"
+    e ""
+'''.encode(), "sample")
+    assert [(record.block, record.source) for record in document.records] == [
+        ("start_aaaa1111", "Hello"),
+    ]
+
+
+def test_template_with_only_empty_keys_is_not_partial(tmp_path):
+    paths, source = make_game(tmp_path)
+    source.write_text('''translate sample strings:
+
+    old ""
+    new ""
+
+    old "Start"
+    new ""
+''', encoding="utf-8")
+    extracted = extract_to_project(paths, "game/tl/sample/script.rpy")
+    extraction = extracted["capabilities"]["extraction"]
+    assert extraction["reason"] == "native_templates_extracted"
+    assert tuple(extraction["evidence"]) == ("coverage=complete", "ignored:empty_text=1")
+    report = json.loads(Path(extracted["report"]).read_text(encoding="utf-8"))
+    assert report["coverage_state"] == "complete"
+    assert report["exclusion_counts"] == {"empty_text": 1}

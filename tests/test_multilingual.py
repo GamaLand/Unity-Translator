@@ -106,7 +106,9 @@ def test_application_forwards_source_language_to_worker(tmp_path, monkeypatch, e
     game.mkdir()
     captured = []
 
-    def probe(paths, source, *, source_language, cancellation=None, engine="auto"):
+    def probe(
+        paths, source, *, source_language, cancellation=None, engine="auto", text_rules=None,
+    ):
         captured.append((source_language, engine))
         units = extract_i2(
             {

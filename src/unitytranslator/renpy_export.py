@@ -10,7 +10,7 @@ from weakref import WeakKeyDictionary
 
 from unitytranslator.filesystem import checked_path, hash_file
 from unitytranslator.reader_adapters import BUILTIN_READERS, result_from_report
-from unitytranslator.renpy_format import RENPY_FORMATS, unit_rules
+from unitytranslator.renpy_format import RENPY_FORMATS, reads_custom_tags, unit_rules
 from unitytranslator.renpy_say import SYNTAX_VERSION, SayShape
 from unitytranslator.renpy_templates import (
     MAX_FILE_BYTES,
@@ -201,10 +201,10 @@ def _emit(
         nonlocal lines, expected, size, string_header
         if expected:
             raw = ("\n".join(lines) + "\n").encode("utf-8")
-            output = parse_template(raw, language)
+            output = parse_template(raw, language, custom_tags=reads_custom_tags(rules))
             actual = [(r.kind, r.block, r.say_shape(), r.source, r.candidate)
                       for r in output.records]
-            if actual != expected or any(
+            if output.exclusions or actual != expected or any(
                 format_issues(old, new, rules=unit_rules(rules, kind + "/"))
                 for kind, _, _, old, new in actual
             ):
@@ -295,7 +295,10 @@ def export_native(
         raise ValueError("Export requires a different language namespace from the input templates.")
     # No database transaction is held while the isolated reader runs.
     report = BUILTIN_READERS.select((first.adapter_id,)).probe(
-        ReaderContext(repo.paths.game, repo.paths.project, repo.source_language), first.source_file,
+        ReaderContext(
+            repo.paths.game, repo.paths.project, repo.source_language,
+            text_rules=first.format_rules,
+        ), first.source_file,
     ).report
     if len({source.format_rules for source in sources}) != 1:
         raise ValueError("Active Ren'Py sources use more than one text rule.")
@@ -381,7 +384,9 @@ def export_native(
                         for key in TemplateRecord.__dataclass_fields__ if key in entry
                     })
                     for entry in snapshot.metadata["records"]
-                )) if original else parse_template(raw, input_language)
+                )) if original else parse_template(
+                    raw, input_language, custom_tags=reads_custom_tags(source.format_rules),
+                )
             )
             documents.append((source, snapshot, document))
             for record, unit in zip(document.records, snapshot.units, strict=True):
@@ -485,6 +490,10 @@ def export_native(
             manifest["dialect_evidence"] = report["dialect_evidence"]
             manifest["version_evidence"] = report["version_evidence"]
             manifest["source_resolution"] = report["source_resolution"]
+        elif "exclusion_counts" in report:
+            # Partial template input stays visibly partial in its staged evidence.
+            manifest["exclusion_counts"] = report["exclusion_counts"]
+            manifest["coverage_state"] = report["coverage_state"]
         repo.paths.write_json(pending_name + "/manifest.json", manifest)
         for name, payload in staged:
             with repo.paths.output(pending_name + "/" + name).open("rb") as reader:

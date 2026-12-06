@@ -1,0 +1,560 @@
+{
+ "contract": "renpy-symbolic-source-v1",
+ "note": "Synthetic sources only. Expected IDs come from the audited Say.get_code, encode_say_string and Restructurer.create_translate/unique_identifier rules (pinned 8.1.2.23090503 and 8.3.6.25022803 contracts). A null code marks a block whose code the subset does not reproduce (voice/nvl group statements, say arguments); such blocks are excluded and counted.",
+ "cases": [
+  {
+   "name": "plain_say_and_repeated_serial",
+   "source": [
+    "label start:",
+    "    e \"Hello.\"",
+    "    \"Narration.\"",
+    "    e \"Hello.\""
+   ],
+   "blocks": [
+    {
+     "label": "start",
+     "say": {
+      "who": "e",
+      "what": "Hello."
+     },
+     "script": "dialogue",
+     "template": "dialogue",
+     "id": "start_4e73b00f",
+     "code": "e \"Hello.\""
+    },
+    {
+     "label": "start",
+     "say": {
+      "who": "",
+      "what": "Narration."
+     },
+     "script": "dialogue",
+     "template": "dialogue",
+     "id": "start_822c98ab",
+     "code": "\"Narration.\""
+    },
+    {
+     "label": "start",
+     "say": {
+      "who": "e",
+      "what": "Hello."
+     },
+     "script": "dialogue",
+     "template": "dialogue",
+     "id": "start_4e73b00f_1",
+     "code": "e \"Hello.\""
+    }
+   ],
+   "strings": [],
+   "script_exclusions": {}
+  },
+  {
+   "name": "nointeract_and_implicit_menu_nointeract",
+   "source": [
+    "label start:",
+    "    e \"Wait.\" nointeract",
+    "    menu:",
+    "        e \"Choose.\"",
+    "        \"Yes\":",
+    "            pass"
+   ],
+   "blocks": [
+    {
+     "label": "start",
+     "say": {
+      "who": "e",
+      "what": "Wait.",
+      "interact": false
+     },
+     "script": "dialogue",
+     "template": "dialogue",
+     "id": "start_21230f2b",
+     "code": "e \"Wait.\" nointeract"
+    },
+    {
+     "label": "start",
+     "say": {
+      "who": "e",
+      "what": "Choose.",
+      "interact": false
+     },
+     "script": "dialogue",
+     "template": "dialogue",
+     "id": "start_0b1c89fc",
+     "code": "e \"Choose.\" nointeract"
+    }
+   ],
+   "strings": [
+    "Yes"
+   ],
+   "script_exclusions": {}
+  },
+  {
+   "name": "explicit_id_clause_is_preexisting",
+   "source": [
+    "label start:",
+    "    e \"Hello.\" id greet",
+    "    e \"Hello.\""
+   ],
+   "blocks": [
+    {
+     "label": "start",
+     "say": {
+      "who": "e",
+      "what": "Hello.",
+      "id": "greet"
+     },
+     "script": "dialogue",
+     "template": "unsupported_say_suffix",
+     "id": "greet",
+     "code": "e \"Hello.\" id greet"
+    },
+    {
+     "label": "start",
+     "say": {
+      "who": "e",
+      "what": "Hello."
+     },
+     "script": "dialogue",
+     "template": "dialogue",
+     "id": "start_4e73b00f",
+     "code": "e \"Hello.\""
+    }
+   ],
+   "strings": [],
+   "script_exclusions": {}
+  },
+  {
+   "name": "reordered_id_and_nointeract_clauses_are_counted",
+   "source": [
+    "label start:",
+    "    e \"Hello.\" id greet nointeract",
+    "    e \"Hello.\" nointeract"
+   ],
+   "blocks": [
+    {
+     "label": "start",
+     "say": {
+      "who": "e",
+      "what": "Hello.",
+      "id": "greet",
+      "interact": false
+     },
+     "script": "excluded",
+     "template": "unsupported_say_suffix",
+     "id": "greet",
+     "code": "e \"Hello.\" nointeract id greet"
+    },
+    {
+     "label": "start",
+     "say": {
+      "who": "e",
+      "what": "Hello.",
+      "interact": false
+     },
+     "script": "dialogue",
+     "template": "dialogue",
+     "id": "start_d858a0ec",
+     "code": "e \"Hello.\" nointeract"
+    }
+   ],
+   "strings": [],
+   "script_exclusions": {
+    "unsupported_say_suffix": 1
+   }
+  },
+  {
+   "name": "with_clauses_are_counted_and_keep_later_serials",
+   "source": [
+    "label start:",
+    "    e \"Hello.\" with dissolve",
+    "    e \"Hello.\"",
+    "    \"Narration.\" with fade"
+   ],
+   "blocks": [
+    {
+     "label": "start",
+     "say": {
+      "who": "e",
+      "what": "Hello.",
+      "with": "dissolve"
+     },
+     "script": "excluded",
+     "template": "unsupported_say_suffix",
+     "id": "start_8ccba26e",
+     "code": "e \"Hello.\" with dissolve"
+    },
+    {
+     "label": "start",
+     "say": {
+      "who": "e",
+      "what": "Hello."
+     },
+     "script": "dialogue",
+     "template": "dialogue",
+     "id": "start_4e73b00f",
+     "code": "e \"Hello.\""
+    },
+    {
+     "label": "start",
+     "say": {
+      "who": "",
+      "what": "Narration.",
+      "with": "fade"
+     },
+     "script": "excluded",
+     "template": "unsupported_say_suffix",
+     "id": "start_0c8906d8",
+     "code": "\"Narration.\" with fade"
+    }
+   ],
+   "strings": [],
+   "script_exclusions": {
+    "unsupported_say_suffix": 2
+   }
+  },
+  {
+   "name": "argument_clause_is_counted",
+   "source": [
+    "label start:",
+    "    e \"Hello.\" (multiple=2)",
+    "    e \"Hello.\""
+   ],
+   "blocks": [
+    {
+     "label": "start",
+     "say": {
+      "who": "e",
+      "what": "Hello.",
+      "arguments": true
+     },
+     "script": "excluded",
+     "template": "unsupported_say_suffix",
+     "template_code": [
+      "e \"Hello.\" (multiple=2)"
+     ],
+     "id": null,
+     "code": null
+    },
+    {
+     "label": "start",
+     "say": {
+      "who": "e",
+      "what": "Hello."
+     },
+     "script": "dialogue",
+     "template": "dialogue",
+     "id": "start_4e73b00f",
+     "code": "e \"Hello.\""
+    }
+   ],
+   "strings": [],
+   "script_exclusions": {
+    "unsupported_say_suffix": 1
+   }
+  },
+  {
+   "name": "literal_speaker_expression_is_counted",
+   "source": [
+    "label start:",
+    "    \"Narrator\" \"Hello.\"",
+    "    \"Hello.\""
+   ],
+   "blocks": [
+    {
+     "label": "start",
+     "say": {
+      "who": "\"Narrator\"",
+      "what": "Hello."
+     },
+     "script": "excluded",
+     "template": "unsupported_say_prefix",
+     "id": "start_13262cfb",
+     "code": "\"Narrator\" \"Hello.\""
+    },
+    {
+     "label": "start",
+     "say": {
+      "who": "",
+      "what": "Hello."
+     },
+     "script": "dialogue",
+     "template": "dialogue",
+     "id": "start_09e39b23",
+     "code": "\"Hello.\""
+    }
+   ],
+   "strings": [],
+   "script_exclusions": {
+    "unsupported_say_suffix": 1
+   }
+  },
+  {
+   "name": "voice_group_is_counted_and_keeps_the_plain_base",
+   "source": [
+    "label start:",
+    "    voice \"a.ogg\"",
+    "    e \"Hello.\"",
+    "    e \"Hello.\""
+   ],
+   "blocks": [
+    {
+     "label": "start",
+     "group": "voice \"a.ogg\"",
+     "say": {
+      "who": "e",
+      "what": "Hello."
+     },
+     "script": "excluded",
+     "template": "voice_or_nvl_group",
+     "id": null,
+     "code": null
+    },
+    {
+     "label": "start",
+     "say": {
+      "who": "e",
+      "what": "Hello."
+     },
+     "script": "dialogue",
+     "template": "dialogue",
+     "id": "start_4e73b00f",
+     "code": "e \"Hello.\""
+    }
+   ],
+   "strings": [],
+   "script_exclusions": {
+    "voice_or_nvl_group": 1,
+    "say_in_voice_or_nvl_group": 1
+   }
+  },
+  {
+   "name": "voice_sustain_group_is_counted",
+   "source": [
+    "label start:",
+    "    voice sustain",
+    "    e \"Hello.\"",
+    "    e \"Hello.\""
+   ],
+   "blocks": [
+    {
+     "label": "start",
+     "group": "voice sustain",
+     "say": {
+      "who": "e",
+      "what": "Hello."
+     },
+     "script": "excluded",
+     "template": "voice_or_nvl_group",
+     "id": null,
+     "code": null
+    },
+    {
+     "label": "start",
+     "say": {
+      "who": "e",
+      "what": "Hello."
+     },
+     "script": "dialogue",
+     "template": "dialogue",
+     "id": "start_4e73b00f",
+     "code": "e \"Hello.\""
+    }
+   ],
+   "strings": [],
+   "script_exclusions": {
+    "voice_or_nvl_group": 1,
+    "say_in_voice_or_nvl_group": 1
+   }
+  },
+  {
+   "name": "nvl_clear_group_is_counted_and_keeps_the_plain_base",
+   "source": [
+    "label start:",
+    "    nvl clear",
+    "    n \"Page.\"",
+    "    n \"Page.\""
+   ],
+   "blocks": [
+    {
+     "label": "start",
+     "group": "nvl clear",
+     "say": {
+      "who": "n",
+      "what": "Page."
+     },
+     "script": "excluded",
+     "template": "voice_or_nvl_group",
+     "id": null,
+     "code": null
+    },
+    {
+     "label": "start",
+     "say": {
+      "who": "n",
+      "what": "Page."
+     },
+     "script": "dialogue",
+     "template": "dialogue",
+     "id": "start_79abfe7a",
+     "code": "n \"Page.\""
+    }
+   ],
+   "strings": [],
+   "script_exclusions": {
+    "voice_or_nvl_group": 1,
+    "say_in_voice_or_nvl_group": 1
+   }
+  },
+  {
+   "name": "extend_is_counted_and_reserves_its_serial",
+   "source": [
+    "label start:",
+    "    e \"Hi.\"",
+    "    extend \"More.\"",
+    "    e \"Hi.\""
+   ],
+   "blocks": [
+    {
+     "label": "start",
+     "say": {
+      "who": "e",
+      "what": "Hi."
+     },
+     "script": "dialogue",
+     "template": "dialogue",
+     "id": "start_bd01b74b",
+     "code": "e \"Hi.\""
+    },
+    {
+     "label": "start",
+     "say": {
+      "who": "extend",
+      "what": "More."
+     },
+     "script": "excluded",
+     "template": "extend_say",
+     "id": "start_ef674d73",
+     "code": "extend \"More.\""
+    },
+    {
+     "label": "start",
+     "say": {
+      "who": "e",
+      "what": "Hi."
+     },
+     "script": "dialogue",
+     "template": "dialogue",
+     "id": "start_bd01b74b_1",
+     "code": "e \"Hi.\""
+    }
+   ],
+   "strings": [],
+   "script_exclusions": {
+    "extend_say": 1
+   }
+  },
+  {
+   "name": "menu_header_forms_accepted_by_the_engine_parser",
+   "source": [
+    "label start:",
+    "    menu :",
+    "        \"Yes\":",
+    "            e \"Picked.\"",
+    "    menu  named  (screen=\"choice\",",
+    "                  x=1) :",
+    "        e \"Asked.\"",
+    "        \"No\":",
+    "            pass",
+    "    menu \\",
+    "        :",
+    "        \"Again\":",
+    "            e \"Picked.\""
+   ],
+   "blocks": [
+    {
+     "label": "start",
+     "say": {
+      "who": "e",
+      "what": "Picked."
+     },
+     "script": "dialogue",
+     "template": "dialogue",
+     "id": "start_0aa5cf82",
+     "code": "e \"Picked.\""
+    },
+    {
+     "label": "named",
+     "say": {
+      "who": "e",
+      "what": "Asked.",
+      "interact": false
+     },
+     "script": "dialogue",
+     "template": "dialogue",
+     "id": "named_19a96531",
+     "code": "e \"Asked.\" nointeract"
+    },
+    {
+     "label": "named",
+     "say": {
+      "who": "e",
+      "what": "Picked."
+     },
+     "script": "dialogue",
+     "template": "dialogue",
+     "id": "named_0aa5cf82",
+     "code": "e \"Picked.\""
+    }
+   ],
+   "strings": [
+    "Yes",
+    "No",
+    "Again"
+   ],
+   "script_exclusions": {}
+  },
+  {
+   "name": "non_ascii_menu_label_is_counted_like_a_label",
+   "source": [
+    "label start:",
+    "    menu \u00fcber:",
+    "        \"Yes\":",
+    "            e \"Picked.\"",
+    "label after:",
+    "    e \"Picked.\""
+   ],
+   "blocks": [
+    {
+     "label": "\u00fcber",
+     "say": {
+      "who": "e",
+      "what": "Picked."
+     },
+     "script": "excluded",
+     "template": null,
+     "id": "\u00fcber_0aa5cf82",
+     "code": "e \"Picked.\""
+    },
+    {
+     "label": "after",
+     "say": {
+      "who": "e",
+      "what": "Picked."
+     },
+     "script": "dialogue",
+     "template": "dialogue",
+     "id": "after_0aa5cf82",
+     "code": "e \"Picked.\""
+    }
+   ],
+   "strings": [
+    "Yes"
+   ],
+   "script_exclusions": {
+    "unsupported_label": 1,
+    "say_without_label": 1
+   }
+  }
+ ]
+}

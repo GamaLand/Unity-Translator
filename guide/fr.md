@@ -41,9 +41,10 @@ source et cible du projet.
    Fermer l’application ou ouvrir un autre projet met en pause la tâche en cours ;
    reprenez-la explicitement. Si le serveur de modèle reste indisponible, la tâche se
    met en pause sans consommer les essais des entrées.
-   Les espaces réservés `%d`, `%s` ou `%(name)s` des textes d’interface Ren'Py doivent
-   être conservés ; les anciens projets activent ce contrôle en réextrayant avec
-   `--format-rules renpy-text-v2`.
+   Les espaces réservés `%d`, `%s` ou `%(name)s` des textes d’interface Ren'Py et les
+   balises de texte personnalisées appariées comme `{shake}…{/shake}` doivent être
+   conservés sans changement ; les anciens projets activent ces contrôles en réextrayant
+   avec `--format-rules renpy-text-v3`.
 6. **Révision :** comparez, corrigez, enregistrez puis approuvez les traductions.
    L’enregistrement d’un brouillon ne vaut pas approbation. L’approbation par page ne
    concerne que les éléments admissibles sélectionnés. Pour tout approuver, confirmez

@@ -205,8 +205,9 @@ def _probe_i2_source(
 def probe_source(
     paths: ProjectPaths, relative: str, timeout: float = 120, *, source_language: str = "en",
     cancellation: Callable[[], bool] | None = None,
-    engine: str = "auto",
+    engine: str = "auto", text_rules: str | None = None,
 ) -> dict[str, Any]:
+    """Probe one selected source; ``text_rules`` is the Ren'Py rule readers apply."""
     from unitytranslator.reader_adapters import BUILTIN_READERS
     from unitytranslator.source_contracts import ReaderContext, validate_relative_source
 
@@ -223,7 +224,8 @@ def probe_source(
     ):
         return BUILTIN_READERS.select(("renpy-templates",)).probe(
             ReaderContext(
-                paths.game, paths.project, source_language, timeout, cancellation or (lambda: False)
+                paths.game, paths.project, source_language, timeout,
+                cancellation or (lambda: False), text_rules or "",
             ), relative,
         ).report
     if (
@@ -234,7 +236,8 @@ def probe_source(
     ):
         return BUILTIN_READERS.select(("renpy-scripts",)).probe(
             ReaderContext(
-                paths.game, paths.project, source_language, timeout, cancellation or (lambda: False)
+                paths.game, paths.project, source_language, timeout,
+                cancellation or (lambda: False), text_rules or "",
             ), relative,
         ).report
     if source.name.lower().endswith("_ren.py"):
@@ -318,8 +321,10 @@ def extract_to_project(
 ) -> dict[str, Any]:
     # Hold the writer lock during extraction, but no transaction while the worker runs.
     with ProjectRepository(paths) as repository:
+        # Readers apply the rule the project will hold, so v3 reads custom tags.
         report = probe_source(
-            paths, relative, source_language=repository.source_language, engine=engine
+            paths, relative, source_language=repository.source_language, engine=engine,
+            text_rules=repository.renpy_text_rules(format_rules),
         )
         output = save_report(paths, "extract", report)
         if report["extraction"] != "supported":

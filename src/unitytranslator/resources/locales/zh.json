@@ -1346,5 +1346,10 @@
   "The local review stopped: the model server does not support a requested option. Completed reviews were kept.": "本地审核已停止：模型服务器不支持所请求的选项。已完成的审核已保留。",
   "The local review stopped because the model server reported an error. Completed reviews were kept.": "由于模型服务器报错，本地审核已停止。已完成的审核内容已保留。",
   "The open project changed during the local review check. Open the local review again.": "在进行本地审查检查时，已打开的项目发生了变化。请重新打开本地审查。",
-  "{p0} records have local reviewer codes (model suggestions, unverified).": "{p0} 条记录带有本地审核员代码（模型建议，未经验证）。"
+  "{p0} records have local reviewer codes (model suggestions, unverified).": "{p0} 条记录带有本地审核员代码（模型建议，未经验证）。",
+  "Coverage is partial: {count} unsupported statements or blocks were excluded and counted in the report.": "覆盖不完整：已排除 {count} 个不受支持的语句或块，并计入报告。",
+  "Unsupported Ren'Py menu header.": "不支持的 Ren'Py 菜单标题。",
+  "Ren'Py template coverage differs from its verified sources.": "Ren'Py 模板覆盖范围与已验证的来源不一致。",
+  "Ren'Py sources were read under another text rule; read them again.": "Ren'Py 源码曾按另一种文本规则读取；请重新读取。",
+  "Custom Ren'Py text tag {p0}: review the text it encloses": "自定义 Ren'Py 文本标签 {p0}：请检查其包含的文本"
 }

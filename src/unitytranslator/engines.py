@@ -11,10 +11,19 @@ from unitytranslator.filesystem import checked_path
 from unitytranslator.renpy_archive import inspect_archive
 
 ENGINES = ("auto", "unity", "renpy")
+# Budgets count relevant entries only: directories and script, compiled-script and
+# archive files. Assets cannot exhaust them, but every entry still counts against a
+# separate hard bound and the time limit, so scans stay bounded and fail closed.
 MAX_ENTRIES = 20000
+MAX_SCANNED_ENTRIES = 1_000_000
 MAX_DEPTH = 32
-MAX_SECONDS = 5.0
+MAX_SECONDS = 30.0
 MAX_HEADER_BYTES = 8192
+RENPY_SUFFIXES = (".rpy", ".rpyc", ".rpa")
+
+
+def renpy_relevant(name: str) -> bool:
+    return Path(name).suffix.lower() in RENPY_SUFFIXES or name.lower().endswith("_ren.py")
 
 
 def engine_evidence(game: Path, selection: str = "auto") -> dict[str, Any]:
@@ -25,7 +34,7 @@ def engine_evidence(game: Path, selection: str = "auto") -> dict[str, Any]:
     hints: list[dict[str, str]] = []
     with os.scandir(game) as entries:
         for index, entry in enumerate(entries):
-            if index >= MAX_ENTRIES:
+            if index >= MAX_SCANNED_ENTRIES:
                 raise ValueError("Engine discovery entry limit exceeded.")
             if entry.name.endswith("_Data") or entry.name == "renpy":
                 path = checked_path(Path(entry.path))
@@ -41,13 +50,15 @@ def engine_evidence(game: Path, selection: str = "auto") -> dict[str, Any]:
         hints.append({"engine": "renpy", "path": "game/tl", "kind": "directory_hint"})
     content = checked_path(game / "game")
     if content.is_dir():
+        relevant = 0
         with os.scandir(content) as entries:
             for index, entry in enumerate(entries):
-                if index >= MAX_ENTRIES:
+                if index >= MAX_SCANNED_ENTRIES:
                     raise ValueError("Engine discovery entry limit exceeded.")
-                if Path(entry.name).suffix.lower() in (".rpy", ".rpyc", ".rpa") or (
-                    entry.name.lower().endswith("_ren.py")
-                ):
+                if renpy_relevant(entry.name):
+                    relevant += 1
+                    if relevant > MAX_ENTRIES:
+                        raise ValueError("Engine discovery entry limit exceeded.")
                     path = checked_path(Path(entry.path))
                     if path.is_file():
                         hints.append({
@@ -74,13 +85,13 @@ def renpy_inputs(game: Path) -> dict[str, Any]:
     containers: set[str] = set()
     started = time.monotonic()
     pending = [(root, 0)] if root.is_dir() else []
-    seen = 0
+    seen, scanned = 0, 0
     while pending:
         directory, depth = pending.pop()
         with os.scandir(checked_path(directory)) as entries:
             for entry in entries:
-                seen += 1
-                if seen > MAX_ENTRIES or time.monotonic() - started > MAX_SECONDS:
+                scanned += 1
+                if scanned > MAX_SCANNED_ENTRIES or time.monotonic() - started > MAX_SECONDS:
                     raise ValueError("Ren'Py discovery bounds exceeded; no complete scan produced.")
                 info = entry.stat(follow_symlinks=False)
                 if entry.is_symlink() or getattr(info, "st_file_attributes", 0) & (
@@ -90,10 +101,11 @@ def renpy_inputs(game: Path) -> dict[str, Any]:
                 directory_entry = entry.is_dir(follow_symlinks=False)
                 suffix = Path(entry.name).suffix.lower()
                 python_dialect = entry.name.lower().endswith("_ren.py")
-                if not directory_entry and suffix not in (".rpy", ".rpyc", ".rpa") and not (
-                    python_dialect
-                ):
+                if not directory_entry and not renpy_relevant(entry.name):
                     continue
+                seen += 1
+                if seen > MAX_ENTRIES:
+                    raise ValueError("Ren'Py discovery bounds exceeded; no complete scan produced.")
                 # The parent directory and direct entry metadata are checked once.
                 # Hints grant no authority: readers recheck full paths before opening
                 # source bytes, and archive inspection below does the same.

@@ -15,7 +15,7 @@ from hashlib import md5, sha256
 from typing import Any
 
 from unitytranslator.diagnostics import Diagnostic
-from unitytranslator.renpy_format import tokens
+from unitytranslator.renpy_format import RENPY_FORMAT, RENPY_TAG_FORMAT, tokens
 from unitytranslator.renpy_python import (
     PYTHON_BLOCKS_V1,
     PYTHON_BLOCKS_V2,
@@ -42,7 +42,14 @@ SOURCE_NAMESPACE = "source_template"
 _LABEL = re.compile(r"label ([A-Za-z_]\w*(?:\.[A-Za-z_]\w*)?|\.[A-Za-z_]\w*)"
                     r"(?:\([\s\S]*\))?( hide)?:\s*$", re.ASCII)
 _LABEL_NAME = r"[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)?|\.[A-Za-z_]\w*"
-_MENU = re.compile(r"menu(?: (" + _LABEL_NAME + r"))?(?: *\([\s\S]*\))?:\s*$", re.ASCII)
+_ASCII_LABEL = re.compile(_LABEL_NAME, re.ASCII)
+# Audited Lexer.label_name over Lexer.word: a word, optionally ".word", or ".word";
+# Lexer.match skips whitespace and backslash-newline continuations between parts.
+_ENGINE_WORD = r"[A-Za-z_\u00a0-\ufffd][0-9A-Za-z_\u00a0-\ufffd]*"
+_ENGINE_SPACE = r"(?:\s|\\\r?\n)*"
+_ENGINE_LABEL = re.compile(
+    rf"({_ENGINE_WORD})?{_ENGINE_SPACE}(?:\.{_ENGINE_SPACE}({_ENGINE_WORD}))?"
+)
 _CALL_FROM = re.compile(r"\bfrom (" + _LABEL_NAME + r")\s*$", re.ASCII)
 _IDENTIFIER = re.compile(r"[A-Za-z_]\w*", re.ASCII)
 _SKIP_BLOCK = {
@@ -167,7 +174,7 @@ def lex(text: str) -> tuple[dict[int, list[Lexeme]], Counter[str]]:
     return lines, excluded
 
 
-def say_literal(raw: str) -> str:
+def say_literal(raw: str, *, custom_tags: bool = False) -> str:
     """Pinned lexer.string subset: collapse spaces before expanding fixed escapes."""
     body = re.sub(r" +", " ", raw[1:-1])
 
@@ -182,8 +189,74 @@ def say_literal(raw: str) -> str:
         return c
 
     result = re.sub(r"\\(.)", escape, body)
-    tokens(result)
+    tokens(result, custom=custom_tags)
     return result
+
+
+def _resolve_label(name: str, global_label: str) -> tuple[str, str]:
+    """Audited Lexer.label_name plus set_global_label for one declared name.
+
+    A local ``.name`` resolves under the current global label (empty when there is
+    none) and leaves it unchanged; any other name sets the global part.
+    """
+    if name.startswith("."):
+        return (global_label + name if global_label else ""), global_label
+    return name, name.split(".")[0]
+
+
+def _label_context(
+    name: str, label: str, alternate: str, exclusions: Counter[str],
+) -> tuple[str, str]:
+    """Apply one resolved, visible Label node like Restructurer.callback.
+
+    Underscore names only change the alternate ID prefix; the primary label stays.
+    A non-ASCII alternate yields IDs that can never equal an accepted ASCII block, so
+    it is only reserved. A primary name outside the ASCII subset is counted and its
+    say statements are excluded until the next supported label.
+    """
+    if name.startswith("_"):
+        return label, name
+    if name and _ASCII_LABEL.fullmatch(name) is None:
+        exclusions["unsupported_label"] += 1
+        return "", ""
+    return name, ""
+
+
+def menu_header(statement: Sequence[Lexeme], text: str) -> tuple[str, bool]:
+    """Read a menu header with the audited menu_statement grammar, never by guessing.
+
+    The engine reads ``menu``, an optional declared label name, optional bracketed
+    arguments, ``:`` and the end of the logical line; whitespace, continuations and
+    newlines inside the brackets do not change the statement. Only the label name
+    affects dialogue identity. Returns the label text (empty when absent) and whether
+    it is in the ASCII label subset that the label statement also supports.
+    """
+    if len(statement) < 2 or statement[0].raw != "menu" or statement[-1].raw != ":" or (
+        statement[-1].kind != "punctuation"
+    ):
+        raise ValueError("Unsupported Ren'Py menu header.")
+    body = list(statement[1:-1])
+    if body and body[-1].kind == "punctuation" and body[-1].raw == ")":
+        depth = 0
+        for index in range(len(body) - 1, -1, -1):
+            token = body[index]
+            if token.kind == "punctuation" and token.raw in ")]}":
+                depth += 1
+            elif token.kind == "punctuation" and token.raw in "([{":
+                depth -= 1
+                if depth == 0:
+                    break
+        if depth != 0 or body[index].raw != "(":
+            raise ValueError("Unsupported Ren'Py menu header.")
+        body = body[:index]
+    if not body:
+        return "", True
+    span = text[body[0].start:body[-1].end]
+    match = _ENGINE_LABEL.fullmatch(span)
+    if match is None or not (match[1] or match[2]):
+        raise ValueError("Unsupported Ren'Py menu header.")
+    name = (match[1] or "") + ("." + match[2] if match[2] else "")
+    return name, _ASCII_LABEL.fullmatch(name) is not None
 
 
 def native_identifier(
@@ -234,8 +307,13 @@ def parse_scripts(
     cancelled: Callable[[], bool] = lambda: False,
     reserved_attributes: frozenset[str] = frozenset(),
     python_dialect: str | None = None,
+    custom_tags: bool = False,
 ) -> ScriptDocument:
-    """Read a complete selected container's plain dialogue and explicit string keys."""
+    """Read a complete selected container's plain dialogue and explicit string keys.
+
+    ``custom_tags`` accepts balanced custom tags (renpy-text-v3); every statement that
+    the base rule reads keeps its record and native ID.
+    """
     records: list[TemplateRecord] = []
     originals = []
     locations: list[dict[str, Any]] = []
@@ -257,7 +335,7 @@ def parse_scripts(
             exclusions["private_name_munging"] += 1
             return
         try:
-            tokens(value)
+            tokens(value, custom=custom_tags)
         except ValueError:
             exclusions["unsupported_text_syntax"] += 1
             return
@@ -332,6 +410,12 @@ def parse_scripts(
         blocked_indent: int | None = None
         menus: list[MenuContext] = []
         pending_translatable = False
+        # A group only continues in the block of its voice/nvl clear statement; the
+        # engine flushes a trailing group when its nested block ends.
+        pending_indent = 0
+        # Lexer.subblock_lexer copies global_label into each block, so a nested label
+        # or named menu changes it only for that block: [statement indent, value].
+        scopes: list[list[Any]] = [[0, ""]]
         physical_lines = text.split("\n")
         preexisting: set[str] = set()
         opaque_indent: int | None = None
@@ -384,6 +468,14 @@ def parse_scripts(
             if menus and menus[-1].child is None:
                 menus[-1].child = indent
             direct_menu_item = bool(menus and indent == menus[-1].child)
+            if pending_translatable and indent != pending_indent:
+                pending_translatable = False
+            scopes[-1][1] = global_label
+            while len(scopes) > 1 and scopes[-1][0] > indent:
+                scopes.pop()
+            if scopes[-1][0] < indent:
+                scopes.append([indent, scopes[-1][1]])
+            global_label = scopes[-1][1]
             head = statement[0].raw
             for i, token in enumerate(statement):
                 if token.raw != "_" or (i and statement[i - 1].raw == "."):
@@ -423,17 +515,10 @@ def parse_scripts(
                         label, global_label, alternate = "", "", ""
                         exclusions["private_name_munging"] += 1
                         continue
-                    if name.startswith("."):
-                        name = global_label + name if global_label else ""
-                    else:
-                        global_label = name.split(".")[0]
+                    name, global_label = _resolve_label(name, global_label)
                     # Underscore labels create alternate IDs under the preceding normal label.
                     if not match[2]:
-                        if name.startswith("_"):
-                            alternate = name
-                        else:
-                            label = name
-                            alternate = ""
+                        label, alternate = _label_context(name, label, alternate, exclusions)
                 pending_translatable = False
                 continue
             if head == "call":
@@ -446,40 +531,45 @@ def parse_scripts(
                     name = match[1]
                     if name.startswith("."):
                         name = global_label + name if global_label else ""
-                    if name.startswith("_"):
-                        alternate = name
-                    else:
-                        label, alternate = name, ""
+                    label, alternate = _label_context(name, label, alternate, exclusions)
                 elif any(item.kind == "identifier" and item.raw == "from" for item in statement):
                     label, alternate = "", ""
                     exclusions["unsupported_call_from_label"] += 1
                 pending_translatable = False
                 continue
-            if head in ("voice", "nvl"):
-                pending_translatable = True
+            # Only the audited translatable registrations (voice, voice sustain and
+            # nvl clear) join the following say; nvl show/hide flush a group.
+            if head == "voice" or (
+                head == "nvl" and len(statement) == 2 and statement[1].raw == "clear"
+            ):
+                pending_translatable, pending_indent = True, indent
                 exclusions["voice_or_nvl_group"] += 1
                 continue
+            if head == "nvl" and not any(
+                item.kind in ("string", "opaque") for item in statement
+            ):
+                pending_translatable = False
+                continue
+            # Any other nvl head with a literal is a say by the `nvl` character (a menu
+            # item); the say path counts it as an unsupported prefix.
             if head in _NON_SAY:
                 if head == "menu":
-                    header = _MENU.fullmatch(statement_text)
-                    if header is None:
-                        raise ValueError("Unsupported or multiline Ren'Py menu header.")
-                    name = header[1]
+                    name, _ = menu_header(statement, text)
                     menus.append(MenuContext(
                         indent, pending_group=pending_translatable and not name,
                     ))
                     if name:
-                        if name.startswith("."):
-                            name = global_label + name if global_label else ""
-                        else:
-                            global_label = name.split(".")[0]
+                        # The engine resolves a menu name like a label statement; a
+                        # primary name outside the subset excludes the following say
+                        # statements until the next supported label.
+                        name, global_label = _resolve_label(name, global_label)
                         if "__" in name:
                             label, global_label, alternate = "", "", ""
                             exclusions["private_name_munging"] += 1
-                        elif name.startswith("_"):
-                            alternate = name
                         else:
-                            label, alternate = name, ""
+                            label, alternate = _label_context(
+                                name, label, alternate, exclusions,
+                            )
                 pending_translatable = False
                 continue
             literal_index = next((
@@ -530,7 +620,7 @@ def parse_scripts(
                             or text[literal_token.start - 1] != " "):
                         raise ValueError("Not a computable continuation.")
                     rest = symbolic_prefix(re.sub(r"\s+", " ", ("x" + raw_prefix.strip()[6:])))
-                    extend_value = say_literal(literal_token.raw)
+                    extend_value = say_literal(literal_token.raw, custom_tags=custom_tags)
                 except ValueError:
                     continue
                 # The engine allocates continuation IDs like any other say.
@@ -597,7 +687,7 @@ def parse_scripts(
                     continue
                 tail = []
             try:
-                value = say_literal(literal.raw)
+                value = say_literal(literal.raw, custom_tags=custom_tags)
             except ValueError:
                 exclusions["unsupported_say_literal"] += 1
                 suspect()
@@ -672,7 +762,10 @@ def parse_scripts(
     if not records:
         raise ValueError("No supported translatable source statements were found.")
     # A data-only normalized intermediate; retained originals are the source authority.
-    document = TemplateDocument(b"", SOURCE_NAMESPACE, tuple(records))
+    document = TemplateDocument(
+        b"", SOURCE_NAMESPACE, tuple(records),
+        format_rules=RENPY_TAG_FORMAT if custom_tags else RENPY_FORMAT,
+    )
     return ScriptDocument(
         document, fingerprint, tuple(originals), tuple(locations), dict(exclusions),
     )

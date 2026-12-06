@@ -46,9 +46,10 @@ def main() -> int:
             )
         if command == "extract":
             item.add_argument(
-                "--format-rules", choices=("renpy-text-v1", "renpy-text-v2"),
+                "--format-rules", choices=("renpy-text-v1", "renpy-text-v2", "renpy-text-v3"),
                 help="Ren'Py text rule; renpy-text-v2 also protects printf placeholders in "
-                "string keys. Existing projects keep their rule unless upgraded here.",
+                "string keys, renpy-text-v3 also balanced custom text tags. Existing projects "
+                "keep their rule unless upgraded here.",
             )
         if command in ("export-renpy", "export-renpy-zip"):
             item.add_argument(

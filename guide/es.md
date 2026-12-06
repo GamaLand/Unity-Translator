@@ -40,9 +40,10 @@ de origen y destino del proyecto.
    Cerrar la aplicación o abrir otro proyecto pausa el trabajo en curso; reanúdalo
    explícitamente. Si el servidor del modelo sigue sin estar disponible, el trabajo se
    pausa sin gastar los intentos de los registros.
-   Los marcadores `%d`, `%s` o `%(name)s` de los textos de interfaz de Ren'Py deben
-   conservarse; los proyectos antiguos activan esta comprobación al volver a extraer con
-   `--format-rules renpy-text-v2`.
+   Los marcadores `%d`, `%s` o `%(name)s` de los textos de interfaz de Ren'Py y las
+   etiquetas de texto propias emparejadas, como `{shake}…{/shake}`, deben conservarse sin
+   cambios; los proyectos antiguos activan estas comprobaciones al volver a extraer con
+   `--format-rules renpy-text-v3`.
 6. **Revisión:** compara, corrige, guarda y aprueba. Guardar un borrador no lo aprueba.
    La aprobación por página afecta solo a los registros aptos seleccionados. Para aprobar
    todas las traducciones, acepta primero el alcance y las advertencias; después escribe

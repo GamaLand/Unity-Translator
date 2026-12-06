@@ -111,7 +111,9 @@ def test_review_context_cache_tracks_snapshot_and_source_hash(tmp_path, monkeypa
         assert "native_context" not in rows[0]
         source = paths.game / "game/tl/sample/script.rpy"
         source.write_bytes(b"\n\n" + source.read_bytes().removeprefix(b"\xef\xbb\xbf"))
-        report = probe_source(paths, "game/tl/sample/script.rpy")
+        report = probe_source(
+            paths, "game/tl/sample/script.rpy", text_rules=repo.renpy_text_rules(None),
+        )
         repo.ingest_reader_result(result_from_report(report, replace_source_set=True))
         rows = repo.page(limit=1)
         add_review_context(repo, rows)

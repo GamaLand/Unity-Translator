@@ -14,6 +14,7 @@ from urllib.parse import urlsplit
 import httpx
 
 from unitytranslator.diagnostics import Diagnostic
+from unitytranslator.renpy_format import RENPY_FORMATS
 from unitytranslator.validation import (
     PROTECTED_FORMAT_VERSION,
     REVIEW_CHECKS_VERSION,
@@ -418,7 +419,7 @@ class LocalProvider:
             raise ProviderError("context", "The context or output token limit is invalid.")
         branches = (
             {"Plural": text}
-            if format_rules in ("literal-lines-v1", "renpy-text-v1", "renpy-text-v2")
+            if format_rules == "literal-lines-v1" or format_rules in RENPY_FORMATS
             else plural_branches(text)
         )
         protected = {form: mask(branch, rules=format_rules) for form, branch in branches.items()}

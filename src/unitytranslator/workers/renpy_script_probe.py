@@ -32,7 +32,7 @@ from unitytranslator.source_contracts import validate_relative_source
 def probe(
     game: Path, relative: str, source_language: str, *,
     cancelled: Callable[[], bool] = lambda: False, timeout: float = 120,
-    anchor: str | None = None,
+    anchor: str | None = None, custom_tags: bool = False,
 ) -> dict[str, Any]:
     deadline = time.monotonic() + timeout
 
@@ -223,7 +223,7 @@ def probe(
         document = parse_scripts(
             members(), fingerprints[relative], cancelled=interrupted,
             reserved_attributes=frozenset(dialect["reserved_attributes"]),
-            python_dialect=dialect["python_source"],
+            python_dialect=dialect["python_source"], custom_tags=custom_tags,
         )
     except ValueError as exc:
         raise Diagnostic("Source member {p0}: {p1}", p0=current_member, p1=exc) from exc
@@ -304,12 +304,17 @@ def main() -> int:
         args = sys.argv[1:]
         mode = args[-1] if args[-1:] in (["--stream-report"], ["--digest-report"]) else None
         args = args[:-1] if mode else args
+        # A fixed flag before the mode selects renpy-text-v3 reading.
+        custom_tags = args[-1:] == ["--custom-tags"]
+        args = args[:-1] if custom_tags else args
         anchor = None
         if len(args) == 5 and args[3] == "--anchor":
             anchor = args[4]
             args = args[:3]
         game, relative, language = args
-        report = probe(Path(game), relative, language, anchor=anchor)
+        report = probe(
+            Path(game), relative, language, anchor=anchor, custom_tags=custom_tags,
+        )
         if mode == "--digest-report":
             print(json.dumps(digest_summary(report), ensure_ascii=True))
         elif mode == "--stream-report":

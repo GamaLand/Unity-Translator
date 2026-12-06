@@ -41,9 +41,10 @@ Quell- oder Zielsprache des Projekts.
    Schließen oder ein anderes Projekt öffnen pausiert einen laufenden Auftrag; setzen Sie
    ihn ausdrücklich fort. Bleibt der Modellserver unerreichbar, pausiert der Auftrag,
    ohne Versuche der Einträge zu verbrauchen.
-   Platzhalter wie `%d`, `%s` oder `%(name)s` in Ren'Py-Oberflächentexten müssen
-   erhalten bleiben; ältere Projekte aktivieren diese Prüfung durch erneutes Extrahieren
-   mit `--format-rules renpy-text-v2`.
+   Platzhalter wie `%d`, `%s` oder `%(name)s` in Ren'Py-Oberflächentexten und gepaarte
+   eigene Text-Tags wie `{shake}…{/shake}` müssen unverändert erhalten bleiben; ältere
+   Projekte aktivieren diese Prüfungen durch erneutes Extrahieren mit
+   `--format-rules renpy-text-v3`.
 6. **Prüfen:** Vergleichen und bearbeiten Sie Texte, speichern Sie und genehmigen Sie
    anschließend. Ein gespeicherter Entwurf ist keine Genehmigung. Die Seitengenehmigung
    gilt nur für ausgewählte geeignete Einträge. Bei der Genehmigung aller Übersetzungen

@@ -13,8 +13,10 @@ from unitytranslator.glossary_match import letter_fold
 from unitytranslator.json_boundary import strict_json
 from unitytranslator.language import language_fold, turkish_lower
 from unitytranslator.renpy_format import (
+    CUSTOM_TAG_REVIEW,
     RENPY_FORMATS,
-    RENPY_STRING_FORMAT,
+    custom_tag_names,
+    rule_options,
 )
 from unitytranslator.renpy_format import format_matches as renpy_format_matches
 from unitytranslator.renpy_format import tokens as renpy_tokens
@@ -378,6 +380,8 @@ def join_plural_branches(branches: dict[str, str]) -> str:
 def issue_label(code: str) -> str:
     if code.startswith("glossary_violation:"):
         return "Sözlük karşılığı bulunamadı: " + code.split(":", 1)[1]
+    if code.startswith(CUSTOM_TAG_REVIEW):
+        return "Özel Ren'Py metin etiketi " + code.split(":", 1)[1] + ": içeriğini inceleyin"
     return ISSUE_LABELS.get(code, code)
 
 
@@ -588,7 +592,7 @@ class MaskedText:
         if self.rules not in (PROTECTED_FORMAT_VERSION, LITERAL_LINE_FORMAT, *RENPY_FORMATS):
             raise ValueError("Unknown source format rules.")
         if self.rules in RENPY_FORMATS:
-            printf = self.rules == RENPY_STRING_FORMAT
+            options = rule_options(self.rules)
             if Counter(MARKER.findall(translated)) != Counter(self.replacements.keys()):
                 raise ValueError("Missing, duplicate or damaged Ren'Py protection marker.")
             for marker, original in self.replacements.items():
@@ -596,7 +600,7 @@ class MaskedText:
             source = self.text
             for marker, original in self.replacements.items():
                 source = source.replace(marker, original)
-            if not renpy_format_matches(source, translated, printf=printf):
+            if not renpy_format_matches(source, translated, **options):
                 raise ValueError("Ren'Py interpolation, tag, escape or format tokens changed.")
             return translated
         if self.rules == LITERAL_LINE_FORMAT:
@@ -624,7 +628,7 @@ def mask(text: str, *, rules: str = PROTECTED_FORMAT_VERSION) -> MaskedText:
         renpy_replacements: dict[str, str] = {}
         output: list[str] = []
         cursor = 0
-        for token in renpy_tokens(text, printf=rules == RENPY_STRING_FORMAT):
+        for token in renpy_tokens(text, **rule_options(rules)):
             marker = f"__UT_{prefix}_{len(renpy_replacements)}__"
             renpy_replacements[marker] = token.text
             output.extend((text[cursor:token.start], marker))
@@ -664,7 +668,7 @@ def unprotected_text(text: str, rules: str = PROTECTED_FORMAT_VERSION) -> str:
         return TOKEN.sub(" ", PLURAL_MARKER.sub(" ", text))
     if rules in RENPY_FORMATS:
         try:
-            return renpy_visible_text(text, printf=rules == RENPY_STRING_FORMAT)
+            return renpy_visible_text(text, **rule_options(rules))
         except ValueError:
             return text
     return text
@@ -711,13 +715,16 @@ def review_issues(
         (source, translated) if rules == LITERAL_LINE_FORMAT
         else (TOKEN.sub(" ", source), TOKEN.sub(" ", translated))
     )
+    custom_tags: tuple[str, ...] = ()
     if rules in RENPY_FORMATS:
-        printf = rules == RENPY_STRING_FORMAT
+        options = rule_options(rules)
         try:
             original_text, result_text = (
-                renpy_visible_text(source, printf=printf),
-                renpy_visible_text(translated, printf=printf),
+                renpy_visible_text(source, **options),
+                renpy_visible_text(translated, **options),
             )
+            if options["custom"]:
+                custom_tags = custom_tag_names(source)
         except ValueError:
             return ["unsupported_or_unbalanced_format"]
     if numeric_mismatch(original_text, result_text, source_language, target_language):
@@ -731,6 +738,8 @@ def review_issues(
         original_text, result_text, category, source_language, target_language,
     ):
         issues.append("length_ratio_review")
+    # A game's custom tag may transform the text it encloses; review that text.
+    issues.extend(CUSTOM_TAG_REVIEW + name for name in custom_tags)
     return issues
 
 
@@ -740,7 +749,7 @@ def format_issues(
     if rules in RENPY_FORMATS:
         try:
             return [] if renpy_format_matches(
-                source, translated, printf=rules == RENPY_STRING_FORMAT
+                source, translated, **rule_options(rules)
             ) else ["protected_content_mismatch"]
         except ValueError:
             return ["unsupported_or_unbalanced_format"]

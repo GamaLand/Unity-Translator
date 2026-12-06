@@ -1346,5 +1346,10 @@
   "The local review stopped: the model server does not support a requested option. Completed reviews were kept.": "Yerel inceleme durduruldu: model sunucusu istenen bir seçeneği desteklemiyor. Tamamlanan incelemeler korundu.",
   "The local review stopped because the model server reported an error. Completed reviews were kept.": "Model sunucusu bir hata bildirdiğinden yerel inceleme durduruldu. Tamamlanan incelemeler korundu.",
   "The open project changed during the local review check. Open the local review again.": "Yerel inceleme kontrolü sırasında açık olan proje değişti. Yerel incelemeyi tekrar açın.",
-  "{p0} records have local reviewer codes (model suggestions, unverified).": "{p0} kayıtta yerel inceleyici kodu var (model önerileri, doğrulanmamış)."
+  "{p0} records have local reviewer codes (model suggestions, unverified).": "{p0} kayıtta yerel inceleyici kodu var (model önerileri, doğrulanmamış).",
+  "Coverage is partial: {count} unsupported statements or blocks were excluded and counted in the report.": "Kapsam kısmi: {count} desteklenmeyen ifade veya blok hariç tutuldu ve raporda sayıldı.",
+  "Unsupported Ren'Py menu header.": "Desteklenmeyen Ren'Py menü başlığı.",
+  "Ren'Py template coverage differs from its verified sources.": "Ren'Py şablon kapsamı, doğrulanmış kaynaklarından farklılık gösteriyor.",
+  "Ren'Py sources were read under another text rule; read them again.": "Ren'Py kaynakları başka bir metin kuralı ile okundu; tekrar okuyun.",
+  "Custom Ren'Py text tag {p0}: review the text it encloses": "Özel Ren'Py metin etiketi {p0}: kapsadığı metni gözden geçirin"
 }

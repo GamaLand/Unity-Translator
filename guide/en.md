@@ -37,9 +37,9 @@ your choice applies when you reopen the app. It does not change the game's trans
    Pause stops new requests and waits for active ones; cancel stops client tasks.
    Closing the app or opening another project pauses a running job; resume it explicitly.
    If the model server stays unavailable, the job pauses without using up record attempts.
-   Ren'Py interface strings with `%d`, `%s` or `%(name)s` placeholders must keep them;
-   older projects enable this check by re-extracting with
-   `--format-rules renpy-text-v2`.
+   Ren'Py interface strings with `%d`, `%s` or `%(name)s` placeholders must keep them,
+   and paired custom text tags such as `{shake}…{/shake}` must stay unchanged; older
+   projects enable these checks by re-extracting with `--format-rules renpy-text-v3`.
 6. **Review:** compare source and translation, save edits, then approve. Draft autosave
    does not grant approval. Page approval affects selected eligible records on that page.
    **Approve all translations** covers the project: review the count/warnings, acknowledge,

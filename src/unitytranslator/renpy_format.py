@@ -4,6 +4,10 @@ Interpolation is opaque source data: it is balanced and preserved, never evaluat
 Tags must belong to the fixed allowlist and close explicitly in stack order.
 renpy-text-v2 is a descriptor rule: dialogue keeps renpy-text-v1, while string keys
 also protect Python printf conversions, because game code may apply `%` to them.
+renpy-text-v3 is a descriptor rule that adds balanced custom tags to both: dialogue
+records use renpy-text-v3-dialogue (v1 plus custom tags) and string keys renpy-text-v3
+(v2 plus custom tags). A custom tag is an opaque source token whose name and value are
+untrusted data in a bounded ASCII subset; it never selects behaviour here.
 """
 
 import re
@@ -11,7 +15,12 @@ from dataclasses import dataclass
 
 RENPY_FORMAT = "renpy-text-v1"
 RENPY_STRING_FORMAT = "renpy-text-v2"
-RENPY_FORMATS = (RENPY_FORMAT, RENPY_STRING_FORMAT)
+RENPY_TAG_FORMAT = "renpy-text-v3"
+RENPY_TAG_DIALOGUE_FORMAT = "renpy-text-v3-dialogue"
+# Rules a source descriptor may declare, oldest first; upgrades only move forward.
+RENPY_DESCRIPTOR_FORMATS = (RENPY_FORMAT, RENPY_STRING_FORMAT, RENPY_TAG_FORMAT)
+# Effective rules of single records.
+RENPY_FORMATS = (*RENPY_DESCRIPTOR_FORMATS, RENPY_TAG_DIALOGUE_FORMAT)
 # Python %-conversions. The space flag is excluded so prose such as '100% done' stays
 # text; str.format braces remain Ren'Py tags and are rejected as before.
 _PRINTF = re.compile(
@@ -25,6 +34,17 @@ _SIMPLE = {"b", "i", "u", "s", "alt", "noalt"}
 _ARGUMENT = {"color", "outlinecolor", "size", "alpha", "cps", "k", "font", "a"}
 _CONTROL = {"w", "p", "nw", "fast", "done"}
 _SINGLE_ARGUMENT = {"image", "space", "vspace"}
+# Built-in engine tags outside the allowlist (ruby, plain, shader, ...) are never custom.
+_BUILTIN_UNSUPPORTED = {
+    "art", "axis", "clear", "feature", "horiz", "instance", "plain", "rb", "rt", "shader",
+    "vert",
+}
+_KNOWN = _SIMPLE | _ARGUMENT | _CONTROL | _SINGLE_ARGUMENT | _BUILTIN_UNSUPPORTED
+# Untrusted custom tag data: an ASCII name and an optional bounded ASCII value.
+_CUSTOM_NAME = re.compile(r"[A-Za-z][A-Za-z0-9_]{0,31}")
+_CUSTOM_VALUE = re.compile(r"[A-Za-z0-9 _#.,:;+*/=@!?()|~-]{1,256}")
+# Review diagnostic prefix; the code ends with one custom tag name.
+CUSTOM_TAG_REVIEW = "custom_tag_review:"
 
 
 @dataclass(frozen=True)
@@ -35,14 +55,38 @@ class TextToken:
 
 
 def unit_rules(descriptor_rules: str, original_key: str) -> str:
-    """Effective rule of one record: renpy-text-v2 applies only to string keys."""
-    if descriptor_rules == RENPY_STRING_FORMAT and not original_key.startswith("string/"):
+    """Effective rule of one record: printf protection applies only to string keys."""
+    if original_key.startswith("string/"):
+        return descriptor_rules
+    if descriptor_rules == RENPY_STRING_FORMAT:
         return RENPY_FORMAT
+    if descriptor_rules == RENPY_TAG_FORMAT:
+        return RENPY_TAG_DIALOGUE_FORMAT
     return descriptor_rules
 
 
-def tokens(text: str, *, printf: bool = False) -> tuple[TextToken, ...]:
-    """Tokenize a bounded supported string, rejecting unknown executable constructs."""
+def rule_options(rules: str) -> dict[str, bool]:
+    """Tokenizer options of one effective Ren'Py rule."""
+    return {
+        "printf": rules in (RENPY_STRING_FORMAT, RENPY_TAG_FORMAT),
+        "custom": rules in (RENPY_TAG_FORMAT, RENPY_TAG_DIALOGUE_FORMAT),
+    }
+
+
+def reads_custom_tags(descriptor_rules: str | None) -> bool:
+    """True when readers accept balanced custom tags for this descriptor rule."""
+    return descriptor_rules == RENPY_TAG_FORMAT
+
+
+def tokens(
+    text: str, *, printf: bool = False, custom: bool = False,
+) -> tuple[TextToken, ...]:
+    """Tokenize a bounded supported string, rejecting unknown executable constructs.
+
+    With ``custom``, a tag outside the engine's built-in names is an opaque token
+    when its name and value are in the bounded ASCII subset and it closes explicitly
+    in stack order; self-closing or unbalanced custom tags are still rejected.
+    """
     if len(text) > MAX_TEXT or "__UT_" in text or any(
         (ord(c) < 32 and c not in "\r\n") or 0xD800 <= ord(c) <= 0xDFFF
         or c in "\x85\u2028\u2029" for c in text
@@ -120,6 +164,10 @@ def tokens(text: str, *, printf: bool = False) -> tuple[TextToken, ...]:
                 elif name in _SINGLE_ARGUMENT and separator and argument:
                     if name != "image" and not re.fullmatch(r"\d+", argument):
                         raise ValueError("Unsupported Ren'Py spacing tag argument.")
+                elif custom and name not in _KNOWN and _CUSTOM_NAME.fullmatch(name) and (
+                    not separator or _CUSTOM_VALUE.fullmatch(argument)
+                ):
+                    stack.append(name)
                 else:
                     raise ValueError("Unknown or unsupported Ren'Py text tag.")
                 if len(stack) > MAX_NESTING:
@@ -139,41 +187,61 @@ def tokens(text: str, *, printf: bool = False) -> tuple[TextToken, ...]:
     return tuple(result)
 
 
-def stray_percent(text: str, *, printf: bool = False) -> int:
+def custom_tag_names(text: str) -> tuple[str, ...]:
+    """Distinct custom tag names of a text accepted with ``custom``, sorted."""
+    names = set()
+    for token in tokens(text, custom=True):
+        value = token.text
+        if value.startswith("{") and not value.startswith(("{{", "{/", "{#")):
+            name = value[1:-1].partition("=")[0]
+            if name not in _KNOWN:
+                names.add(name)
+    return tuple(sorted(names))
+
+
+def stray_percent(text: str, *, printf: bool = False, custom: bool = False) -> int:
     """Count `%` characters outside protected tokens."""
-    covered = sum(token.text.count("%") for token in tokens(text, printf=printf))
+    covered = sum(
+        token.text.count("%") for token in tokens(text, printf=printf, custom=custom)
+    )
     return text.count("%") - covered
 
 
-def visible_text(text: str, *, printf: bool = False) -> str:
+def visible_text(text: str, *, printf: bool = False, custom: bool = False) -> str:
     output: list[str] = []
     cursor = 0
-    for token in tokens(text, printf=printf):
+    for token in tokens(text, printf=printf, custom=custom):
         output.extend((text[cursor:token.start], " "))
         cursor = token.end
     output.append(text[cursor:])
     return "".join(output)
 
 
-def _conversions(text: str) -> list[str]:
-    return [t.text for t in tokens(text, printf=True) if t.text.startswith("%") and t.text != "%%"]
+def _conversions(text: str, custom: bool) -> list[str]:
+    return [t.text for t in tokens(text, printf=True, custom=custom)
+            if t.text.startswith("%") and t.text != "%%"]
 
 
-def format_matches(source: str, translated: str, *, printf: bool = False) -> bool:
+def format_matches(
+    source: str, translated: str, *, printf: bool = False, custom: bool = False,
+) -> bool:
     """v1 tokens keep their order; under v2, printf conversions also keep theirs.
 
     `%%` is a v1 token whose order is checked with the other v1 tokens only, so a
-    conversion may move around it (Turkish writes '%50' for '50%').
+    conversion may move around it (Turkish writes '%50' for '50%'). Custom tags
+    (v3) keep their order with the v1 tokens, like the allowlisted tags.
     """
-    if [t.text for t in tokens(source)] != [t.text for t in tokens(translated)]:
+    if [t.text for t in tokens(source, custom=custom)] != [
+        t.text for t in tokens(translated, custom=custom)
+    ]:
         return False
     if not printf:
         return True
-    left = _conversions(source)
-    if left != _conversions(translated):
+    left = _conversions(source, custom)
+    if left != _conversions(translated, custom):
         return False
     # A format template must not gain or lose a bare `%`, which would break `%` at runtime.
-    template = bool(left) or "%%" in [t.text for t in tokens(source)]
-    return not template or stray_percent(source, printf=True) == stray_percent(
-        translated, printf=True
+    template = bool(left) or "%%" in [t.text for t in tokens(source, custom=custom)]
+    return not template or stray_percent(source, printf=True, custom=custom) == stray_percent(
+        translated, printf=True, custom=custom
     )

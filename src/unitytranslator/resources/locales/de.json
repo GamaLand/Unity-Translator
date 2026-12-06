@@ -1346,5 +1346,10 @@
   "The local review stopped: the model server does not support a requested option. Completed reviews were kept.": "Die lokale Überprüfung wurde gestoppt: Der Modell-Server unterstützt eine angeforderte Option nicht. Abgeschlossene Überprüfungen wurden beibehalten.",
   "The local review stopped because the model server reported an error. Completed reviews were kept.": "Die lokale Überprüfung wurde gestoppt, da der Modell-Server einen Fehler gemeldet hat. Abgeschlossene Überprüfungen wurden beibehalten.",
   "The open project changed during the local review check. Open the local review again.": "Das geöffnete Projekt wurde während der lokalen Überprüfung geändert. Öffne die lokale Überprüfung erneut.",
-  "{p0} records have local reviewer codes (model suggestions, unverified).": "{p0} Datensätze haben lokale Reviewer-Codes (Modellvorschläge, unbestätigt)."
+  "{p0} records have local reviewer codes (model suggestions, unverified).": "{p0} Datensätze haben lokale Reviewer-Codes (Modellvorschläge, unbestätigt).",
+  "Coverage is partial: {count} unsupported statements or blocks were excluded and counted in the report.": "Die Abdeckung ist unvollständig: {count} nicht unterstützte Anweisungen oder Blöcke wurden ausgeschlossen und im Bericht gezählt.",
+  "Unsupported Ren'Py menu header.": "Nicht unterstützter Ren'Py-Menükopf.",
+  "Ren'Py template coverage differs from its verified sources.": "Die Abdeckung der Ren'Py-Vorlagen weicht von den verifizierten Quellen ab.",
+  "Ren'Py sources were read under another text rule; read them again.": "Die Ren'Py-Quellen wurden mit einer anderen Textregel gelesen; lesen Sie sie erneut ein.",
+  "Custom Ren'Py text tag {p0}: review the text it encloses": "Benutzerdefinierter Ren'Py-Texttag {p0}: Überprüfen Sie den umschlossenen Text"
 }

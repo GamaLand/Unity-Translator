@@ -201,6 +201,38 @@ does not grant installation authority; the
 [broader milestone](development.md#broader-renpy-support-planned), including wider
 runtime families and overlapping/mod resolution, remains incomplete.
 
+On 18 November 2026, read-only probes checked the C4 parser-side changes; nothing
+was launched. The unit-ID/source-hash digests and exclusion counts of LR2 (93,937
+records) and of a loose-source 8.3.7 game (4,165 records) were unchanged. An archived
+8.2.1 game had refused at one `menu :` header among 3,878 menu statements; it now
+reads 13,615 records (8,360 dialogue IDs, 5,255 string keys) from 58 members, with
+ten `nvl clear` group heads, 58 multiline/backtick literals, 21 unsupported say literals,
+11 unsupported text syntax occurrences and two empty texts counted (its `nvl show` and
+`nvl hide` statements are not translatable and are no longer counted as groups). Its
+IDs were not
+cross-checked against compiled files (C2). Two 8.4.1 and 8.5.1 games still refuse at
+unverified engine behavior (C1). Official SDK sample templates were read per language
+folder: 8, 11 and 11 of 9, 12 and 12 `the_question` folders (8.1.3, 8.3.7, 8.6.1) and
+three of 8, 8 and 10 `tutorial` folders now read, with voice/nvl groups, `extend`,
+literal speakers, say clauses, Python blocks, unsupported text syntax and empty keys
+counted. The others refuse on unsupported literal escapes, translated blocks whose
+structure differs from their source comments, say suffixes, say structures or symbolic
+prefixes outside the subset, or (one 8.6.1 `tutorial` folder) a translation identifier
+that the SDK file really repeats. Two local games' template folders
+still refuse on hand-edited structure (missing source comments, other indentation,
+header-language mismatches, unterminated literals); per file, 10 of 12 and 32 of 48
+now read instead of 6 and 12. Every template file the previous reader accepted
+produced an identical snapshot.
+
+The same day, read-only probes compared base reading (v1/v2 projects) with
+`renpy-text-v3`; nothing was launched. Base reading kept the digests and exclusion
+counts above. Under v3, LR2 gains 436 string-key records (654 menu-item
+occurrences, 880 tag tokens, three distinct tag names) and the archived 8.2.1 game 12
+records (3 dialogue IDs, 9 string keys, two distinct tag names), all with balanced
+custom tags; every base unit ID and source hash is kept. The loose-source 8.3.7 game
+and the readable SDK sample template folders gain none; their remaining text
+exclusions are other unsupported syntax.
+
 Ren'Py discovery reports engine hints, input/container kind and bounded static version
 evidence separately from extraction, translation, export and installation support.
 Mixed-engine auto detection requires an explicit inspection selection; this grants

@@ -145,3 +145,21 @@ def test_ui_shows_independent_capability_states():
     finally:
         window.close()
         wait_for(QApplication.instance(), lambda: window.backend_closed)
+
+
+def test_renpy_non_text_exclusions_never_make_coverage_partial():
+    evidence = {
+        "adapter_id": "renpy-scripts", "extraction": "supported", "complete_source_set": True,
+        "units": [{"unit_id": "one"}],
+        "exclusion_counts": {"renpy_python_ignored_lines": 12, "empty_text": 2},
+    }
+    extraction = discovery_capabilities(evidence, inspected=True).extraction
+    assert extraction.evidence == (
+        "coverage=complete", "ignored:empty_text=2", "ignored:renpy_python_ignored_lines=12",
+    )
+    evidence["exclusion_counts"]["unsupported_say_prefix"] = 3
+    extraction = discovery_capabilities(evidence, inspected=True).extraction
+    assert extraction.evidence == (
+        "coverage=partial", "excluded:unsupported_say_prefix=3",
+        "ignored:empty_text=2", "ignored:renpy_python_ignored_lines=12",
+    )

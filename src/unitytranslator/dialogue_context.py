@@ -10,6 +10,7 @@ from typing import Any
 from weakref import WeakKeyDictionary
 
 from unitytranslator.domain import OperationCancelled
+from unitytranslator.renpy_format import reads_custom_tags
 from unitytranslator.renpy_python import python_source_view
 from unitytranslator.renpy_scripts import ScriptDocument, lex, parse_scripts
 from unitytranslator.renpy_templates import TemplateDocument, parse_template
@@ -165,7 +166,7 @@ def snapshot_windows(
             source.fingerprint,
             python_dialect=dialect.get("python_source"),
             reserved_attributes=frozenset(dialect.get("reserved_attributes", ())),
-            cancelled=cancelled,
+            cancelled=cancelled, custom_tags=reads_custom_tags(source.format_rules),
         )
         rebuilt = document.snapshot(source.source_file, source.source_language)
         runs = script_runs(document, cancelled=cancelled)
@@ -173,7 +174,10 @@ def snapshot_windows(
         raw = base64.b64decode(metadata["raw_base64"], validate=True)
         if sha256(raw).hexdigest() != source.fingerprint:
             return {}
-        template = parse_template(raw, metadata["template_language"])
+        template = parse_template(
+            raw, metadata["template_language"],
+            custom_tags=reads_custom_tags(source.format_rules),
+        )
         rebuilt = template.snapshot(source.source_file, source.source_language)
         runs = template_runs(template)
     else:

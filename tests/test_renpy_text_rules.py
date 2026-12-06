@@ -1,4 +1,4 @@
-"""renpy-text-v2 defaults, explicit upgrade and rule continuity; synthetic sources only."""
+"""Ren'Py text-rule defaults, explicit upgrades and rule continuity; synthetic sources only."""
 
 import json
 
@@ -32,13 +32,14 @@ def test_new_projects_start_with_string_printf_protection(tmp_path) -> None:
     paths, _ = fixture(tmp_path, SOURCE)
     extract_to_project(paths, "game/script.rpy")
     with ProjectRepository(paths) as repo:
-        assert descriptor_rules(repo) == {"renpy-text-v2"}
+        # New projects use renpy-text-v3: v1/v2 protection plus balanced custom tags.
+        assert descriptor_rules(repo) == {"renpy-text-v3"}
         current = rows(repo)
         assert repo.format_rules(current["Hello [name!q]. 100% sure."]["unit_id"]) == (
-            "renpy-text-v1"
+            "renpy-text-v3-dialogue"
         )
         key = current["Day %d of %(total)s"]
-        assert repo.format_rules(key["unit_id"]) == "renpy-text-v2"
+        assert repo.format_rules(key["unit_id"]) == "renpy-text-v3"
         with pytest.raises(ValueError):
             repo.edit(key["unit_id"], key["version"], "Gün")
 
@@ -147,3 +148,142 @@ def test_portable_archive_with_mixed_renpy_rules_is_refused(tmp_path) -> None:
     other_paths, _ = fixture(other, SOURCE)
     with ProjectRepository(other_paths) as repo, pytest.raises(ValueError, match="one text rule"):
         PortableService(repo).read(target)
+
+
+TAGGED = SOURCE + '''    e "{shake}Run!{/shake}"
+    e "{pause}Wait."
+    $ items = _("{wave}%d{/wave} items")
+'''
+
+
+def test_v3_protects_balanced_custom_tags_and_keeps_self_closing_ones_excluded(
+    tmp_path,
+) -> None:
+    from unitytranslator.validation import review_issues
+
+    paths, _ = fixture(tmp_path, TAGGED)
+    result = extract_to_project(paths, "game/script.rpy")
+    assert result["counts"]["records"] == 5
+    with ProjectRepository(paths) as repo:
+        current = rows(repo)
+        assert "{pause}Wait." not in current
+        shake = current["{shake}Run!{/shake}"]
+        assert repo.format_rules(shake["unit_id"]) == "renpy-text-v3-dialogue"
+        assert repo.format_rules(current["{wave}%d{/wave} items"]["unit_id"]) == "renpy-text-v3"
+        for lossy in ("Koş!", "{shake}Koş!", "{shake=1}Koş!{/shake}", "{b}Koş!{/b}"):
+            with pytest.raises(ValueError):
+                repo.edit(shake["unit_id"], shake["version"], lossy)
+        assert repo.edit(shake["unit_id"], shake["version"], "{shake}Koş!{/shake}")
+        with pytest.raises(ValueError):
+            key = current["{wave}%d{/wave} items"]
+            repo.edit(key["unit_id"], key["version"], "{wave}{/wave} öğe")
+    assert review_issues(
+        "{shake}Run now{/shake}", "{shake}Hemen koş{/shake}", rules="renpy-text-v3-dialogue",
+    ) == ["custom_tag_review:shake"]
+    # One code per distinct tag; earlier rules report no custom tag codes.
+    assert review_issues(
+        "{b}{wave}a{/wave}{wave}b{/wave}{/b} {glitch=2}c{/glitch}",
+        "{b}{wave}x{/wave}{wave}y{/wave}{/b} {glitch=2}z{/glitch}",
+        rules="renpy-text-v3",
+    ) == ["custom_tag_review:glitch", "custom_tag_review:wave"]
+    assert review_issues("{b}Hi{/b}", "{b}Selam{/b}", rules="renpy-text-v3-dialogue") == []
+    assert review_issues("{shake}Hi{/shake}", "{shake}Selam{/shake}", rules="renpy-text-v2") == [
+        "unsupported_or_unbalanced_format"
+    ]
+    from unitytranslator.ui.i18n import localized_issue_label
+    from unitytranslator.validation import issue_label
+
+    assert "shake" in issue_label("custom_tag_review:shake")
+    assert "shake" in localized_issue_label("custom_tag_review:shake")
+
+
+def test_v2_projects_keep_v2_reading_until_an_explicit_v3_upgrade(tmp_path) -> None:
+    paths, _ = fixture(tmp_path, TAGGED)
+    extract_to_project(paths, "game/script.rpy", format_rules="renpy-text-v2")
+    with ProjectRepository(paths) as repo:
+        approve(repo, "Hello [name!q]. 100% sure.", "Merhaba [name!q]. %100 eminim.")
+        approve(repo, "Day %d of %(total)s", "Gün %d / %(total)s")
+        before = rows(repo)
+        pilot_identity = JobStore(repo).fingerprint()
+    assert "{shake}Run!{/shake}" not in before
+    extract_to_project(paths, "game/script.rpy")  # A plain re-extraction keeps v2.
+    with ProjectRepository(paths) as repo:
+        assert descriptor_rules(repo) == {"renpy-text-v2"}
+        assert rows(repo) == before
+    with pytest.raises(ValueError, match="downgraded"):
+        extract_to_project(paths, "game/script.rpy", format_rules="renpy-text-v1")
+    extract_to_project(paths, "game/script.rpy", format_rules="renpy-text-v3")
+    with ProjectRepository(paths) as repo:
+        assert descriptor_rules(repo) == {"renpy-text-v3"}
+        after = rows(repo)
+        assert set(after) - set(before) == {"{shake}Run!{/shake}", "{wave}%d{/wave} items"}
+        for text, row in before.items():
+            kept = after[text]
+            assert (kept["unit_id"], kept["status"], kept["version"]) == (
+                row["unit_id"], row["status"], row["version"]
+            )
+        snapshots = repo.db.execute("SELECT metadata_json FROM source_snapshots")
+        record = [
+            json.loads(row[0]) for row in snapshots
+            if json.loads(row[0]).get("kind") == "format_rules_upgrade"
+        ]
+        assert [(r["from"], r["to"], r["invalidated_units"]) for r in record] == [
+            ("renpy-text-v2", "renpy-text-v3", [])
+        ]
+        assert JobStore(repo).fingerprint() != pilot_identity
+    with pytest.raises(ValueError, match="downgraded"):
+        extract_to_project(paths, "game/script.rpy", format_rules="renpy-text-v2")
+
+
+def test_v1_to_v3_upgrade_invalidates_only_failing_printf_strings(tmp_path) -> None:
+    paths, _ = v1_project(tmp_path)
+    extract_to_project(paths, "game/script.rpy", format_rules="renpy-text-v3")
+    with ProjectRepository(paths) as repo:
+        current = rows(repo)
+        assert current["Day %d of %(total)s"]["status"] == "needs_review"
+        assert current["Start"]["status"] == current["Hello [name!q]. 100% sure."]["status"] == (
+            "approved"
+        )
+
+
+def test_ingest_refuses_a_result_read_under_another_text_rule(tmp_path) -> None:
+    from unitytranslator.discovery import probe_source
+    from unitytranslator.reader_adapters import result_from_report
+
+    paths, _ = fixture(tmp_path, TAGGED)
+    base = probe_source(paths, "game/script.rpy")
+    tagged = probe_source(paths, "game/script.rpy", text_rules="renpy-text-v3")
+    assert tagged["counts"]["records"] == base["counts"]["records"] + 2
+    assert {u["unit_id"] for u in base["units"]} < {u["unit_id"] for u in tagged["units"]}
+    with ProjectRepository(paths) as repo:
+        with pytest.raises(ValueError, match="another text rule"):
+            repo.ingest_reader_result(result_from_report(base), format_rules="renpy-text-v3")
+        with pytest.raises(ValueError, match="another text rule"):
+            repo.ingest_reader_result(result_from_report(tagged), format_rules="renpy-text-v2")
+        # A direct ingest of a base reading keeps the earlier default.
+        repo.ingest_reader_result(result_from_report(base))
+        assert descriptor_rules(repo) == {"renpy-text-v2"}
+
+
+def test_template_custom_tag_blocks_read_only_under_v3() -> None:
+    from unitytranslator.renpy_templates import parse_template
+
+    raw = (
+        b'translate sample start_1:\n\n    # e "Hello."\n    e ""\n\n'
+        b'translate sample start_2:\n\n    # e "{shake}Run!{/shake}"\n    e ""\n\n'
+        b'translate sample start_3:\n\n    # e "{pause}Wait."\n    e ""\n\n'
+        b'translate sample strings:\n\n    old "{wave}Menu{/wave}"\n    new ""\n\n'
+        b'    old "Quit"\n    new ""\n'
+    )
+    base = parse_template(raw, "sample")
+    tagged = parse_template(raw, "sample", custom_tags=True)
+    assert [r.source for r in base.records] == ["Hello.", "Quit"]
+    assert dict(base.exclusions) == {"unsupported_text_syntax": 3}
+    assert [r.source for r in tagged.records] == [
+        "Hello.", "{shake}Run!{/shake}", "{wave}Menu{/wave}", "Quit",
+    ]
+    assert dict(tagged.exclusions) == {"unsupported_text_syntax": 1}
+    base_ids = {u.unit_id for u in base.snapshot("game/tl/sample/a.rpy", "en").units}
+    tagged_snapshot = tagged.snapshot("game/tl/sample/a.rpy", "en")
+    assert base_ids < {u.unit_id for u in tagged_snapshot.units}
+    assert tagged_snapshot.source.format_rules == "renpy-text-v3"

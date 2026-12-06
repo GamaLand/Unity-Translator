@@ -502,3 +502,151 @@ def test_missing_loose_member_does_not_retire_previous_records(tmp_path):
         assert repo.db.execute(
             "SELECT approved_translation FROM work_items WHERE unit_id=?", (approved["unit_id"],),
         ).fetchone()[0] == approved["translation_revision"]
+
+
+@pytest.mark.parametrize("header", [
+    "menu :", "menu  :", "menu\\\n    :", "menu (screen='choice') :",
+    "menu (\n        x=1,\n    ):",
+])
+def test_menu_headers_accepted_by_the_engine_parser_keep_the_current_label(header):
+    parsed = parse_scripts([("script.rpy", f'''label start:
+    {header}
+        e "Asked."
+        "Choice":
+            e "Picked."
+'''.encode())], "a" * 64)
+    assert [record.block for record in parsed.document.records if record.kind == "dialogue"] == [
+        native_identifier("start", "e", "Asked.", nointeract=True),
+        native_identifier("start", "e", "Picked."),
+    ]
+
+
+@pytest.mark.parametrize(("header", "label"), [
+    ("menu named :", "named"), ("menu  named(x=1)  :", "named"),
+    ("menu named . local:", "named.local"), ("menu .local :", "start.local"),
+    ("menu named \\\n        (screen='choice',\n         x=1):", "named"),
+])
+def test_named_menu_header_forms_name_the_native_label(header, label):
+    parsed = parse_scripts([("script.rpy", f'''label start:
+    {header}
+        e "Asked."
+        "Choice":
+            pass
+    e "After."
+'''.encode())], "a" * 64)
+    assert [record.block for record in parsed.document.records if record.kind == "dialogue"] == [
+        native_identifier(label, "e", "Asked.", nointeract=True),
+        native_identifier(label, "e", "After."),
+    ]
+
+
+def test_non_ascii_menu_label_is_counted_like_an_unsupported_label():
+    parsed = parse_scripts([("script.rpy", '''label start:
+    e "Before."
+    menu über:
+        e "Asked."
+        "Choice":
+            e "Inside."
+    e "After."
+label next:
+    e "Next."
+'''.encode())], "a" * 64)
+    assert [(record.kind, record.source) for record in parsed.document.records] == [
+        ("dialogue", "Before."), ("string", "Choice"), ("dialogue", "Next."),
+    ]
+    assert parsed.exclusions == {"unsupported_label": 1, "say_without_label": 3}
+
+
+@pytest.mark.parametrize("header", [
+    "menu named other:", "menu (a)(b):", "menu named", "menu: pass", "menu named[0]:",
+    "menu 'quoted':", "menu named.:",
+])
+def test_menu_headers_the_engine_parser_rejects_fail_closed(header):
+    with pytest.raises(ValueError, match="menu header"):
+        parse_scripts([("script.rpy", f'''label start:
+    {header}
+        "Choice":
+            pass
+    e "Plain."
+'''.encode())], "a" * 64)
+
+
+@pytest.mark.parametrize("head", [
+    "nvl hide", "nvl show dissolve", "if True:\n        voice \"line.ogg\"",
+    "if True:\n        nvl clear",
+])
+def test_statements_the_engine_does_not_group_keep_the_say_serial(head):
+    # nvl show/hide are not translatable, and a nested block flushes its own trailing
+    # group, so the following say is a plain block that takes the base serial.
+    parsed = parse_scripts([("script.rpy", f'''label start:
+    {head}
+    e "Hello."
+    e "Hello."
+'''.encode())], "a" * 64)
+    base = native_identifier("start", "e", "Hello.")
+    assert [record.block for record in parsed.document.records] == [base, base + "_1"]
+    assert "say_in_voice_or_nvl_group" not in parsed.exclusions
+    assert parsed.exclusions.get("voice_or_nvl_group", 0) == (0 if head.startswith("nvl") else 1)
+
+
+@pytest.mark.parametrize("head", ["voice \"line.ogg\"", "voice sustain", "nvl clear"])
+def test_translatable_voice_and_nvl_clear_still_group_the_next_say(head):
+    parsed = parse_scripts([("script.rpy", f'''label start:
+    {head}
+    e "Hello."
+    e "Hello."
+'''.encode())], "a" * 64)
+    assert [record.block for record in parsed.document.records] == [
+        native_identifier("start", "e", "Hello."),
+    ]
+    assert parsed.exclusions == {"voice_or_nvl_group": 1, "say_in_voice_or_nvl_group": 1}
+
+
+@pytest.mark.parametrize(("header", "after", "excluded"), [
+    # A local name keeps the global label; an underscore name only sets the alternate.
+    # Either way the menu's block ends before the top-level local label.
+    ("menu .über:", "start.next", {"unsupported_label": 1, "say_without_label": 1}),
+    ("menu _über:", "start.next", {}),
+])
+def test_non_ascii_local_or_alternate_menu_names_keep_the_engine_label(header, after, excluded):
+    parsed = parse_scripts([("script.rpy", f'''label start:
+    e "Before."
+    {header}
+        e "Asked."
+        "Choice":
+            pass
+label .next:
+    e "After."
+'''.encode())], "a" * 64)
+    dialogue = [record.block for record in parsed.document.records if record.kind == "dialogue"]
+    assert dialogue[0] == native_identifier("start", "e", "Before.")
+    assert dialogue[-1] == native_identifier(after, "e", "After.")
+    assert parsed.exclusions == excluded
+
+
+def test_nvl_character_menu_item_is_counted_not_dropped():
+    parsed = parse_scripts([("script.rpy", b'''label start:
+    menu:
+        nvl "What now?"
+        "Go":
+            e "Went."
+    e "After."
+''')], "a" * 64)
+    assert [record.source for record in parsed.document.records] == ["Go", "Went.", "After."]
+    assert parsed.exclusions == {"unsupported_say_prefix": 1}
+
+
+@pytest.mark.parametrize(("nested", "label"), [
+    ("    menu choice1:\n        \"A\":\n            pass\n", "start.part2"),
+    ("    label inner:\n        e \"Inner.\"\n", "start.part2"),
+    ("    if x:\n        menu m1:\n            \"A\":\n                pass\n", "start.part2"),
+])
+def test_nested_global_label_changes_stay_in_their_block(nested, label):
+    # Lexer.subblock_lexer copies global_label into each block; a nested change never
+    # reaches the parent block, so a later top-level local label keeps the outer global.
+    parsed = parse_scripts([("script.rpy", f'''label start:
+{nested}    e "In start."
+label .part2:
+    e "Part two."
+'''.encode())], "a" * 64)
+    assert parsed.document.records[-1].block == native_identifier(label, "e", "Part two.")

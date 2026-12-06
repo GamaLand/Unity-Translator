@@ -40,9 +40,10 @@ destino do projeto.
    Fechar o aplicativo ou abrir outro projeto pausa a tarefa em andamento; retome-a
    explicitamente. Se o servidor do modelo continuar indisponível, a tarefa é pausada
    sem gastar as tentativas dos registros.
-   Marcadores `%d`, `%s` ou `%(name)s` em textos de interface do Ren'Py devem ser
-   mantidos; projetos antigos ativam esta verificação ao extrair novamente com
-   `--format-rules renpy-text-v2`.
+   Marcadores `%d`, `%s` ou `%(name)s` em textos de interface do Ren'Py e tags de texto
+   personalizadas em pares, como `{shake}…{/shake}`, devem ser mantidos sem alteração;
+   projetos antigos ativam estas verificações ao extrair novamente com
+   `--format-rules renpy-text-v3`.
 6. **Revisão:** compare, edite, salve e aprove. Salvar um rascunho não é aprová-lo.
    A aprovação por página inclui apenas os registros aptos selecionados. Para aprovar
    todas as traduções, confirme primeiro a quantidade e os avisos; depois digite exatamente

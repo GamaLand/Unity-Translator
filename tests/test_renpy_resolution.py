@@ -28,8 +28,11 @@ def verified_resolver(monkeypatch):
 
     def worker(command, **kwargs):
         args = command[3:-1]  # Fixed Python module invocation and digest-report flag.
+        custom = args[-1:] == ["--custom-tags"]
+        args = args[:-1] if custom else args
         return digest_summary(probe(Path(args[0]), args[1], args[2],
-                                    anchor=args[4] if args[3:4] == ["--anchor"] else None))
+                                    anchor=args[4] if args[3:4] == ["--anchor"] else None,
+                                    custom_tags=custom))
 
     monkeypatch.setattr(
         "unitytranslator.workers.renpy_script_probe.inspect_source_dialect", evidence,

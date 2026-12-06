@@ -2,6 +2,8 @@
 
 renpy-format-v1.json covers renpy-text-v1 (dialogue and v1 string keys).
 renpy-format-v2.json covers string keys under renpy-text-v2 (v1 plus printf conversions).
+renpy-format-v3.json covers renpy-text-v3 dialogue and, with "string": true, string keys
+(balanced custom tags as opaque tokens).
 """
 
 import json
@@ -14,7 +16,16 @@ from typing import Any
 import pytest
 
 from unitytranslator.recipient_scripts import installer_bytes
-from unitytranslator.renpy_format import RENPY_FORMATS, RENPY_STRING_FORMAT, tokens
+from unitytranslator.renpy_format import (
+    RENPY_FORMAT,
+    RENPY_FORMATS,
+    RENPY_STRING_FORMAT,
+    RENPY_TAG_DIALOGUE_FORMAT,
+    RENPY_TAG_FORMAT,
+    rule_options,
+    tokens,
+    unit_rules,
+)
 from unitytranslator.validation import format_issues, mask
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -26,12 +37,14 @@ def text(value: Any) -> str:
 
 def load() -> list[dict[str, Any]]:
     cases = []
-    for name in ("renpy-format-v1.json", "renpy-format-v2.json"):
+    for name in ("renpy-format-v1.json", "renpy-format-v2.json", "renpy-format-v3.json"):
         data = json.loads((FIXTURES / name).read_text(encoding="utf-8"))
         assert data["format_rules"] in RENPY_FORMATS
         cases.extend(
-            {**case, "rules": data["format_rules"], "source": text(case["source"]),
-             "target": text(case["target"])}
+            {**case, "rules": unit_rules(
+                data["format_rules"], "string/" if case.get("string") else "dialogue/"
+            ) if data["format_rules"] == RENPY_TAG_FORMAT else data["format_rules"],
+             "source": text(case["source"]), "target": text(case["target"])}
             for case in data["cases"]
         )
     return cases
@@ -45,14 +58,23 @@ def test_python_validator_matches_shared_vectors(case: dict[str, Any]) -> None:
     rules = case["rules"]
     issues = format_issues(case["source"], case["target"], rules=rules)
     assert (not issues) == case["accepted"], issues
-    printf = rules == RENPY_STRING_FORMAT
+    options = rule_options(rules)
     if "tokens" in case:
-        assert [t.text for t in tokens(case["source"], printf=printf)] == case["tokens"]
+        assert [t.text for t in tokens(case["source"], **options)] == case["tokens"]
     if case["accepted"]:
         masked = mask(case["source"], rules=rules)
         assert masked.restore(masked.text) == case["source"]
-        # Every v2 acceptance is also a v1 acceptance, so older recipients stay safe.
-        assert not format_issues(case["source"], case["target"], rules="renpy-text-v1")
+        if rules == RENPY_STRING_FORMAT:
+            # Every v2 acceptance is also a v1 acceptance, so older recipients stay safe.
+            assert not format_issues(case["source"], case["target"], rules=RENPY_FORMAT)
+    # v3 widens only custom tags: every v1/v2 decision and token list is unchanged, so a
+    # v3 upgrade cannot change an earlier check of text without custom tags.
+    if rules in (RENPY_FORMAT, RENPY_STRING_FORMAT) and case["accepted"]:
+        wider = RENPY_TAG_FORMAT if rules == RENPY_STRING_FORMAT else RENPY_TAG_DIALOGUE_FORMAT
+        assert not format_issues(case["source"], case["target"], rules=wider)
+        assert tokens(case["source"], **rule_options(wider)) == tokens(
+            case["source"], **options
+        )
 
 
 def test_recipient_tokenizer_matches_shared_vectors(tmp_path: Path) -> None:
@@ -68,7 +90,7 @@ def test_recipient_tokenizer_matches_shared_vectors(tmp_path: Path) -> None:
     end = script.index("\n'@", start)
     (tmp_path / "recipient.cs").write_text(script[start:end], encoding="utf-8")
     payload = [
-        {"source": c["source"], "target": c["target"], "printf": c["rules"] == RENPY_STRING_FORMAT}
+        {"source": c["source"], "target": c["target"], **rule_options(c["rules"])}
         for c in CASES
     ]
     (tmp_path / "cases.json").write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
@@ -79,8 +101,10 @@ def test_recipient_tokenizer_matches_shared_vectors(tmp_path: Path) -> None:
         "Add-Type -TypeDefinition ([IO.File]::ReadAllText($args[0],[Text.Encoding]::UTF8))\n"
         "$cases=[IO.File]::ReadAllText($args[1],[Text.Encoding]::UTF8) | ConvertFrom-Json\n"
         "$results=@(foreach($case in $cases){\n"
-        "  try { [RenpyCopyFormat]::Compare($case.source,$case.target,[bool]$case.printf)\n"
-        "    $tokens=@([RenpyCopyFormat]::Tokens($case.source,[bool]$case.printf))\n"
+        "  try { [RenpyCopyFormat]::Compare($case.source,$case.target,[bool]$case.printf,"
+        "[bool]$case.custom)\n"
+        "    $tokens=@([RenpyCopyFormat]::Tokens($case.source,[bool]$case.printf,"
+        "[bool]$case.custom))\n"
         "    @{accepted=$true; tokens=$tokens} }\n"
         "  catch { @{accepted=$false; tokens=@()} }\n"
         "})\n"

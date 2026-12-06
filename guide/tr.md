@@ -44,8 +44,9 @@ Arayüz dili, projenin kaynak/hedef dilini değiştirmez.
    istekleri durdurup devam edenleri bekler; iptal istemci görevlerini keser.
    Uygulamayı kapatmak veya başka proje açmak çalışan işi duraklatır; işi açıkça sürdürün.
    Model sunucusu erişilemez kalırsa iş, kayıtların deneme hakkını harcamadan duraklar.
-   Ren'Py arayüz metinlerindeki `%d`, `%s` veya `%(name)s` yer tutucuları korunmalıdır;
-   eski projelerde bu denetim `--format-rules renpy-text-v2` ile yeniden çıkarılarak
+   Ren'Py arayüz metinlerindeki `%d`, `%s` veya `%(name)s` yer tutucuları ve
+   `{shake}…{/shake}` gibi eşli özel metin etiketleri değiştirilmeden korunmalıdır;
+   eski projelerde bu denetimler `--format-rules renpy-text-v3` ile yeniden çıkarılarak
    açılır.
 6. **İnceleme:** kaynakla çeviriyi karşılaştırın, düzeltmeleri kaydedip ayrıca onaylayın.
    Taslak kaydı onay değildir. Sayfa onayı yalnızca o sayfadaki seçilmiş uygun kayıtları

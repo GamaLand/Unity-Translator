@@ -1346,5 +1346,10 @@
   "The local review stopped: the model server does not support a requested option. Completed reviews were kept.": "The local review stopped: the model server does not support a requested option. Completed reviews were kept.",
   "The local review stopped because the model server reported an error. Completed reviews were kept.": "The local review stopped because the model server reported an error. Completed reviews were kept.",
   "The open project changed during the local review check. Open the local review again.": "The open project changed during the local review check. Open the local review again.",
-  "{p0} records have local reviewer codes (model suggestions, unverified).": "{p0} records have local reviewer codes (model suggestions, unverified)."
+  "{p0} records have local reviewer codes (model suggestions, unverified).": "{p0} records have local reviewer codes (model suggestions, unverified).",
+  "Coverage is partial: {count} unsupported statements or blocks were excluded and counted in the report.": "Coverage is partial: {count} unsupported statements or blocks were excluded and counted in the report.",
+  "Unsupported Ren'Py menu header.": "Unsupported Ren'Py menu header.",
+  "Ren'Py template coverage differs from its verified sources.": "Ren'Py template coverage differs from its verified sources.",
+  "Ren'Py sources were read under another text rule; read them again.": "Ren'Py sources were read under another text rule; read them again.",
+  "Custom Ren'Py text tag {p0}: review the text it encloses": "Custom Ren'Py text tag {p0}: review the text it encloses"
 }

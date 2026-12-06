@@ -84,8 +84,9 @@ def test_package_contains_only_reviewed_text_and_fixed_installer(package):
     assert result["records"] == 1
     assert len(manifest["copy_omissions"]) == 4
     assert any(entry["path"] == "renpy/vendor_module.pyc" for entry in manifest["copy_files"])
-    # New projects use renpy-text-v2; the recipient enforces it for string keys.
-    assert manifest["format_rules"] == "renpy-text-v2"
+    # New projects use renpy-text-v3; the recipient enforces printf in string keys and
+    # balanced custom tags everywhere.
+    assert manifest["format_rules"] == "renpy-text-v3"
     with zipfile.ZipFile(result["path"]) as archive:
         for name in archive.namelist():
             raw = archive.read(name)
@@ -337,7 +338,12 @@ def test_approval_change_during_zip_staging_prevents_publication(package, monkey
     ("Hi", "Hi [execute()]", False),
     ("Hi [name]", "Hi [name!q]", False),
     ("{b}One{/b}", "{b}Bir{/i}", False),
-    ("{unknown}One{/unknown}", "{unknown}Bir{/unknown}", False),
+    # renpy-text-v3 packages: balanced custom tags are opaque, other tag shapes still fail.
+    ("{unknown}One{/unknown}", "{unknown}Bir{/unknown}", True),
+    ("{unknown}One{/unknown}", "Bir", False),
+    ("One", "{unknown}Bir{/unknown}", False),
+    ("{unknown}One", "{unknown}Bir", False),
+    ("{rb}One{/rb}", "{rb}Bir{/rb}", False),
 ])
 def test_recipient_revalidates_fixed_grammar_and_opaque_tokens(
     package, tmp_path, source, target, accepted,
@@ -487,4 +493,43 @@ def test_renpy_text_v1_package_has_no_rule_key_and_still_reviews(tmp_path):
     output.mkdir()
     review = run_ps(root, "-GameFolder", paths.game, "-OutputParent", output, "-ReviewOnly")
     assert review.returncode == 0, review.stderr
+    assert list(output.iterdir()) == []
+
+
+def test_renpy_text_v3_custom_tags_pass_the_exporter_and_the_recipient(tmp_path):
+    source = (
+        'label start:\n    e "{shake}Run, [name]!{/shake}"\n'
+        '    $ items = _("{wave}%d{/wave} items")\n    e "Display"\n'
+    )
+    paths, _ = fixture(tmp_path, source)
+    (paths.game / "Synthetic.exe").write_bytes(b"Synthetic EXE; must never execute")
+    extract_to_project(paths, "game/script.rpy")
+    with ProjectRepository(paths) as repo:
+        approve(repo, "{shake}Run, [name]!{/shake}", "{shake}Koş, [name]!{/shake}")
+        approve(repo, "{wave}%d{/wave} items", "{wave}%d{/wave} öğe")
+        result = export_copy_package(repo, "turkish")
+    root = tmp_path / "v3-package"
+    with zipfile.ZipFile(result["path"]) as archive:
+        archive.extractall(root)  # Our fixed exporter-generated synthetic ZIP only.
+    manifest = json.loads((root / "package.json").read_bytes())
+    assert manifest["format_rules"] == "renpy-text-v3"
+    payload = b"".join(
+        (root / "payload" / entry["path"]).read_bytes() for entry in manifest["payloads"]
+    ).decode("utf-8")
+    assert '"{shake}Koş, [name]!{/shake}"' in payload
+    assert 'new "{wave}%d{/wave} öğe"' in payload
+    output = tmp_path / "v3 output"
+    output.mkdir()
+    review = run_ps(root, "-GameFolder", paths.game, "-OutputParent", output, "-ReviewOnly")
+    assert review.returncode == 0, review.stderr
+    # The same payload under a v2 declaration is refused: v2 recipients reject custom tags.
+    manifest["format_rules"] = "renpy-text-v2"
+    (root / "package.json").write_text(json.dumps(manifest), encoding="utf-8")
+    refused = run_ps(root, "-GameFolder", paths.game, "-OutputParent", output, "-ReviewOnly")
+    assert refused.returncode != 0
+    for unknown in ("renpy-text-v4", "renpy-text-v3-dialogue", 3):
+        manifest["format_rules"] = unknown
+        (root / "package.json").write_text(json.dumps(manifest), encoding="utf-8")
+        refused = run_ps(root, "-GameFolder", paths.game, "-OutputParent", output, "-ReviewOnly")
+        assert refused.returncode != 0 and "Unsupported native text rules" in refused.stderr
     assert list(output.iterdir()) == []

@@ -4,6 +4,10 @@ from dataclasses import asdict, dataclass
 from enum import StrEnum
 from typing import Any
 
+# Counted Ren'Py exclusions that hold no translatable text: dropped _ren.py prelude
+# lines and empty literals. They are evidence, not missing coverage.
+NON_TEXT_EXCLUSIONS = frozenset({"renpy_python_ignored_lines", "empty_text"})
+
 
 class Support(StrEnum):
     SUPPORTED = "supported"
@@ -49,14 +53,35 @@ def discovery_capabilities(report: dict[str, Any], *, inspected: bool = False) -
             report.get("extraction") == "supported" and report.get("complete_source_set") is True
             and bool(report.get("units")) and not report.get("errors")
         )
+        counted = {
+            str(kind): count for kind, count in (report.get("exclusion_counts") or {}).items()
+            if isinstance(count, int) and count > 0
+        }
+        # Python prelude lines and empty literals carry no translatable text; they are
+        # reported separately and never make coverage partial.
+        excluded = {k: v for k, v in counted.items() if k not in NON_TEXT_EXCLUSIONS}
+        ignored = tuple(f"ignored:{kind}={count}" for kind, count in sorted(counted.items())
+                        if kind in NON_TEXT_EXCLUSIONS)
+        # Counted exclusions are partial coverage evidence, never a complete extraction.
+        coverage = (
+            ("coverage=partial", *(f"excluded:{kind}={count}"
+                                   for kind, count in sorted(excluded.items())), *ignored)
+            if excluded else ("coverage=complete", *ignored)
+        ) if complete else ()
+        partial_template = complete and not original and bool(excluded)
         source = Capability(
             Support.SUPPORTED if complete else Support.UNKNOWN,
-            ("native_scripts_extracted" if original else "native_templates_extracted")
+            ("native_scripts_extracted" if original else "native_templates_extracted_partial"
+             if partial_template else "native_templates_extracted")
             if complete else "source_read_failed",
             ("The verified original-source subset was read with explicit coverage exclusions."
              if original else
+             f"The native-template subset was read partially; {sum(excluded.values())} "
+             "unsupported translation blocks are excluded and counted. Original scripts and "
+             "archives are excluded." if partial_template else
              "The native-template subset was read; original scripts and archives are excluded.")
             if complete else "A complete verified native-template source set is required.",
+            coverage,
         )
         return CapabilityReport(
             extraction=source,

@@ -17,9 +17,10 @@ from unitytranslator.domain import OperationCancelled, TextUnitDraft
 from unitytranslator.filesystem import ProjectPaths, checked_path
 from unitytranslator.language import normalize_language, turkish_lower
 from unitytranslator.renpy_format import (
+    RENPY_DESCRIPTOR_FORMATS,
     RENPY_FORMAT,
-    RENPY_FORMATS,
     RENPY_STRING_FORMAT,
+    RENPY_TAG_FORMAT,
     unit_rules,
 )
 from unitytranslator.source_contracts import ReaderResult, SourceDescriptor
@@ -56,7 +57,7 @@ def descriptor_format_rules(descriptor_json: str | None, original_key: str) -> s
     if descriptor_json is None:
         return PROTECTED_FORMAT_VERSION
     rules = json.loads(descriptor_json).get("format_rules", PROTECTED_FORMAT_VERSION)
-    if rules not in (PROTECTED_FORMAT_VERSION, "literal-lines-v1", *RENPY_FORMATS):
+    if rules not in (PROTECTED_FORMAT_VERSION, "literal-lines-v1", *RENPY_DESCRIPTOR_FORMATS):
         raise ValueError("Unknown built-in source format rules.")
     return unit_rules(str(rules), original_key)
 
@@ -286,25 +287,34 @@ class ProjectRepository:
     ) -> tuple[str, ...]:
         """Activate only a complete, validated built-in reader result, atomically.
 
-        Ren'Py sources keep the project's persisted text rule; new projects start with
-        renpy-text-v2. Only an explicit format_rules='renpy-text-v2' upgrades v1 sources.
+        Ren'Py sources keep the project's persisted text rule. A new project takes
+        renpy-text-v3 when its sources were read with custom tags, as the extraction
+        entry points do, and renpy-text-v2 otherwise. Only an explicit newer
+        format_rules upgrades existing sources; downgrades are refused.
         """
         if not result.complete or not result.snapshots:
             raise ValueError("Incomplete source discovery cannot replace active sources.")
         renpy = {s.source.adapter_id for s in result.snapshots} <= {
             "renpy-templates", "renpy-scripts",
         }
-        if format_rules is not None and (not renpy or format_rules not in RENPY_FORMATS):
+        if format_rules is not None and (
+            not renpy or format_rules not in RENPY_DESCRIPTOR_FORMATS
+        ):
             raise ValueError("Text rules can only be selected for Ren'Py sources.")
-        upgrade = False
+        upgrade: str | None = None
         if renpy:
+            # Readers declare renpy-text-v3 only when they accepted custom tags.
+            read = {s.source.format_rules == RENPY_TAG_FORMAT for s in result.snapshots}
             persisted = self.renpy_format_rules()
-            if persisted is not None and persisted not in RENPY_FORMATS:
-                raise ValueError("Stored Ren'Py sources use an unknown text rule.")
-            target = format_rules or persisted or RENPY_STRING_FORMAT
-            if persisted == RENPY_STRING_FORMAT and target == RENPY_FORMAT:
-                raise ValueError("Ren'Py text rules cannot be downgraded.")
-            upgrade = persisted == RENPY_FORMAT and target == RENPY_STRING_FORMAT
+            target = self.renpy_text_rules(
+                format_rules, default=RENPY_TAG_FORMAT if True in read else RENPY_STRING_FORMAT,
+            )
+            if read != {target == RENPY_TAG_FORMAT}:
+                raise ValueError(
+                    "Ren'Py sources were read under another text rule; read them again."
+                )
+            if persisted is not None and persisted != target:
+                upgrade = persisted
             result = replace(result, snapshots=tuple(
                 replace(snapshot, source=replace(snapshot.source, format_rules=target))
                 for snapshot in result.snapshots
@@ -318,8 +328,8 @@ class ProjectRepository:
         if len(groups) != 1:
             raise ValueError("A complete source set must belong to one adapter/profile/language.")
         with self.transaction() as db:
-            if upgrade:
-                self._begin_renpy_rule_upgrade(db)
+            if upgrade is not None:
+                self._begin_renpy_rule_upgrade(db, target)
             snapshots = tuple(
                 self.ingest(
                     snapshot.units, {**result.metadata, **snapshot.metadata}, source=snapshot.source
@@ -336,11 +346,31 @@ class ProjectRepository:
                         "UPDATE text_units SET active=0 WHERE logical_source_id=?", (row[0],)
                     )
                     db.execute("UPDATE source_descriptors SET active=0 WHERE id=?", (row[0],))
-            if upgrade:
-                self._finish_renpy_rule_upgrade(db, identities)
+            if upgrade is not None:
+                self._finish_renpy_rule_upgrade(db, identities, upgrade, target)
         return snapshots
 
-    def _begin_renpy_rule_upgrade(self, db: sqlite3.Connection) -> None:
+    def renpy_text_rules(
+        self, format_rules: str | None, *, default: str = RENPY_TAG_FORMAT,
+    ) -> str:
+        """The Ren'Py text rule an extraction applies: explicit, persisted or ``default``.
+
+        Readers need it before reading, because renpy-text-v3 also accepts balanced
+        custom tags. Unknown values and downgrades are refused.
+        """
+        if format_rules is not None and format_rules not in RENPY_DESCRIPTOR_FORMATS:
+            raise ValueError("Text rules can only be selected for Ren'Py sources.")
+        persisted = self.renpy_format_rules()
+        if persisted is not None and persisted not in RENPY_DESCRIPTOR_FORMATS:
+            raise ValueError("Stored Ren'Py sources use an unknown text rule.")
+        target = format_rules or persisted or default
+        if persisted is not None and RENPY_DESCRIPTOR_FORMATS.index(
+            target
+        ) < RENPY_DESCRIPTOR_FORMATS.index(persisted):
+            raise ValueError("Ren'Py text rules cannot be downgraded.")
+        return target
+
+    def _begin_renpy_rule_upgrade(self, db: sqlite3.Connection, target: str) -> None:
         if db.execute(
             "SELECT 1 FROM jobs WHERE status IN ('queued','running','pausing','paused')"
         ).fetchone():
@@ -353,44 +383,55 @@ class ProjectRepository:
             "WHERE adapter_id IN ('renpy-templates','renpy-scripts')"
         ).fetchall():
             value = json.loads(encoded)
-            value["format_rules"] = RENPY_STRING_FORMAT
+            value["format_rules"] = target
             db.execute(
                 "UPDATE source_descriptors SET descriptor_json=? WHERE id=?",
                 (canonical(value), identifier),
             )
 
     def _finish_renpy_rule_upgrade(
-        self, db: sqlite3.Connection, identities: Sequence[str],
+        self, db: sqlite3.Connection, identities: Sequence[str], previous: str, target: str,
     ) -> None:
-        """Invalidate only string translations that fail the new printf rule."""
+        """Invalidate only translations, retired ones included, that fail the new rule."""
         invalidated = []
         checked = 0
+        # Without any '%', printf mode cannot change an earlier check; without any '{',
+        # custom tags cannot. Both clauses are fixed SQL text.
+        changes = []
+        if previous == RENPY_FORMAT:
+            changes.append(
+                "(u.original_key LIKE 'string/%' "
+                "AND (instr(s.source_text,'%')>0 OR instr(t.text,'%')>0))"
+            )
+        if target == RENPY_TAG_FORMAT:
+            changes.append("instr(s.source_text,'{')>0 OR instr(t.text,'{')>0")
         for row in db.execute(
-            "SELECT u.unit_id,s.source_text,t.text,w.approved_translation FROM text_units u "
+            "SELECT u.unit_id,s.source_text,t.text,w.approved_translation,u.original_key "
+            "FROM text_units u "
             "JOIN source_revisions s ON s.id=u.source_revision JOIN work_items w USING(unit_id) "
             "JOIN translation_revisions t ON t.id=w.translation_revision "
-            # Without any '%', printf mode cannot change the result of an earlier check.
-            "WHERE u.original_key LIKE 'string/%' "
-            "AND (instr(s.source_text,'%')>0 OR instr(t.text,'%')>0) AND u.logical_source_id IN "
+            "WHERE (" + " OR ".join(changes) + ") AND u.logical_source_id IN "
             "(SELECT id FROM source_descriptors "
             "WHERE adapter_id IN ('renpy-templates','renpy-scripts'))"
         ).fetchall():
             checked += 1
-            if format_issues(row[1], row[2], rules=RENPY_STRING_FORMAT):
+            if format_issues(row[1], row[2], rules=unit_rules(target, str(row[4]))):
                 invalidated.append((row[0], row[3] is not None))
                 db.execute(
                     "UPDATE work_items SET status='needs_review',approved_source=NULL,"
                     "approved_translation=NULL,version=version+1 WHERE unit_id=?", (row[0],),
                 )
+        # The v1 to v2 record keeps its earlier shape; v3 checks more than string keys.
+        record: dict[str, Any] = {
+            "kind": "format_rules_upgrade", "from": previous, "to": target,
+            "logical_ids": sorted(identities),
+            ("checked_string_translations" if target == RENPY_STRING_FORMAT
+             else "checked_translations"): checked,
+            "invalidated_units": sorted(unit for unit, _ in invalidated),
+            "invalidated_approvals": sum(approved for _, approved in invalidated),
+        }
         db.execute(
-            "INSERT INTO source_snapshots VALUES(?,?,?)",
-            (uuid4().hex, now(), canonical({
-                "kind": "format_rules_upgrade", "from": RENPY_FORMAT,
-                "to": RENPY_STRING_FORMAT, "logical_ids": sorted(identities),
-                "checked_string_translations": checked,
-                "invalidated_units": sorted(unit for unit, _ in invalidated),
-                "invalidated_approvals": sum(approved for _, approved in invalidated),
-            })),
+            "INSERT INTO source_snapshots VALUES(?,?,?)", (uuid4().hex, now(), canonical(record)),
         )
 
     def ingest(
@@ -643,7 +684,7 @@ class ProjectRepository:
         return result
 
     def format_rules(self, unit_id: str) -> str:
-        """Effective rule of one record; renpy-text-v2 applies only to string keys."""
+        """Effective rule of one record; printf protection applies only to string keys."""
         row = self.db.execute(
             "SELECT d.descriptor_json,u.original_key FROM text_units u "
             "LEFT JOIN source_descriptors d ON d.id=u.logical_source_id WHERE u.unit_id=?",

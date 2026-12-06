@@ -123,4 +123,8 @@ def localized_issue_label(code: str) -> str:
 
     if code.startswith("glossary_violation:"):
         return tr("Missing glossary term: {p0}", p0=code.split(":", 1)[1])
+    if code.startswith("custom_tag_review:"):
+        return tr(
+            "Custom Ren'Py text tag {p0}: review the text it encloses", p0=code.split(":", 1)[1]
+        )
     return diagnostic(issue_label(code))

@@ -12,6 +12,7 @@ from unitytranslator.domain import TextUnitDraft
 from unitytranslator.filesystem import checked_path
 from unitytranslator.json_boundary import strict_json
 from unitytranslator.policy import GlossaryRule, PolicyStore
+from unitytranslator.renpy_format import RENPY_DESCRIPTOR_FORMATS
 from unitytranslator.repository import ProjectRepository, canonical, now
 from unitytranslator.source_contracts import SourceDescriptor
 
@@ -299,7 +300,7 @@ class PortableService:
             item.format_rules for item in descriptors.values()
             if item.adapter_id in ("renpy-templates", "renpy-scripts")
         }
-        if len(renpy_rules) > 1 or not renpy_rules <= {"renpy-text-v1", "renpy-text-v2"}:
+        if len(renpy_rules) > 1 or not renpy_rules <= set(RENPY_DESCRIPTOR_FORMATS):
             raise ValueError(
                 "Portable record has invalid source ownership or format: "
                 "Ren'Py sources must use one text rule."
@@ -316,7 +317,7 @@ class PortableService:
                     )
                     or (unit.unit_id.startswith("renpy-v1:") and (
                         descriptor.adapter_id not in ("renpy-templates", "renpy-scripts")
-                        or descriptor.format_rules not in ("renpy-text-v1", "renpy-text-v2")
+                        or descriptor.format_rules not in RENPY_DESCRIPTOR_FORMATS
                     ))
                 ):
                     raise ValueError("Portable record has invalid source ownership or format.")
