@@ -3,6 +3,7 @@
 import re
 import unicodedata
 from collections import Counter
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
 from uuid import uuid4
@@ -27,6 +28,8 @@ from unitytranslator.renpy_format import (
     rule_options,
 )
 from unitytranslator.renpy_format import format_matches as renpy_format_matches
+from unitytranslator.renpy_format import tag_layout as renpy_tag_layout
+from unitytranslator.renpy_format import tokens as renpy_tokens
 from unitytranslator.renpy_format import visible_text as renpy_visible_text
 
 PARAMETER = r"\{\[[A-Za-z_0-9]+\]\}|\{[0-9]+:[fF][0-9]{1,2}\}|\{[A-Za-z_0-9]+\}"
@@ -42,8 +45,10 @@ LITERAL_LINE_FORMAT = "literal-lines-v1"
 PLURAL_MARKER = re.compile(r"\[i2p_(Zero|One)\]")
 NUMBER = r"[+\-−]?\d+(?:[.,]\d+)*"
 # v6 added cue tables for more target languages, length ratios by category and
-# inflection-tolerant glossary matching; stored revisions keep their recorded version.
-REVIEW_CHECKS_VERSION = "review-multilingual-v6"
+# inflection-tolerant glossary matching. v7 adds the English possessive, masked word,
+# untranslated English and tag span hints, presentation-only custom tags and wider
+# Turkish negation/condition cues. Stored revisions keep their recorded version.
+REVIEW_CHECKS_VERSION = "review-multilingual-v7"
 EN_NEGATION = re.compile(
     r"\b(?:not|no|never|none|nothing|nobody|nowhere|neither|nor|without|cannot|unable)\b|"
     r"\b\w+n['’]t\b"
@@ -53,6 +58,22 @@ TR_NEGATION = re.compile(
     r"\b[a-zçğıöşü]+(?:ma|me)(?:z(?:lar|ler|sın|sin|sınız|siniz)?|"
     r"dı\w*|di\w*|mış\w*|miş\w*|dan|den|yacak\w*|yecek\w*|yın|yin)\b|"
     r"\b[a-zçğıöşü]+m[ıiuü]yor\w*\b"
+)
+# Further Turkish negative forms, accepted only when the English source negates: -mAz
+# with any ending (yapamazdım), -mAyIz, the word-final -mAsIn/-mAsInlAr (gelmesin),
+# -mAsA, -mAyan/-mAyIp/-mAyacak with k/ğ (durdurmayacağım), -mAmA (yapmamalı), lexical
+# yok-, yasak, imkânsız, sakın, kimse, and, only at the end of a clause where Turkish puts
+# its verb, the bare -mA imperative (bekleme.) and -mAm (yapamam.). The affirmative
+# verbal noun shares the -mAsI and -mAm spellings (gelmesini, "gitmem lazım"), so those
+# forms with a case ending or before another word never count. Some of these spellings
+# are also affirmative words (a clause-final elma), so they never flag an added
+# negation; tamam and hamam are excluded.
+TR_NEGATION_BROAD = re.compile(
+    r"\b(?:yok\w*|yasak\w*|imk[aâ]ns[ıi]z\w*|sak[ıi]n|kimse\w*)\b|"
+    r"\b(?!(?:tamam|hamam)\w*\b)[a-zçğıöşü]{2,}(?:ma|me)"
+    r"(?:z\w*|y[ıi]z|s[ıi]n(?:lar|ler)?|s[ae]\w*|y(?:an|en|[ıi]p|aca[kğ]|ece[kğ])\w*|"
+    r"m[ae]\w*)\b|"
+    r"\b(?!(?:tamam|hamam)\b)[a-zçğıöşü]{2,}(?:ma|me)m?(?=\s*(?:[.!?,;:…\"'”»)]|$))"
 )
 # English source cues; each target table maps these names to its own expressions.
 EN_CONDITIONS = {
@@ -97,6 +118,12 @@ class LanguageCues:
     is the source and English the target; ``None`` skips it. ``source_neutral`` lists
     the idioms and tag questions removed before that strict search (French "n'est-ce
     pas", Spanish "no pasa nada"), whose English translations need no negation.
+    ``missing_negation`` adds broad cues that only count when the English source
+    negates, never for an added negation. ``added_neutral`` removes look-alike phrases
+    only when searching for an added negation (a "değil mi" question tag after an
+    affirmative English sentence); when the English negates they still count.
+    ``english_neutral`` lists English interjections removed from the English source
+    before its negation search, for this target only ("oh no" is Turkish "Eyvah").
     """
 
     negation: re.Pattern[str]
@@ -105,17 +132,31 @@ class LanguageCues:
     added_negation: bool = True
     source_negation: re.Pattern[str] | None = None
     source_neutral: re.Pattern[str] | None = None
+    missing_negation: re.Pattern[str] | None = None
+    english_neutral: re.Pattern[str] | None = None
+    added_neutral: re.Pattern[str] | None = None
 
     def negative(
         self, text: str, *, strict: bool = False, english: str | None = None,
+        broad: bool = False,
     ) -> bool:
-        """Whether ``text`` negates; ``english`` is the folded English source, if any."""
+        """Whether ``text`` negates; ``english`` is the folded English source, if any.
+
+        ``broad`` (the English negates) also accepts ``missing_negation`` cues; without
+        it ``added_neutral`` phrases are removed first.
+        """
         if strict and self.source_neutral is not None:
             text = self.source_neutral.sub(" ", text)
         for phrase, idiom in self.neutral:
             if english is None or idiom is None or not idiom.search(english):
                 text = phrase.sub(" ", text)
+        if not broad and not strict and self.added_neutral is not None:
+            text = self.added_neutral.sub(" ", text)
         pattern = self.source_negation if strict else self.negation
+        if broad and not strict and self.missing_negation is not None and (
+            self.missing_negation.search(text)
+        ):
+            return True
         return bool(pattern is not None and pattern.search(text))
 
 
@@ -123,19 +164,42 @@ CUE_TABLES = {
     "tr": LanguageCues(
         TR_NEGATION,
         {
-            "at_least": r"\b(?:en az|asgari|minimum)\b",
-            "at_most": r"\b(?:en fazla|azami|maksimum)\b",
-            "more_than": r"(?:den|dan|ten|tan)\s+(?:daha )?fazla\b",
+            "at_least": r"\b(?:en az\w*|asgari|minimum)\b",
+            "at_most": r"\b(?:en fazla\w*|azami|maksimum)\b",
+            "more_than": r"(?:den|dan|ten|tan)\s+(?:daha )?fazla\b|"
+            r"(?:den|dan|ten|tan)\b[^.!?]{0,30}?\bdaha\s+(?:fazla|çok)\w*|"
+            r"\bdaha\s+(?:fazla|çok)\b",
             "less_than": r"(?:den|dan|ten|tan)\s+(?:daha )?az\b",
-            "only": r"\b(?:yalnızca|sadece|ancak)\b",
-            "if": r"\b(?:eğer|şayet|koşuluyla|durumunda|halinde)\b|"
-            r"\b[a-zçğıöşü]+(?:sa|se)(?:nız|niz|lar|ler)?\b",
+            "only": r"\b(?:yalnızca|sadece|ancak|tek)\b",
+            # Conditional endings with person suffixes (söylesem, istersen, kalmazsak);
+            # an English "if" meaning "whether" is a question particle, "diye" or
+            # "olup olmadığı" in Turkish.
+            "if": r"\b(?:eğer|şayet|koşuluyla|durumunda|halinde|diye)\b|"
+            r"\b[a-zçğıöşü]+(?:sa|se)(?:m|n|k|nız|niz|lar|ler)?\b|"
+            r"\bm[ıiuü](?:s[ıiuü]n(?:[ıiuü]z)?|y[ıiuü]m|y[ıiuü]z|d[ıiuü]r|yd[ıiuü]\w*)?\b|"
+            r"\bolup\s+olma\w*",
             "before": r"\bönce\b",
-            "after": r"\bsonra\b",
+            # -DIktAn sonra and -IncA (gelince) are "after" without the word sonra.
+            "after": r"\bsonra\b|\b[a-zçğıöşü]+[dt][ıiuü]kt[ae]n\b|"
+            r"\b[a-zçğıöşü]+y?[ıiuü]nc[ae]\b",
             "until": r"\bkadar\b",
         },
-        # Affirmative destroy/count phrases; later negative verbs are retained.
-        neutral=neutral_phrases((r"\byok(?=\s+(?:et|ed|say|oluş))", None)),
+        # Affirmative destroy/count phrases; later negative verbs are retained. A
+        # "değil mi" tag question after a comma ("Güzel, değil mi?") only negates when
+        # the English has a negative tag or question ("isn't it"); without a comma
+        # ("Aç değil misin?") it is the negated predicate of the question.
+        neutral=neutral_phrases(
+            (r"\byok(?=\s+(?:et|ed|say|oluş))", None),
+            (
+                r",\s*değil\s+m[ıiuü]\w*",
+                r"\b\w+n['’]t\s+(?:it|i|you|he|she|we|they|there|that|this|ya)\b",
+            ),
+        ),
+        missing_negation=TR_NEGATION_BROAD,
+        # "Oh no" only as an interjection: not "Oh, no one knows" or "Oh, no way".
+        english_neutral=re.compile(r"\boh,?\s+no(?=\s*(?:[!.,?;:…]|$))"),
+        # Any "değil mi" tag never makes an affirmative English sentence negative.
+        added_neutral=re.compile(r"\bdeğil\s+m[ıiuü]\w*"),
     ),
     "de": LanguageCues(
         re.compile(
@@ -352,6 +416,75 @@ ISSUE_LABELS = {
     "control_marker_error": "Model response changed, moved, removed or added a fixed control "
     "marker",
 }
+# v7 review hints; their labels are English interface messages.
+ENGLISH_POSSESSIVE_REVIEW = "english_possessive_review"
+MASKED_WORD_REVIEW = "masked_word_review"
+UNTRANSLATED_ENGLISH_REVIEW = "untranslated_english_review"
+TAG_SPAN_REVIEW = "tag_span_review"
+ISSUE_LABELS.update({
+    ENGLISH_POSSESSIVE_REVIEW: "English possessive 's after a variable or name: review",
+    MASKED_WORD_REVIEW: "Masked or censored word not in the source: review",
+    UNTRANSLATED_ENGLISH_REVIEW: "English words may be left untranslated: review",
+    TAG_SPAN_REVIEW: "Text moved into, out of or around a tag span: review",
+})
+V7_REVIEW_CODES = frozenset({
+    ENGLISH_POSSESSIVE_REVIEW, MASKED_WORD_REVIEW, UNTRANSLATED_ENGLISH_REVIEW,
+    TAG_SPAN_REVIEW,
+})
+# english_possessive_review: targets where an English 's after a variable or name is
+# wrong. Dutch writes Anna's and is excluded, as are English and unlisted languages.
+POSSESSIVE_LANGUAGES = frozenset({
+    "tr", "de", "fr", "es", "pt", "it", "pl", "cs", "ru", "uk", "zh", "ja", "ko",
+})
+# Only a following Latin letter ends the match (Turkish 'si, 'sı); Chinese and Japanese
+# text usually follows a leftover 's without a space.
+_LATIN_LETTER = "A-Za-zÀ-ÖØ-öø-ɏ"
+_POSSESSIVE = re.compile(rf"['’]s(?![{_LATIN_LETTER}])")
+# English words whose 's is usually "is" or "has", not a possessive.
+_CONTRACTED = frozenset({
+    "it", "he", "she", "that", "what", "there", "here", "who", "where", "how", "when",
+    "why", "let", "this", "one", "everyone", "everybody", "nobody", "somebody", "someone",
+    "everything", "nothing", "something",
+})
+_NAME_POSSESSIVE = re.compile(
+    rf"(?<![{_LATIN_LETTER}])([A-Z][{_LATIN_LETTER}]*)['’]s(?![{_LATIN_LETTER}])"
+)
+# masked_word_review: letters followed by two or more asterisks (s**), asterisks inside a
+# word (s*k), runs of circles or blocks, and grawlix runs mixing #@$%&* (#@!).
+_MASKING = re.compile(
+    r"[^\W\d_]\*{2,}|[^\W\d_]\*+[^\W\d_]|[◯○●█■]{2,}|[#@$%&*!?]{3,}"
+)
+# untranslated_english_review: closed list of English function words; a Latin-script
+# target with two distinct ones outside protected tokens and preserved names is flagged.
+ENGLISH_FUNCTION_WORDS = frozenset({
+    "the", "and", "you", "your", "with", "what", "this", "that", "is", "are", "was",
+    "were", "have", "has", "for", "of", "to", "it", "not", "but", "my", "me", "she",
+    "her", "his", "he", "they", "them", "we", "our", "would", "will", "just", "from",
+    "about", "there", "their", "can", "don't", "can't", "won't", "didn't", "doesn't",
+    "isn't", "i'm", "it's", "you're", "that's",
+})
+# Latin-script targets and the listed words that are also words of that language.
+UNTRANSLATED_LATIN = {
+    "tr": frozenset({"her", "can", "his", "it", "and", "but", "of", "not", "he", "has"}),
+    "de": frozenset({"was", "will", "her", "not"}),
+    "fr": frozenset({"me", "but", "are"}),
+    "es": frozenset({"me", "he", "has"}),
+    "pt": frozenset({"me", "for"}),
+    "it": frozenset({"me", "are"}),
+    "pl": frozenset({"to", "we", "my", "but", "was"}),
+    "cs": frozenset({"to", "my"}),
+}
+# Non-Latin targets: a run of three or more Latin words copied from the source.
+UNTRANSLATED_NON_LATIN = frozenset({
+    "ru", "uk", "bg", "el", "zh", "ja", "ko", "ar", "he", "th", "hi",
+})
+# Whole words of any script, so a Turkish word is never split at a non-ASCII letter.
+_WORD = re.compile(r"[^\W\d_]+(?:['’][^\W\d_]+)*")
+_ASCII_WORD = re.compile(r"[A-Za-z]+(?:['’][A-Za-z]+)*")
+# Category words of proper name lists, whose records keep English names.
+NAME_CATEGORY_WORDS = frozenset({
+    "name", "names", "character", "characters", "speaker", "speakers",
+})
 
 
 def literal_line_valid(text: str) -> bool:
@@ -458,14 +591,15 @@ def cue_issues(original: str, result: str, source_language: str, target_language
     if source == "en" and target in CUE_TABLES:
         cues = CUE_TABLES[target]
         english = original.casefold()
+        if cues.english_neutral is not None:
+            english = cues.english_neutral.sub(" ", english)
         translated = letter_fold(language_fold(result, target_language), target_language)
         # Flag a missing negative cue or negation added to an explicit can statement.
         # Inflectional negation does not prove absence of implicit English negation.
         english_negative = bool(EN_NEGATION.search(english))
-        target_negative = cues.negative(translated, english=english)
-        if (english_negative and not target_negative) or (
+        if (english_negative and not cues.negative(translated, english=english, broad=True)) or (
             cues.added_negation and not english_negative
-            and re.search(r"\bcan\b", english) and target_negative
+            and re.search(r"\bcan\b", english) and cues.negative(translated, english=english)
         ):
             issues.append("negation_content_review")
         if any(
@@ -600,12 +734,19 @@ class MaskedText:
     # Fixed control markers of the project policy and the protection markers masking them.
     markers: tuple[ControlMarker, ...] = ()
     control: frozenset[str] = frozenset()
+    # Ren'Py `%%` escapes shown to the model as plain `%` signs (see mask); 0 otherwise.
+    percent: int = 0
 
     def restore(self, translated: str) -> str:
         if self.rules not in (PROTECTED_FORMAT_VERSION, LITERAL_LINE_FORMAT, *RENPY_FORMATS):
             raise ValueError("Unknown source format rules.")
         if self.rules in RENPY_FORMATS:
             options = rule_options(self.rules)
+            if self.percent:
+                # Every `%` of the reply is one of the source's escaped percent signs.
+                if translated.count("%") != self.percent:
+                    raise ValueError("Ren'Py percent signs were added or removed.")
+                translated = translated.replace("%", "%%")
             found = Counter(MARKER.findall(translated))
             if found != Counter(self.replacements.keys()):
                 if any(found[marker] != 1 for marker in self.control):
@@ -615,7 +756,7 @@ class MaskedText:
                 raise ValueError("Missing, duplicate or damaged Ren'Py protection marker.")
             for marker, original in self.replacements.items():
                 translated = translated.replace(marker, original)
-            source = self.text
+            source = self.text.replace("%", "%%") if self.percent else self.text
             for marker, original in self.replacements.items():
                 source = source.replace(marker, original)
             if not renpy_format_matches(source, translated, **options):
@@ -662,7 +803,17 @@ def mask(
             [(token.start, token.end, token.text, False) for token in tokens]
             + [(item.start, item.end, item.literal, True) for item in found]
         )
+        # A model keeps an opaque marker and still writes its own percent sign, so a
+        # `%%` escape is shown as the plain `%` it displays when it is the only `%` use
+        # of the text (no bare `%` and no `%` inside other tokens or control markers).
+        # restore() requires exactly as many `%` signs and escapes each of them again.
+        percent = sum(value == "%%" for _, _, value, is_control in spans if not is_control)
+        plain_percent = bool(percent) and text.count("%") == 2 * percent
         for start, end, value, is_control in spans:
+            if plain_percent and value == "%%" and not is_control:
+                output.extend((text[cursor:start], "%"))
+                cursor = end
+                continue
             marker = f"__UT_{prefix}_{len(renpy_replacements)}__"
             renpy_replacements[marker] = value
             if is_control:
@@ -672,7 +823,7 @@ def mask(
         output.append(text[cursor:])
         return MaskedText(
             "".join(output), renpy_replacements, rules,
-            markers, frozenset(control),
+            markers, frozenset(control), percent if plain_percent else 0,
         )
     if rules == LITERAL_LINE_FORMAT:
         if not literal_line_valid(text) or "__UT_" in text:
@@ -696,6 +847,97 @@ def mask(
     return MaskedText(TOKEN.sub(replace, text), replacements)
 
 
+# Marker kinds of prompt translate-v2, from the last identifier of a variable only; the
+# expression itself is never sent. See docs/development.md (T2) for the table.
+MARKER_NAME_WORDS = frozenset({
+    "name", "first_name", "last_name", "fname", "lname", "full_name", "nickname",
+})
+MARKER_NUMBER_WORDS = frozenset({
+    "cost", "price", "amount", "count", "number", "num", "money", "cash", "level", "age",
+    "percent", "value",
+})
+_IDENTIFIER = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+_NUMBER_SPEC = re.compile(r":[^:\[\]]*[dfeEgGn%]$|:,$")
+_PRINTF_KIND = re.compile(r"%(?:\(([A-Za-z_][A-Za-z0-9_]*)\))?[^a-zA-Z%]*[hlL]?([a-zA-Z])$")
+
+
+def identifier_kind(identifier: str) -> str:
+    """name, title, number or text for the last identifier of a variable."""
+    word = identifier.lower()
+    if word in MARKER_NAME_WORDS:
+        return "name"
+    if word == "title" or word.endswith("_title"):
+        return "title"
+    if word in MARKER_NUMBER_WORDS or word.rsplit("_", 1)[-1] in MARKER_NUMBER_WORDS:
+        return "number"
+    return "text"
+
+
+def _expression(body: str) -> tuple[str, str]:
+    """Split an interpolation body into expression and format spec at the top level."""
+    depth, quote = 0, ""
+    for index, character in enumerate(body):
+        if quote:
+            if character == quote:
+                quote = ""
+        elif character in "\"'":
+            quote = character
+        elif character in "([{":
+            depth += 1
+        elif character in ")]}":
+            depth -= 1
+        elif depth == 0 and character in "!:":
+            spec = body[index:]
+            if character == "!":
+                # A conversion (!c, !t, ...) may precede the format spec.
+                after = spec.partition(":")[2]
+                spec = ":" + after if after else ""
+            return body[:index], spec
+    return body, ""
+
+
+def marker_kind(token: str, rules: str = PROTECTED_FORMAT_VERSION) -> str:
+    """The prompt kind of one protected token of ``rules`` (Ren'Py or I2)."""
+    if token in ("\n", "\r\n", "\r"):
+        return "line_break"
+    if token in ("[[", "{{", "<", ">"):
+        return "literal"
+    if rules in RENPY_FORMATS:
+        if token == "%%":
+            return "percent"
+        if token.startswith("%"):
+            match = _PRINTF_KIND.match(token)
+            if match is None:
+                return "text"
+            if match.group(2) in "diouxXeEfFgG":
+                return "number"
+            return identifier_kind(match.group(1)) if match.group(1) else "text"
+        if token.startswith("["):
+            expression, spec = _expression(token[1:-1])
+            if _NUMBER_SPEC.search(spec):
+                return "number"
+            names = _IDENTIFIER.findall(expression)
+            return identifier_kind(names[-1]) if names else "text"
+        return "tag" if token.startswith("{") else "text"
+    if re.fullmatch(PARAMETER, token):
+        if re.fullmatch(r"\{[0-9]+:[fF][0-9]{1,2}\}", token):
+            return "number"
+        names = _IDENTIFIER.findall(token.strip("{}[]"))
+        return identifier_kind(names[-1]) if names and not token[1].isdigit() else "text"
+    return "tag" if token.startswith("<") else "text"
+
+
+def marker_kinds(masked: MaskedText) -> list[dict[str, str]]:
+    """Each protection marker of ``masked`` with its kind; control markers are fixed."""
+    return [
+        {
+            "marker": marker,
+            "kind": "fixed" if marker in masked.control else marker_kind(value, masked.rules),
+        }
+        for marker, value in masked.replacements.items()
+    ]
+
+
 def unprotected_text(text: str, rules: str = PROTECTED_FORMAT_VERSION) -> str:
     """Text with protected tokens, tags and plural markers replaced by spaces.
 
@@ -713,13 +955,170 @@ def unprotected_text(text: str, rules: str = PROTECTED_FORMAT_VERSION) -> str:
     return text
 
 
+def _blank(text: str, names: Sequence[str]) -> str:
+    """``text`` with each preserved name replaced by spaces (exact spelling)."""
+    for name in sorted(set(names), key=len, reverse=True):
+        if name.strip():
+            text = text.replace(name, " " * len(name))
+    return text
+
+
+def _token_ends(text: str, rules: str) -> list[int]:
+    """End positions of variables (Ren'Py interpolations, I2 parameters) in ``text``."""
+    if rules in RENPY_FORMATS:
+        try:
+            found = renpy_tokens(text, **rule_options(rules))
+        except ValueError:
+            return []
+        return [t.end for t in found if t.text.startswith("[") and not t.text.startswith("[[")]
+    if rules == PROTECTED_FORMAT_VERSION:
+        return [m.end() for m in re.finditer(PARAMETER, text)]
+    return []
+
+
+def english_possessive(
+    source_visible: str, translated: str, translated_visible: str, rules: str,
+    target_language: str, preserved_names: Sequence[str] = (),
+) -> bool:
+    """An English 's after a variable, or after a name whose source also has it."""
+    if primary_language(target_language) not in POSSESSIVE_LANGUAGES:
+        return False
+    if any(_POSSESSIVE.match(translated, end) for end in _token_ends(translated, rules)):
+        return True
+    for name in preserved_names:
+        pattern = re.compile(re.escape(name) + _POSSESSIVE.pattern)
+        if pattern.search(source_visible) and pattern.search(translated_visible):
+            return True
+    source_names = {
+        m.group(1) for m in _NAME_POSSESSIVE.finditer(source_visible)
+        if m.group(1).casefold() not in _CONTRACTED
+    }
+    return any(m.group(1) in source_names for m in _NAME_POSSESSIVE.finditer(translated_visible))
+
+
+def masking(text: str) -> bool:
+    """Whether visible ``text`` holds masked or censored words (see _MASKING)."""
+    for match in _MASKING.finditer(text):
+        value = match.group()
+        if value[0] not in "#@$%&*!?" or len(set(value) & set("#@$%&*")) >= 2:
+            return True
+    return False
+
+
+def name_category(category: str | None) -> bool:
+    if category is None:
+        return False
+    words = {
+        word.lower() for word in re.findall(r"[A-Z]?[a-z]+|[A-Z]+(?![a-z])", category)
+    }
+    return bool(words & NAME_CATEGORY_WORDS)
+
+
+def _latin_runs(text: str) -> list[list[str]]:
+    """Runs of three or more ASCII Latin words separated only by whitespace."""
+    runs: list[list[str]] = []
+    current: list[str] = []
+    previous = 0
+    for match in _WORD.finditer(text):
+        latin = bool(_ASCII_WORD.fullmatch(match.group()))
+        if not latin or text[previous:match.start()].strip():
+            if len(current) >= 3:
+                runs.append(current)
+            current = []
+        if latin:
+            current.append(match.group())
+        previous = match.end()
+    if len(current) >= 3:
+        runs.append(current)
+    return runs
+
+
+def untranslated_english(
+    source_visible: str, translated_visible: str, target_language: str,
+    preserved_names: Sequence[str] = (),
+) -> bool:
+    """English function words (Latin targets) or copied Latin runs (other scripts)."""
+    target = primary_language(target_language)
+    text = _blank(translated_visible, preserved_names)
+    if target in UNTRANSLATED_LATIN:
+        excluded = UNTRANSLATED_LATIN[target]
+        words = {
+            word.casefold().replace("’", "'") for word in _WORD.findall(text)
+        } & ENGLISH_FUNCTION_WORDS
+        return len(words - excluded) >= 2
+    if target in UNTRANSLATED_NON_LATIN:
+        original = " ".join(_blank(source_visible, preserved_names).casefold().split())
+        return any(
+            " ".join(run).casefold() in original for run in _latin_runs(text)
+        )
+    return False
+
+
+def _visible(text: str) -> bool:
+    return any(unicodedata.category(character)[0] in "LN" for character in text)
+
+
+def tag_span_changed(
+    source: str, translated: str, rules: str, markers: Sequence[ControlMarker] = (),
+) -> bool:
+    """Visible text moved into, out of or across top-level Ren'Py tag spans.
+
+    The text is split into lines at top-level line breaks and self-closing tags, which
+    no translation moves words across. In each line, the text outside its top-level
+    spans, taken together, and each span's inside must be empty or nonempty as in the
+    source; the outside text may move from before a span to after it (Turkish puts the
+    verb last). A trailing suffix control marker is ignored at the end of the last line.
+    Emphasis tags count as text. Texts the format check rejects, or whose layouts
+    differ, are left to it.
+    """
+    if rules not in RENPY_FORMATS or "{" not in source:
+        return False
+    options = rule_options(rules)
+    try:
+        left = renpy_tag_layout(source, **options)
+        right = renpy_tag_layout(translated, **options)
+    except ValueError:
+        return False
+    if len(left.segments) == 1 or (
+        [len(inside) for _, inside in left.lines] != [len(inside) for _, inside in right.lines]
+    ):
+        return False
+    suffixes = [m.literal.strip() for m in markers if m.role == "suffix"]
+
+    def last(outside: str) -> tuple[str, str | None]:
+        outside = outside.rstrip()
+        for literal in suffixes:
+            if outside.endswith(literal):
+                return outside[: -len(literal)], literal
+        return outside, None
+
+    (mine, kept), (theirs, ended) = last(left.lines[-1][0]), last(right.lines[-1][0])
+    if kept is not None and ended != kept:
+        return False  # The control marker check reports a changed or moved suffix.
+    pairs = [
+        (source_line[0], target_line[0])
+        for source_line, target_line in zip(left.lines[:-1], right.lines[:-1], strict=True)
+    ] + [(mine, theirs)] + [
+        pair
+        for source_line, target_line in zip(left.lines, right.lines, strict=True)
+        for pair in zip(source_line[1], target_line[1], strict=True)
+    ]
+    return any(_visible(mine) != _visible(theirs) for mine, theirs in pairs)
+
+
 def review_issues(
     source: str, translated: str, *, source_language: str = "en", target_language: str = "tr",
     rules: str = PROTECTED_FORMAT_VERSION, category: str | None = None,
+    markers: Sequence[ControlMarker] = (), presentation_tags: Collection[str] = (),
+    preserved_names: Sequence[str] = (),
 ) -> list[str]:
-    """Numeric, cue and length hints (REVIEW_CHECKS_VERSION); not semantic or approval proof.
+    """Numeric, cue, length and residue hints (REVIEW_CHECKS_VERSION); not approval proof.
 
     Length ratios need the record's ``category``; without it they are skipped.
+    ``markers`` are the fixed control markers (a trailing suffix is ignored by the tag
+    span hint), ``presentation_tags`` the confirmed presentation-only custom tags (no
+    custom tag hint) and ``preserved_names`` the preserved glossary names of the record
+    (ignored by the English residue hints).
     """
     if rules not in (PROTECTED_FORMAT_VERSION, LITERAL_LINE_FORMAT, *RENPY_FORMATS):
         return ["unsupported_format"]
@@ -743,11 +1142,15 @@ def review_issues(
                         target_language=target_language,
                         rules=rules,
                         category=category,
+                        markers=markers,
+                        presentation_tags=presentation_tags,
+                        preserved_names=preserved_names,
                     )
                 )
         return sorted(branch_issues)
     issues = []
-    if source.strip() == translated.strip():
+    unchanged = source.strip() == translated.strip()
+    if unchanged:
         issues.append("unchanged_source")
     # Tag parameters and placeholder identifiers are not numeric content.
     original_text, result_text = (
@@ -777,8 +1180,23 @@ def review_issues(
         original_text, result_text, category, source_language, target_language,
     ):
         issues.append("length_ratio_review")
-    # A game's custom tag may transform the text it encloses; review that text.
-    issues.extend(CUSTOM_TAG_REVIEW + name for name in custom_tags)
+    if english_possessive(
+        original_text, translated, result_text, rules, target_language, preserved_names,
+    ):
+        issues.append(ENGLISH_POSSESSIVE_REVIEW)
+    if masking(result_text) and not masking(original_text):
+        issues.append(MASKED_WORD_REVIEW)
+    if not unchanged and not name_category(category) and untranslated_english(
+        original_text, result_text, target_language, preserved_names,
+    ):
+        issues.append(UNTRANSLATED_ENGLISH_REVIEW)
+    if tag_span_changed(source, translated, rules, markers):
+        issues.append(TAG_SPAN_REVIEW)
+    # A game's custom tag may transform the text it encloses; review that text, unless
+    # the project confirmed the tag as presentation-only.
+    issues.extend(
+        CUSTOM_TAG_REVIEW + name for name in custom_tags if name not in presentation_tags
+    )
     return issues
 
 

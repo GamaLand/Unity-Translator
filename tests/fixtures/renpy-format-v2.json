@@ -156,6 +156,18 @@
    "source": "[a] %d [b]",
    "target": "[b] %d [a]",
    "accepted": false
+  },
+  {
+   "source": "Volume %d%% for [who]",
+   "target": "[who] icin ses %%%d",
+   "accepted": true,
+   "note": "%% may move across an interpolation"
+  },
+  {
+   "source": "Volume %d%% for [who]",
+   "target": "[who] icin ses %d",
+   "accepted": false,
+   "note": "%% lost"
   }
  ]
 }

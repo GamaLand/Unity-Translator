@@ -11,6 +11,7 @@ untrusted data in a bounded ASCII subset; it never selects behaviour here.
 """
 
 import re
+from collections import Counter
 from dataclasses import dataclass
 
 RENPY_FORMAT = "renpy-text-v1"
@@ -187,16 +188,118 @@ def tokens(
     return tuple(result)
 
 
-def custom_tag_names(text: str) -> tuple[str, ...]:
-    """Distinct custom tag names of a text accepted with ``custom``, sorted."""
-    names = set()
+def custom_tag_occurrences(text: str) -> Counter[str]:
+    """Opening tags per custom tag name of a text accepted with ``custom``."""
+    found: Counter[str] = Counter()
     for token in tokens(text, custom=True):
         value = token.text
         if value.startswith("{") and not value.startswith(("{{", "{/", "{#")):
             name = value[1:-1].partition("=")[0]
             if name not in _KNOWN:
-                names.add(name)
-    return tuple(sorted(names))
+                found[name] += 1
+    return found
+
+
+def custom_tag_names(text: str) -> tuple[str, ...]:
+    """Distinct custom tag names of a text accepted with ``custom``, sorted."""
+    return tuple(sorted(custom_tag_occurrences(text)))
+
+
+def valid_custom_tag_name(name: str) -> bool:
+    """Whether ``name`` can be a custom tag: the bounded ASCII name, not an engine tag."""
+    return bool(_CUSTOM_NAME.fullmatch(name)) and name not in _KNOWN
+
+
+# Tags whose spans only emphasise words; tag_spans treats them as text.
+EMPHASIS_TAGS = frozenset({"b", "i", "u", "s"})
+
+
+@dataclass(frozen=True)
+class TagLayout:
+    """Top-level layout of a tagged text, for the tag span review.
+
+    ``segments`` are the text pieces between top-level items (spans and self-closing
+    tags), in order; ``interiors`` are the texts inside each top-level span. ``lines``
+    splits the same text at top-level line breaks and self-closing tags, the boundaries
+    no translation moves words across: each line is its outside text (the pieces around
+    its spans, joined by spaces in order) and the interiors of its spans.
+    """
+
+    segments: tuple[str, ...]
+    interiors: tuple[str, ...]
+    lines: tuple[tuple[str, tuple[str, ...]], ...] = ()
+
+
+def tag_layout(
+    text: str, *, printf: bool = False, custom: bool = False,
+) -> TagLayout:
+    """Split a text around its top-level tag spans and self-closing tags.
+
+    A span is an outermost open..close pair of any tag except the emphasis tags
+    ``EMPHASIS_TAGS``, which wrap words that translations may legitimately move and are
+    treated as text. Self-closing tags ({w}, {p}, {image=...}, ...) outside spans are
+    boundaries; string context tags ({#...}) are ignored. Every token in the returned
+    pieces is replaced by spaces, so they hold only literal text. Raises ValueError for
+    rejected text.
+    """
+    found = tokens(text, printf=printf, custom=custom)
+    # Every token becomes spaces of its length, so pieces hold only displayed text.
+    blank = list(text)
+    for token in found:
+        blank[token.start:token.end] = " " * (token.end - token.start)
+    text = "".join(blank)
+    segments: list[str] = []
+    interiors: list[str] = []
+    lines: list[tuple[str, tuple[str, ...]]] = []
+    outside: list[str] = []
+    inside: list[str] = []
+    cursor = 0
+    depth = 0
+    opened = 0
+    line_cursor = 0
+
+    def end_line(position: int, after: int) -> None:
+        nonlocal line_cursor
+        outside.append(text[line_cursor:position])
+        lines.append((" ".join(outside), tuple(inside)))
+        outside.clear()
+        inside.clear()
+        line_cursor = after
+
+    for token in found:
+        value = token.text
+        if value in ("\r\n", "\r", "\n"):
+            if depth == 0:
+                end_line(token.start, token.end)
+            continue
+        if not value.startswith("{") or value.startswith(("{{", "{#")):
+            continue
+        name = value[1:-1].lstrip("/").partition("=")[0]
+        if name in EMPHASIS_TAGS:
+            continue
+        closing = value.startswith("{/")
+        spanning = closing or name in _SIMPLE or name in _ARGUMENT or name not in _KNOWN
+        if not spanning:
+            if depth == 0:
+                segments.append(text[cursor:token.start])
+                cursor = token.end
+                end_line(token.start, token.end)
+            continue
+        if closing:
+            depth -= 1
+            if depth == 0:
+                interiors.append(text[opened:token.start])
+                inside.append(text[opened:token.start])
+                cursor = line_cursor = token.end
+        else:
+            if depth == 0:
+                segments.append(text[cursor:token.start])
+                outside.append(text[line_cursor:token.start])
+                opened = token.end
+            depth += 1
+    segments.append(text[cursor:])
+    end_line(len(text), len(text))
+    return TagLayout(tuple(segments), tuple(interiors), tuple(lines))
 
 
 def stray_percent(text: str, *, printf: bool = False, custom: bool = False) -> int:
@@ -227,21 +330,25 @@ def format_matches(
 ) -> bool:
     """v1 tokens keep their order; under v2, printf conversions also keep theirs.
 
-    `%%` is a v1 token whose order is checked with the other v1 tokens only, so a
-    conversion may move around it (Turkish writes '%50' for '50%'). Custom tags
-    (v3) keep their order with the v1 tokens, like the allowlisted tags.
+    `%%` is a literal percent sign: its count is exact, but it may move relative to
+    every other token, because languages place the percent sign differently (Turkish
+    writes '%50' for '50%', and its verb-final order can move an interpolation across
+    it). Custom tags (v3) keep their order with the v1 tokens, like the allowlisted tags.
     """
-    if [t.text for t in tokens(source, custom=custom)] != [
-        t.text for t in tokens(translated, custom=custom)
-    ]:
+    left_tokens = [t.text for t in tokens(source, custom=custom)]
+    right_tokens = [t.text for t in tokens(translated, custom=custom)]
+    if left_tokens.count("%%") != right_tokens.count("%%") or [
+        t for t in left_tokens if t != "%%"
+    ] != [t for t in right_tokens if t != "%%"]:
         return False
-    if not printf:
-        return True
-    left = _conversions(source, custom)
-    if left != _conversions(translated, custom):
+    left = _conversions(source, custom) if printf else []
+    if printf and left != _conversions(translated, custom):
         return False
-    # A format template must not gain or lose a bare `%`, which would break `%` at runtime.
-    template = bool(left) or "%%" in [t.text for t in tokens(source, custom=custom)]
-    return not template or stray_percent(source, printf=True, custom=custom) == stray_percent(
-        translated, printf=True, custom=custom
-    )
+    # A format template must not gain or lose a bare `%`. Ren'Py applies `%` formatting
+    # to say and menu text while config.old_substitutions is on (the engine default), so
+    # a dialogue line written with `%%` escapes is a template too: an added bare `%`
+    # would show wrong text or stop the game with a format error.
+    template = bool(left) or "%%" in left_tokens
+    return not template or stray_percent(
+        source, printf=printf, custom=custom,
+    ) == stray_percent(translated, printf=printf, custom=custom)

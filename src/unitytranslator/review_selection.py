@@ -7,11 +7,11 @@ from uuid import uuid4
 from unitytranslator.control_markers import ControlMarker
 from unitytranslator.renpy_format import unit_rules
 from unitytranslator.repository import (
-    CONTROL_MARKERS_SETTING,
     ProjectRepository,
     canonical,
     descriptor_rules,
     now,
+    policy_snapshot,
     review_filters,
 )
 from unitytranslator.validation import PROTECTED_FORMAT_VERSION, format_issues
@@ -417,8 +417,7 @@ def record_batch_review(
             "records_sha256": digest,
             "glossary_version": policies.get("glossary"),
             "style_version": policies.get("style"),
-            **({"control_markers_version": policies[CONTROL_MARKERS_SETTING]}
-               if CONTROL_MARKERS_SETTING in policies else {}),
+            **policy_snapshot(policies),
             "created_at": created,
             "records": triples[index * size:(index + 1) * size],
         }

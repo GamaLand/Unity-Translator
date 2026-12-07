@@ -386,6 +386,22 @@ failed all three attempts and stayed untranslated: a replay showed the model mov
 Turkish final verb after the masked suffix. Without the policy an earlier pilot had
 translated the marker in 19 of 19 menu choices.
 
+On 7 December 2026, the 346-record LR2 sample of the earlier translation run (296
+dialogue lines, 50 string keys) was translated again to Turkish on a copy of that
+throwaway project with `translate-v2`, `review-multilingual-v7`, the two control markers
+and three presentation-only tags, on the user's llama.cpp server (12 parallel requests,
+adaptive reasoning; 207 s and 168 s); nothing was approved, launched or written under
+the game folder. 345 were accepted; one menu choice failed all attempts on its control
+marker. Of 11 records with review hints, 4 were real defects (2 censored words, 2
+added bare `%` signs next to `%%`), 3 negation/condition hints were false (v6 had
+raised 31 such hints on the same sample, about 3 real), 3 were unchanged numeric lines
+and 1 a glossary false positive. The English possessive after an interpolation, left in
+2 of 10 such lines before, was left in none; the disabled-choice suffix was kept in 18
+of 18 accepted choices. The added bare `%` became a format error (`%`-formatted dialogue,
+see Development), and showing `%%` as a plain `%` to the model then translated the 4
+`%%` lines in 12 of 12 attempts with the Turkish order (`%%10`); with an opaque marker
+one of them had failed every attempt.
+
 An earlier Ren'Py expansion regression run passed Ruff, mypy, 880 Python tests (one skipped)
 and the relevant synthetic C# suites. The eight guides and public document links
 were checked. This is development-checkout evidence, not a newly published binary.

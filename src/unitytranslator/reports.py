@@ -35,6 +35,8 @@ def save_current_quality_audit(repository: ProjectRepository) -> dict[str, Any]:
     glossary = policy.compiled(glossary_version)
     # Records flagged only by the local reviewer are listed too, with empty audit_issues.
     coded = local_review.coded_revisions(repository)
+    markers = repository.control_markers()
+    presentation = repository.presentation_tags()
     for row in repository.db.execute(
         "SELECT u.unit_id,u.original_key,s.source_text,s.source_language,s.category,"
         "t.id AS translation_revision,t.text,t.target_language,t.issues_json,w.status "
@@ -46,25 +48,29 @@ def save_current_quality_audit(repository: ProjectRepository) -> dict[str, Any]:
     ):
         count += 1
         revisions.append(row["translation_revision"])
+        rules = repository.format_rules(row["unit_id"])
+        relevant = glossary.relevant(row["source_text"], row["category"], format_rules=rules)
         issues = sorted(
             set(
-                format_issues(
-                    row["source_text"], row["text"], rules=repository.format_rules(row["unit_id"]),
-                    markers=repository.control_markers(),
-                )
+                format_issues(row["source_text"], row["text"], rules=rules, markers=markers)
                 + review_issues(
                     row["source_text"],
                     row["text"],
                     source_language=row["source_language"],
                     target_language=row["target_language"],
-                    rules=repository.format_rules(row["unit_id"]),
+                    rules=rules,
                     category=row["category"],
+                    markers=markers,
+                    presentation_tags=presentation,
+                    preserved_names=[
+                        rule.target for rule in relevant if rule.kind == "preserve_name"
+                    ],
                 )
                 + [
                     "glossary_violation:" + rule.source
                     for rule in glossary.violations(
-                        row["source_text"], row["text"], row["category"],
-                        format_rules=repository.format_rules(row["unit_id"]),
+                        row["source_text"], row["text"], row["category"], relevant,
+                        format_rules=rules,
                     )
                 ]
             )
@@ -91,6 +97,9 @@ def save_current_quality_audit(repository: ProjectRepository) -> dict[str, Any]:
     summary = {
         "review_checks_version": REVIEW_CHECKS_VERSION,
         "glossary_version": glossary_version,
+        # Policies that select hard checks and review hints; None when not active.
+        "control_markers_version": repository.control_marker_version(),
+        "presentation_tags_version": repository.presentation_tag_version(),
         "created_at": now(),
         "audited_current_translations": count,
         # Deterministic findings only; local reviewer codes are counted separately.

@@ -15,6 +15,8 @@ class PoliciesController(PageController):
         "set_policies": "policies_saved",
         "set_control_markers": "policies_saved",
         "control_marker_candidates": "control_marker_candidates_loaded",
+        "set_presentation_tags": "policies_saved",
+        "presentation_tag_candidates": "presentation_tag_candidates_loaded",
     }
 
     def policies_loaded(self, command: str, result: Any) -> Completion:
@@ -48,10 +50,26 @@ class PoliciesController(PageController):
             if markers["version"]
             else tr("No control markers are active.")
         )
+        tags = result.get("presentation_tags") or {"version": None, "tags": []}
+        window.presentation_tag_table.setRowCount(0)
+        for name in tags["tags"]:
+            window.add_presentation_tag({"name": name})
+        window.presentation_tag_state.setText(
+            tr(
+                "{p0} presentation-only tags are active (version {p1}).",
+                p0=f"{len(tags['tags'])}", p1=tags["version"][:12],
+            )
+            if tags["version"]
+            else tr("No presentation-only tags are active.")
+        )
         return None
 
     def control_marker_candidates_loaded(self, command: str, result: Any) -> Completion:
         self.window.show_control_marker_candidates(result)
+        return None
+
+    def presentation_tag_candidates_loaded(self, command: str, result: Any) -> Completion:
+        self.window.show_presentation_tag_candidates(result)
         return None
 
     def policies_saved(self, command: str, result: Any) -> Completion:

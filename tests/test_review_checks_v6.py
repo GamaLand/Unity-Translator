@@ -33,8 +33,9 @@ def violations(rule: GlossaryRule, source: str, target: str, language: str) -> l
     return [r.source for r in compiled.violations(source, target, "UI")]
 
 
-def test_version_is_v6() -> None:
-    assert REVIEW_CHECKS_VERSION == "review-multilingual-v6"
+def test_version_moved_past_v6() -> None:
+    # v7 keeps every v6 check; see test_review_checks_v7 for its additions.
+    assert REVIEW_CHECKS_VERSION == "review-multilingual-v7"
 
 
 @pytest.mark.parametrize(
@@ -355,7 +356,7 @@ def test_new_candidates_record_v6_and_old_revisions_keep_their_version(
         repo.db.commit()
         before = list(repo.db.iterdump())
         report = save_current_quality_audit(repo)
-        assert report["review_checks_version"] == "review-multilingual-v6"
+        assert report["review_checks_version"] == REVIEW_CHECKS_VERSION
         assert report["issue_counts"] == {"length_ratio_review": 1}
         assert report["newly_flagged_records"] == 1
         assert list(repo.db.iterdump()) == before

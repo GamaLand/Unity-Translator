@@ -30,6 +30,8 @@ LEGACY_COMMANDS = {
     "bulk_job_preview",
     # Added with the fixed control marker policy (B3).
     "set_control_markers", "control_marker_candidates",
+    # Added with the presentation-only custom tag policy (Q2).
+    "set_presentation_tags", "presentation_tag_candidates",
 }
 NO_PROJECT = {
     "cancel_preparation", "cancel_extract", "open", "models", "connection_test", "run_job",
@@ -90,6 +92,12 @@ EXPECTED_IDLE = {
     ),
     "control_marker_candidates": (
         "extraction", "Wait for extraction to finish before detecting control markers.",
+    ),
+    "set_presentation_tags": (
+        WORK, "Wait for extraction or translation to finish before changing presentation tags.",
+    ),
+    "presentation_tag_candidates": (
+        "extraction", "Wait for extraction to finish before finding presentation tags.",
     ),
     **dict.fromkeys(("import_preview", "import_apply", "import_restore"),
                     (WORK, "Stop the running extraction or translation job before importing.")),

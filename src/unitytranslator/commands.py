@@ -157,6 +157,12 @@ class ControlMarkerPayload(TypedDict, total=False):
     request_token: Any
 
 
+class PresentationTagPayload(TypedDict, total=False):
+    # Custom Ren'Py tag names confirmed as presentation-only (presentation_tags).
+    tags: Required[list[str]]
+    request_token: Any
+
+
 class EditPayload(TypedDict):
     unit_id: str
     version: int

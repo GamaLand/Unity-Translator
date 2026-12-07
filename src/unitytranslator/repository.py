@@ -22,6 +22,7 @@ from unitytranslator.control_markers import (
 from unitytranslator.domain import OperationCancelled, TextUnitDraft
 from unitytranslator.filesystem import ProjectPaths, checked_path
 from unitytranslator.language import normalize_language, turkish_lower
+from unitytranslator.presentation_tags import parse_policy as parse_presentation_policy
 from unitytranslator.renpy_format import (
     RENPY_DESCRIPTOR_FORMATS,
     RENPY_FORMAT,
@@ -51,6 +52,19 @@ MEMORY_ORIGIN_DETAIL = "translation_memory"
 # project_settings key of the active fixed control marker policy version; each version's
 # immutable document is stored under CONTROL_MARKERS_SETTING + ":" + version.
 CONTROL_MARKERS_SETTING = "control_markers"
+# project_settings key of the active presentation-only custom tag policy version; each
+# version's immutable document is stored under PRESENTATION_TAGS_SETTING + ":" + version.
+PRESENTATION_TAGS_SETTING = "presentation_tags"
+
+
+def policy_snapshot(policies: dict[str, Any]) -> dict[str, Any]:
+    """Optional policy versions recorded with human review snapshots, when active."""
+    return {
+        **({"control_markers_version": policies[CONTROL_MARKERS_SETTING]}
+           if CONTROL_MARKERS_SETTING in policies else {}),
+        **({"presentation_tags_version": policies[PRESENTATION_TAGS_SETTING]}
+           if PRESENTATION_TAGS_SETTING in policies else {}),
+    }
 
 
 def is_memory_metadata(metadata: Any) -> bool:
@@ -210,6 +224,7 @@ class ProjectRepository:
         self.paths = paths
         self.operation_cancelled: Callable[[], bool] = lambda: False
         self._control_markers: tuple[str, tuple[ControlMarker, ...]] | None = None
+        self._presentation_tags: tuple[str, tuple[str, ...]] | None = None
         self.lock = ProjectLock(paths)
         self.connection: sqlite3.Connection | None = None
         try:
@@ -849,6 +864,41 @@ class ProjectRepository:
         self._control_markers = (version, markers)
         return markers
 
+    def presentation_tag_version(self) -> str | None:
+        """The active presentation-only tag policy version; None without one."""
+        row = self.db.execute(
+            "SELECT value FROM project_settings WHERE key=?", (PRESENTATION_TAGS_SETTING,)
+        ).fetchone()
+        return str(row[0]) if row is not None else None
+
+    def presentation_tags(self, version: str | None = None) -> tuple[str, ...]:
+        """Tag names of ``version`` (default: the active one); empty without a policy."""
+        version = version if version is not None else self.presentation_tag_version()
+        if version is None:
+            return ()
+        if self._presentation_tags is not None and self._presentation_tags[0] == version:
+            return self._presentation_tags[1]
+        row = self.db.execute(
+            "SELECT value FROM project_settings WHERE key=?",
+            (PRESENTATION_TAGS_SETTING + ":" + version,),
+        ).fetchone()
+        if row is None:
+            raise ValueError("The pinned presentation tag version was not found.")
+        names = parse_presentation_policy(json.loads(row[0]))
+        self._presentation_tags = (version, names)
+        return names
+
+    def preserved_names(self, source_text: str, category: str, rules: str) -> tuple[str, ...]:
+        """Preserved names of the active glossary that occur in ``source_text``."""
+        from unitytranslator.policy import PolicyStore
+
+        policy = PolicyStore(self)
+        glossary = policy.compiled(policy.active_version("glossary"))
+        return tuple(
+            rule.target for rule in glossary.relevant(source_text, category, format_rules=rules)
+            if rule.kind == "preserve_name"
+        )
+
     def renpy_format_rules(self) -> str | None:
         """The single text rule of this project's Ren'Py sources, if any exist."""
         found = {
@@ -934,6 +984,10 @@ class ProjectRepository:
         if markers is not None and rules in RENPY_FORMATS:
             # Only projects with a control marker policy record it; others are unchanged.
             metadata["control_markers_version"] = markers
+        tags = self.presentation_tag_version()
+        if tags is not None and rules in RENPY_FORMATS:
+            # The review hints of this candidate used the presentation-only tag policy.
+            metadata["presentation_tags_version"] = tags
         identity = {
             "source_revision": source_revision,
             "language": self.target_language,
@@ -1008,13 +1062,16 @@ class ProjectRepository:
     ) -> tuple[list[str], list[str]]:
         """Return the protected-format issues and every stored issue of one candidate."""
         rules = self.format_rules(unit_id)
-        hard_issues = format_issues(
-            source_text, text, rules=rules, markers=self.control_markers(),
-        )
+        markers = self.control_markers()
+        hard_issues = format_issues(source_text, text, rules=rules, markers=markers)
         return hard_issues, sorted(set(
             issues + hard_issues + review_issues(
                 source_text, text, source_language=source_language,
                 target_language=self.target_language, rules=rules, category=category,
+                markers=markers, presentation_tags=self.presentation_tags(),
+                preserved_names=self.preserved_names(
+                    source_text, category or "unknown", rules,
+                ),
             )
         ))
 
@@ -1110,9 +1167,7 @@ class ProjectRepository:
                                 "translation_revision": row["translation_revision"],
                                 "glossary_version": policies.get("glossary"),
                                 "style_version": policies.get("style"),
-                                **({"control_markers_version": policies[
-                                    CONTROL_MARKERS_SETTING
-                                ]} if CONTROL_MARKERS_SETTING in policies else {}),
+                                **policy_snapshot(policies),
                             }
                         ),
                     ),

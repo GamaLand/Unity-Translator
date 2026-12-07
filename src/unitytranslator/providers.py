@@ -15,15 +15,18 @@ import httpx
 
 from unitytranslator.control_markers import CONTROL_MARKER_ERROR, ControlMarker, ControlMarkerError
 from unitytranslator.diagnostics import Diagnostic
+from unitytranslator.domain import PROMPT_VERSIONS
 from unitytranslator.renpy_format import RENPY_FORMATS
 from unitytranslator.validation import (
     PROTECTED_FORMAT_VERSION,
     REVIEW_CHECKS_VERSION,
     Envelope,
     join_plural_branches,
+    marker_kinds,
     mask,
     parse_reply,
     plural_branches,
+    primary_language,
     review_issues,
 )
 
@@ -35,6 +38,11 @@ ADAPTIVE_REASONING_MAX = 1024
 # The optional server slot probe at job start: short, and a sane upper bound on slots.
 SLOT_PROBE_SECONDS = 3.0
 MAX_SERVER_SLOTS = 4096
+# translate-v2 adds this fixed rule to the system prompt for Turkish targets only.
+TURKISH_SUFFIX_RULE = (
+    "\nTurkish: write a suffix after a marker or a kept name after an apostrophe "
+    "(__UT_x_0__'in, __UT_x_0__'a), never the English 's."
+)
 LOGGER = logging.getLogger(__name__)
 
 
@@ -410,12 +418,16 @@ class LocalProvider:
         reasoning_effort: str = "default",
         dialogue_context: dict[str, Any] | None = None,
         control_markers: tuple[ControlMarker, ...] = (),
+        presentation_tags: tuple[str, ...] = (),
+        category: str | None = None,
     ) -> dict[str, Any]:
         """Translate one record; ``control_markers`` are masked and verified exactly.
 
         Fixed control markers apply to Ren'Py rules only (see control_markers).
+        ``presentation_tags`` and ``category`` only select review hints; translate-v2
+        also sends a kind per marker, never the protected expression.
         """
-        if prompt_version not in ("sample-v1", "translate-v1"):
+        if prompt_version not in ("sample-v1", *PROMPT_VERSIONS):
             raise ProviderError("unsupported_option", "The prompt version is not supported.")
         if reasoning_effort not in REASONING_MODES or not reasoning_supported(
             self.provider, reasoning_effort
@@ -445,6 +457,8 @@ class LocalProvider:
             .joinpath(format_prompt + ".txt")
             .read_text(encoding="utf-8")
         )
+        if format_prompt == "translate-v2" and primary_language(target_language) == "tr":
+            prompt += TURKISH_SUFFIX_RULE
         input_data: dict[str, Any] = {
             "id": request_id,
             "source": protected["Plural"].text,
@@ -454,6 +468,8 @@ class LocalProvider:
             "style": style,
             "glossary": glossary or [],
         }
+        if format_prompt == "translate-v2":
+            input_data["markers"] = marker_kinds(protected["Plural"])
         if len(branches) > 1:
             del input_data["id"]
             del input_data["source"]
@@ -675,6 +691,13 @@ class LocalProvider:
             source_language=source_language,
             target_language=target_language,
             rules=format_rules,
+            category=category,
+            markers=markers,
+            presentation_tags=presentation_tags if format_rules in RENPY_FORMATS else (),
+            preserved_names=[
+                str(rule["target"]) for rule in glossary or ()
+                if isinstance(rule, dict) and rule.get("kind") == "preserve_name"
+            ],
         )
         return {
             **({"dialogue_context": dialogue_metadata} if dialogue_metadata is not None else {}),

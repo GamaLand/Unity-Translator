@@ -79,6 +79,7 @@ class ProjectController(PageController):
         window.category_filter.clear()
         window.category_filter.addItem(tr("All categories"), None)
         window.category_filter.blockSignals(False)
+        window.prompt_version = None
         profile = result.get("last_profile")
         if profile:
             window.apply_profile(profile)

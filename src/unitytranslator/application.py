@@ -36,6 +36,7 @@ from unitytranslator.commands import (
     PagePayload,
     PilotProfilePayload,
     PolicyPayload,
+    PresentationTagPayload,
     ReadinessPayload,
     RecordsPayload,
     RunPayload,
@@ -116,6 +117,12 @@ CONTROL_MARKERS_IDLE: tuple[IdleScope, str] = (
 )
 CONTROL_MARKER_DETECT_IDLE: tuple[IdleScope, str] = (
     "extraction", "Wait for extraction to finish before detecting control markers."
+)
+PRESENTATION_TAGS_IDLE: tuple[IdleScope, str] = (
+    "work", "Wait for extraction or translation to finish before changing presentation tags."
+)
+PRESENTATION_TAG_DETECT_IDLE: tuple[IdleScope, str] = (
+    "extraction", "Wait for extraction to finish before finding presentation tags."
 )
 IMPORT_IDLE: tuple[IdleScope, str] = (
     "work", "Stop the running extraction or translation job before importing."
@@ -631,6 +638,10 @@ class ApplicationSession:
                 "version": self.repo.control_marker_version(),
                 "markers": [m.model_dump() for m in self.repo.control_markers()],
             },
+            "presentation_tags": {
+                "version": self.repo.presentation_tag_version(),
+                "tags": list(self.repo.presentation_tags()),
+            },
         }
 
     @command("set_policies")
@@ -653,6 +664,23 @@ class ApplicationSession:
     async def command_control_marker_candidates(self, data: Mapping[str, Any]) -> dict[str, Any]:
         """Read-only proposals from the verified local source set; nothing is saved."""
         from unitytranslator.control_markers import detect
+
+        return {**detect(self.repo), "request_token": data.get("request_token")}
+
+    @command("set_presentation_tags", idle=PRESENTATION_TAGS_IDLE)
+    async def command_set_presentation_tags(
+        self, data: PresentationTagPayload,
+    ) -> dict[str, Any]:
+        """Save the confirmed presentation-only custom tags; an empty list switches them off."""
+        version = PolicyStore(self.repo).set_presentation_tags(list(data["tags"]))
+        return {"presentation_tags_version": version, "request_token": data.get("request_token")}
+
+    @command("presentation_tag_candidates", idle=PRESENTATION_TAG_DETECT_IDLE)
+    async def command_presentation_tag_candidates(
+        self, data: Mapping[str, Any],
+    ) -> dict[str, Any]:
+        """Read-only custom tag counts of the active Ren'Py records; nothing is saved."""
+        from unitytranslator.presentation_tags import detect
 
         return {**detect(self.repo), "request_token": data.get("request_token")}
 

@@ -966,6 +966,48 @@
    "accepted": true,
    "recipient": false,
    "note": "recipient counts UTF-16"
+  },
+  {
+   "source": "Win 2%% for [who].",
+   "target": "[who] icin %%2 kazan.",
+   "accepted": true,
+   "note": "%% keeps its count but may move across other tokens"
+  },
+  {
+   "source": "Win 2%% for [who].",
+   "target": "[who] icin 2 kazan.",
+   "accepted": false,
+   "note": "%% lost"
+  },
+  {
+   "source": "Win 2%% for [who].",
+   "target": "[who] icin %%2 %% kazan.",
+   "accepted": false,
+   "note": "%% added"
+  },
+  {
+   "source": "[a] 5%% [b]",
+   "target": "[b] %%5 [a]",
+   "accepted": false,
+   "note": "other tokens keep their order"
+  },
+  {
+   "source": "Reach 10%% for [who].",
+   "target": "[who] icin %10%% ulas.",
+   "accepted": false,
+   "note": "a bare % added beside %% breaks a %-formatted say line"
+  },
+  {
+   "source": "Win 2%% for [who].",
+   "target": "[who] icin %%2%'ye cik.",
+   "accepted": false,
+   "note": "a bare % added after a moved %%"
+  },
+  {
+   "source": "Odds: 5% now",
+   "target": "Oran: %5 simdi",
+   "accepted": true,
+   "note": "without a %% escape the line is not treated as a template"
   }
  ]
 }

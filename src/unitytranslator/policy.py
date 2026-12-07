@@ -17,8 +17,11 @@ from unitytranslator.control_markers import (
     validated,
 )
 from unitytranslator.glossary_match import fold, term_pattern
+from unitytranslator.presentation_tags import policy_document as presentation_policy_document
+from unitytranslator.presentation_tags import validated as validated_presentation_tags
 from unitytranslator.repository import (
     CONTROL_MARKERS_SETTING,
+    PRESENTATION_TAGS_SETTING,
     ProjectRepository,
     canonical,
     descriptor_format_rules,
@@ -331,6 +334,33 @@ class PolicyStore:
                         "SET reason=excluded.reason,created_at=excluded.created_at",
                         (row["unit_id"], now()),
                     )
+        return identifier
+
+    def set_presentation_tags(self, names: list[str]) -> str | None:
+        """Save the presentation-only custom tag policy; an empty list switches it off.
+
+        Versions are content-addressed and immutable. The policy only removes review
+        hints from new checks: translations, stored issues, drafts and approvals are
+        kept and nothing is marked for regeneration. Returns the active version, or None.
+        """
+        selected = validated_presentation_tags(names)
+        encoded = canonical(presentation_policy_document(selected))
+        identifier = sha256(encoded.encode("utf-8")).hexdigest() if selected else None
+        with self.repository.transaction() as db:
+            if identifier is None:
+                db.execute(
+                    "DELETE FROM project_settings WHERE key=?", (PRESENTATION_TAGS_SETTING,)
+                )
+            else:
+                db.execute(
+                    "INSERT OR IGNORE INTO project_settings(key,value) VALUES(?,?)",
+                    (PRESENTATION_TAGS_SETTING + ":" + identifier, encoded),
+                )
+                db.execute(
+                    "INSERT INTO project_settings VALUES(?,?) ON CONFLICT(key) "
+                    "DO UPDATE SET value=excluded.value",
+                    (PRESENTATION_TAGS_SETTING, identifier),
+                )
         return identifier
 
     def impacted(self) -> list[dict[str, str]]:

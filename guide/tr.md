@@ -58,6 +58,8 @@ Yeni Ren'Py çıkarmaları `mc.name "…"`, `girls[0] "…"` veya `e"…"` şekl
 
 **Sözlük** > **Sabit denetim işaretleri**, oyun kodunun görüntülenen metinde test ettiği ` (disabled)` ile biten bir menü seçeneği gibi sabitleri korur. **Doğrulanmış kaynaklarda aday bul**, oyunu çalıştırmadan bunları kod kanıtlarıyla listeler; her satırı kontrol edin, ardından kaydedin. Model, kaydedilmiş bir işareti değiştiremez, taşıyamaz, silemez veya ekleyemez ve bu tür çeviriler onaylanamaz veya dışa aktarılamaz. İşaretleri kaydetmek yeni bir incelenmiş pilot gerektirir.
 
+**Sözlük** > **Yalnızca görünüm etiketleri**, bir menü seçiminin altındaki kırmızı bir gereksinim satırı gibi, yalnızca metnin rengini veya boyutunu değiştiren oyunun özel Ren'Py metin etiketlerini listeler. Diğer özel etiketler bir inceleme ipucu ekler, çünkü bir etiket çevrelediği kelimeleri değiştirebilir. **Kaynaklarda özel etiketleri bul**, oyunu çalıştırmadan projenin kayıtlarındaki özel etiketleri sayar; yalnızca kelimeleri asla değiştirmeyen etiketleri tutun, ardından kaydedin. Kaydedilen etiketler korunmaya ve denetlenmeye devam eder; yalnızca inceleme ipuçları yeni çeviriler için artık gösterilmez.
+
 Bekleyen kayıtlar birbirinin metnini tekrar ediyorsa, **Toplu çeviriyi başlat** her tekrar grubu için modele tek bir kayıt gönderebilir. Kuyruğa alınmış her kayıt tamamlandığında, diğerleri onun uyarısız çevirisini onaylanmamış bir çeviri belleği adayı olarak alır; iptal edilen bir iş aday sunmaz. **Çeviri belleğini yeniden kullan** da ifadeler arasında konuşmacıya göre eşit Ren'Py satırlarını eşleştirebilir. Hız ve kalan süre gerçekte geçen süreye göre hesaplanır.
 
 ## Yedekleme, kurulum ve paylaşım

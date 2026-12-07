@@ -486,6 +486,31 @@
     "{{"
    ],
    "note": "escaped brace is not a tag"
+  },
+  {
+   "source": "{tint}Win 2%%{/tint} for [who].",
+   "target": "[who] icin {tint}%%2 kazan{/tint}.",
+   "accepted": false,
+   "note": "custom tags keep their order with interpolations"
+  },
+  {
+   "source": "Win {tint}2%%{/tint} for [who].",
+   "target": "[who] icin {tint}%%2{/tint} kazan.",
+   "accepted": false,
+   "note": "an interpolation may not move across a custom tag"
+  },
+  {
+   "source": "{tint}Win 2%%{/tint} now",
+   "target": "%%{tint}2 kazan{/tint} simdi",
+   "accepted": true,
+   "note": "%% may move out of a custom tag span"
+  },
+  {
+   "source": "{tint}Win 2%%{/tint} for [who].",
+   "target": "{tint}%%2 kazan{/tint} [who] icin.",
+   "accepted": true,
+   "string": true,
+   "note": "%% may move inside a string key"
   }
  ]
 }

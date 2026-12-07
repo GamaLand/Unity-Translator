@@ -119,8 +119,10 @@ def diagnostic(message: str) -> str:
 
 
 def localized_issue_label(code: str) -> str:
-    from unitytranslator.validation import issue_label
+    from unitytranslator.validation import V7_REVIEW_CODES, issue_label
 
+    if code in V7_REVIEW_CODES:
+        return tr(issue_label(code))
     if code.startswith("glossary_violation:"):
         return tr("Missing glossary term: {p0}", p0=code.split(":", 1)[1])
     if code.startswith("custom_tag_review:"):

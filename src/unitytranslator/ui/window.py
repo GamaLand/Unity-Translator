@@ -50,6 +50,7 @@ from unitytranslator import __version__
 from unitytranslator.diagnostics import Failure, describe
 from unitytranslator.jobs import MAX_PARALLEL_REQUESTS
 from unitytranslator.language import DEFAULT_STYLE, LANGUAGE_NAMES
+from unitytranslator.presentation_tags import MAX_TAGS as MAX_PRESENTATION_TAGS
 from unitytranslator.providers import reasoning_supported
 from unitytranslator.repository import MAX_FILTER_TEXT, REVIEW_PAGE_SIZE
 from unitytranslator.review_selection import canonical_all_confirmation
@@ -895,6 +896,9 @@ class MainWindow(QMainWindow):
         self.bulk_readiness_token = None
         self.reviewed_pilot_id = None
         self.pilot_profile_token = None
+        # The prompt version of applied reviewed pilot settings; None selects the
+        # current bundled prompt. Reset when a project opens.
+        self.prompt_version: str | None = None
         self.bulk_plan_token: str | None = None
         self.page_token = None
         self.editor_loading = False
@@ -1334,6 +1338,7 @@ class MainWindow(QMainWindow):
         )
         layout.addWidget(self.affected_job_button)
         self.control_marker_section(page_layout)
+        self.presentation_tag_section(page_layout)
 
     def control_marker_section(self, page_layout):
         layout = self.section(page_layout, tr("Fixed control markers"))
@@ -1429,6 +1434,102 @@ class MainWindow(QMainWindow):
                 p0=f"{len(result['candidates'])}", p1=f"{result['members']}", p2=f"{added}",
             ),
         )
+
+    def presentation_tag_section(self, page_layout):
+        layout = self.section(page_layout, tr("Presentation-only tags"))
+        note = QLabel(tr(
+            "A game's custom Ren'Py text tag may change the text it encloses, so each one "
+            "raises a review hint. List here the custom tags that only colour or size text, "
+            "for example a requirement line of a menu choice; they no longer raise that hint. "
+            "Tags stay protected and checked as before. Only names you save are used."
+        ))
+        note.setWordWrap(True)
+        layout.addWidget(note)
+        self.presentation_tag_table = QTableWidget(0, 2)
+        self.presentation_tag_table.setHorizontalHeaderLabels(
+            [tr("Custom tag name"), tr("Records")]
+        )
+        self.presentation_tag_table.horizontalHeader().setSectionResizeMode(
+            QHeaderView.ResizeMode.Stretch
+        )
+        self.presentation_tag_table.setMinimumHeight(100)
+        layout.addWidget(self.presentation_tag_table)
+        row = QHBoxLayout()
+        detect = QPushButton(tr("Find custom tags in sources"))
+        detect.setToolTip(tr(
+            "Counts the custom tags of the project's Ren'Py records without running any "
+            "game code. Whether a tag is presentation-only is your decision; nothing is "
+            "saved until you save."
+        ))
+        detect.clicked.connect(lambda: self.bridge.submit("presentation_tag_candidates", {}))
+        add = QPushButton(tr("Add tag"))
+        add.clicked.connect(lambda: self.add_presentation_tag())
+        remove = QPushButton(tr("Remove selected tag"))
+        remove.clicked.connect(
+            lambda: (
+                self.presentation_tag_table.removeRow(self.presentation_tag_table.currentRow())
+                if self.presentation_tag_table.currentRow() >= 0
+                else None
+            )
+        )
+        save = QPushButton(tr("Save presentation tags"))
+        save.clicked.connect(self.save_presentation_tags)
+        for button in (detect, add, remove, save):
+            row.addWidget(button)
+        layout.addLayout(row)
+        self.presentation_tag_state = QLabel(tr("No presentation-only tags are active."))
+        self.presentation_tag_state.setWordWrap(True)
+        layout.addWidget(self.presentation_tag_state)
+
+    def add_presentation_tag(self, value: dict[str, Any] | None = None) -> None:
+        value = value or {}
+        row = self.presentation_tag_table.rowCount()
+        self.presentation_tag_table.insertRow(row)
+        self.presentation_tag_table.setItem(row, 0, QTableWidgetItem(value.get("name") or ""))
+        evidence = QTableWidgetItem(
+            tr("{p0} records ({p1} tags)", p0=f"{value['records']}",
+               p1=f"{value['occurrences']}")
+            if "records" in value else tr("Saved tag")
+        )
+        evidence.setFlags(evidence.flags() & ~Qt.ItemFlag.ItemIsEditable)
+        self.presentation_tag_table.setItem(row, 1, evidence)
+
+    def presentation_tag_rows(self) -> list[str]:
+        names = []
+        for row in range(self.presentation_tag_table.rowCount()):
+            name = table_item(self.presentation_tag_table, row, 0).text().strip()
+            if name:
+                names.append(name)
+        return names
+
+    def save_presentation_tags(self) -> None:
+        self.bridge.submit("set_presentation_tags", {"tags": self.presentation_tag_rows()})
+
+    def show_presentation_tag_candidates(self, result: dict[str, Any]) -> None:
+        present = set(self.presentation_tag_rows())
+        added = skipped = 0
+        for candidate in result["candidates"]:
+            if candidate["name"] in present:
+                continue
+            # The table never offers more tags than one policy can save.
+            if self.presentation_tag_table.rowCount() >= MAX_PRESENTATION_TAGS:
+                skipped += 1
+                continue
+            self.add_presentation_tag(candidate)
+            added += 1
+        message = tr(
+            "{p0} custom tags found in {p1} Ren'Py records; {p2} were added to the table. "
+            "Keep only tags that change appearance and never the words, remove the "
+            "others, then save. Nothing has been saved yet.",
+            p0=f"{len(result['candidates'])}", p1=f"{result['records']}", p2=f"{added}",
+        )
+        if skipped:
+            message += " " + tr(
+                "A policy holds at most {p0} tags, so {p1} less frequent candidates were "
+                "not added; remove rows to add others.",
+                p0=f"{MAX_PRESENTATION_TAGS}", p1=f"{skipped}",
+            )
+        QMessageBox.information(self, tr("Presentation-only tags"), message)
 
     def translation_tab(self):
         layout = self.tab(tr("5 · Translate"))
@@ -2112,9 +2213,16 @@ class MainWindow(QMainWindow):
             "temperature": self.temperature.value(),
             **({"dialogue_context": "source-window-v1"}
                if self.dialogue_context.isChecked() else {}),
+            **({"prompt_version": self.prompt_version} if self.prompt_version else {}),
         }
 
-    def apply_profile(self, profile: dict[str, Any]) -> None:
+    def apply_profile(self, profile: dict[str, Any], *, prompt: bool = False) -> None:
+        """Show a stored profile's settings; ``prompt`` also keeps its prompt version.
+
+        Only applied reviewed pilot settings keep an older prompt version, so a bulk job
+        can match its pilot; any other profile selects the current bundled prompt.
+        """
+        self.prompt_version = profile.get("prompt_version") if prompt else None
         self.provider.setCurrentIndex(max(0, self.provider.findData(profile["provider"])))
         self.address.setText(profile["address"])
         self.model.setCurrentText(profile["model"])

@@ -15,7 +15,7 @@ from uuid import uuid4
 
 from unitytranslator.diagnostics import Diagnostic
 from unitytranslator.dialogue_context import DialogueContextStore
-from unitytranslator.domain import GenerationProfile, OperationCancelled
+from unitytranslator.domain import PROMPT_VERSIONS, GenerationProfile, OperationCancelled
 from unitytranslator.policy import CompiledGlossary, GlossaryRule, PolicyStore
 from unitytranslator.providers import (
     REASONING_MODES,
@@ -283,7 +283,7 @@ class JobStore:
             or not 128 <= profile.output_tokens <= 8192
         ):
             raise ValueError("The context or output token limit is invalid.")
-        if not 0 <= profile.temperature <= 2 or profile.prompt_version != "translate-v1":
+        if not 0 <= profile.temperature <= 2 or profile.prompt_version not in PROMPT_VERSIONS:
             raise ValueError("Invalid generation profile.")
         local_endpoint(profile.address)
         if profile.dialogue_context not in ("none", "source-window-v1"):
@@ -1224,12 +1224,14 @@ class TranslationJobService:
                 )
             )
             markers = self.repository.control_marker_version()
+            tags = self.repository.presentation_tag_version()
             return {
                 "profile": effective.to_dict(),
                 "parallel_requests": parallel_requests,
                 **slots,
                 "glossary_rules": [r.model_dump() for r in relevant],
                 **({"control_markers_version": markers} if markers is not None else {}),
+                **({"presentation_tags_version": tags} if tags is not None else {}),
             }
 
         async def worker() -> None:
@@ -1290,6 +1292,11 @@ class TranslationJobService:
                     ) if "control_markers_version" in metadata else ()
                     if markers and format_rules in RENPY_FORMATS:
                         options["control_markers"] = markers
+                    tags = self.repository.presentation_tags(
+                        metadata.get("presentation_tags_version")
+                    ) if "presentation_tags_version" in metadata else ()
+                    if tags and format_rules in RENPY_FORMATS:
+                        options["presentation_tags"] = tags
                     result = await provider.translate_record(
                         profile.model,
                         item["source_text"],
@@ -1303,6 +1310,7 @@ class TranslationJobService:
                         style=policy.style(effective.style_version, item["category"]),
                         glossary=[r.model_dump() for r in relevant],
                         prompt_version=profile.prompt_version,
+                        category=item["category"],
                         **options,
                     )
                     result["glossary_version"] = effective.glossary_version

@@ -161,3 +161,50 @@ def test_desktop_selects_reviewed_pilot_settings_after_policy_change(tmp_path, m
         assert PolicyStore(repo).active_version("glossary") is not None
         assert repo.db.execute("SELECT count(*) FROM glossary_versions").fetchone()[0] == 1
         assert JobStore(repo).job(job)["report_seen"] == 1
+
+
+def test_desktop_keeps_a_reviewed_v1_pilot_prompt_version(tmp_path, monkeypatch):
+    pytest.importorskip("PySide6")
+    from PySide6.QtWidgets import QApplication, QMessageBox
+    from test_ui import wait_for
+
+    from unitytranslator.domain import CURRENT_PROMPT_VERSION
+    from unitytranslator.ui.i18n import tr
+    from unitytranslator.ui.window import MainWindow
+
+    game = tmp_path / "game"
+    game.mkdir()
+    paths = ProjectPaths(game, tmp_path / "project")
+    with ProjectRepository(paths) as repo:
+        # A pilot reviewed before translate-v2 existed.
+        store, job, _ = interrupted(
+            repo, generation_profile=replace(profile(), prompt_version="translate-v1"),
+        )
+        store.acknowledge_pilot(job)
+    app = QApplication.instance() or QApplication([])
+    window = MainWindow()
+    errors = []
+    window.bridge.failed.disconnect(window.failed)
+    window.bridge.failed.connect(lambda command, error: errors.append((command, error)))
+    window.game_path.setText(str(game))
+    window.project_path.setText(str(paths.project))
+    window.show()
+    window.open_project()
+    try:
+        # An opened project selects the current prompt, which the v1 pilot did not review.
+        wait_for(app, lambda: window.reviewed_pilot_id == job)
+        assert "prompt_version" not in window.profile()
+        assert not window.bulk_button.isEnabled()
+        assert tr("Translation prompt version") in window.bulk_note.text()
+        monkeypatch.setattr(QMessageBox, "question", lambda *args: QMessageBox.StandardButton.Yes)
+        window.pilot_profile_button.click()
+        wait_for(app, lambda: window.bulk_button.isEnabled())
+        assert window.profile()["prompt_version"] == "translate-v1"
+        # Any other applied profile selects the current prompt again.
+        window.apply_profile({**window.profile(), "prompt_version": "translate-v1"})
+        assert "prompt_version" not in window.profile()
+        assert CURRENT_PROMPT_VERSION == "translate-v2"
+        assert not errors
+    finally:
+        window.close()
+        wait_for(app, lambda: window.backend_closed)

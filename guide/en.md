@@ -50,6 +50,8 @@ New Ren'Py extractions also read speakers written as `mc.name "…"`, `girls[0] 
 
 **Glossary** > **Fixed control markers** protects literals that a game's code tests in displayed text, such as a menu choice ending in ` (disabled)`. **Find candidates in verified sources** lists them with code evidence without running the game; check each row, then save. The model cannot change, move, remove or add a saved marker, and such translations cannot be approved or exported. Saving markers requires a new reviewed pilot.
 
+**Glossary** > **Presentation-only tags** lists a game's custom Ren'Py text tags that only colour or size text, such as a red requirement line under a menu choice. Other custom tags add a review hint, because a tag may change the words it encloses. **Find custom tags in sources** counts the custom tags in the project's records without running the game; keep only tags that never change the words, then save. Saved tags stay protected and checked; only their review hint is no longer raised for new translations.
+
 When pending records repeat each other's text, **Start bulk translation** can send one record per repeat group to the model. When every queued record has finished, the others receive its warning-free translation as an unapproved translation memory candidate; a cancelled job offers nothing. **Reuse translation memory** can also match equal Ren'Py lines by speaker across statements. Speed and remaining time use wall-clock time.
 
 ## Back up, install and share

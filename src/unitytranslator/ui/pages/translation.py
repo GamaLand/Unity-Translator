@@ -47,7 +47,9 @@ class TranslationController(PageController):
             settings = []
             if fields & {"glossary_version", "style_version"}:
                 settings.append(tr("Glossary / style"))
-            if fields - {"glossary_version", "style_version"}:
+            if "prompt_version" in fields:
+                settings.append(tr("Translation prompt version"))
+            if fields - {"glossary_version", "style_version", "prompt_version"}:
                 settings.append(tr("Model / generation"))
             window.bulk_note.setText(tr(
                 "Bulk job unavailable: settings changed after pilot review ({settings}).",
@@ -81,7 +83,7 @@ class TranslationController(PageController):
         ):
             return STOP
         window.pilot_profile_token = None
-        window.apply_profile(result["profile"])
+        window.apply_profile(result["profile"], prompt=True)
         window.bridge.submit("policies")
         window.schedule_bulk_readiness()
         return None

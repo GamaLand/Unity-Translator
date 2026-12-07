@@ -143,13 +143,25 @@ public static class RenpyCopyFormat {
     foreach(string token in tokens) if(token.StartsWith("%",StringComparison.Ordinal) && token!="%%") result.Add(token);
     return result;
   }
+  // A literal '%%' keeps its count but may move relative to every other token.
+  static System.Collections.Generic.List<string> Ordered(System.Collections.Generic.List<string> tokens) {
+    var result=new System.Collections.Generic.List<string>();
+    foreach(string token in tokens) if(token!="%%") result.Add(token);
+    return result;
+  }
   public static void Compare(string source,string target,bool printf,bool custom) {
-    Same(Tokens(source,false,custom),Tokens(target,false,custom));
-    if(!printf) return;
+    var plain=Tokens(source,false,custom); var other=Tokens(target,false,custom);
+    if(plain.Count-Ordered(plain).Count!=other.Count-Ordered(other).Count) throw new IOException("Native protected tokens changed");
+    Same(Ordered(plain),Ordered(other));
+    // Same definition as the exporter: a conversion or an escaped '%%' marks a template.
+    // Without printf rules '%%' still marks one: say text is %-formatted by default.
+    if(!printf) {
+      if(plain.Contains("%%") && Stray(source,plain)!=Stray(target,other)) throw new IOException("Native format template changed");
+      return;
+    }
     // Conversions keep their order; '%%' may move, as in Turkish '%50'.
     var left=Tokens(source,true,custom); var right=Tokens(target,true,custom);
     Same(Conversions(left),Conversions(right));
-    // Same definition as the exporter: a conversion or an escaped '%%' marks a template.
     bool template=Conversions(left).Count>0 || left.Contains("%%");
     if(template && Stray(source,left)!=Stray(target,right)) throw new IOException("Native format template changed");
   }

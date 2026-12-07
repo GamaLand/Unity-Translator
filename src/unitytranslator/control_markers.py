@@ -15,7 +15,8 @@ The detector suggests ``separator`` for literals used with split-like or prefix 
 (``startswith``/``removeprefix``) and ``suffix`` otherwise.
 
 For both roles every occurrence keeps its count and its order relative to the record's
-protected Ren'Py tokens (interpolations, tags, escapes and line breaks), and a
+protected Ren'Py tokens (interpolations, tags, bracket and brace escapes and line
+breaks; a literal ``%%`` may move, as in the format check), and a
 translation cannot gain an occurrence its source lacks. Occurrences are searched only in
 text outside protected tokens. The policy applies to records with Ren'Py text rules;
 other formats are unchanged. It is data only: no game, code or profile selects
@@ -189,9 +190,13 @@ def occurrences(
 def _sequence(
     found: Sequence[Any], markers: Sequence[Occurrence],
 ) -> list[tuple[str, str]]:
-    """Ordered markers and order-bearing tokens; printf conversions keep their own order."""
+    """Ordered markers and order-bearing tokens.
+
+    Printf conversions keep their own order and a literal `%%` may move (see
+    renpy_format.format_matches), so neither takes part here.
+    """
     items = [(token.start, "token", token.text) for token in found
-             if not (token.text.startswith("%") and token.text != "%%")]
+             if not token.text.startswith("%")]
     items.extend((marker.start, "marker", marker.literal) for marker in markers)
     return [(kind, text) for _, kind, text in sorted(items)]
 

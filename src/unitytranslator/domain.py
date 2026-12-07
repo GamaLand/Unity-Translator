@@ -23,6 +23,12 @@ class TextUnitDraft:
     context: str = ""
 
 
+# Bundled translation prompts a job profile may name; stored profiles keep their version.
+# translate-v2 adds marker kinds, the literal percent rule and a Turkish suffix rule.
+PROMPT_VERSIONS = ("translate-v1", "translate-v2")
+CURRENT_PROMPT_VERSION = "translate-v2"
+
+
 @dataclass(frozen=True)
 class GenerationProfile:
     provider: Literal["lm-studio", "llama-cpp"]
@@ -34,7 +40,9 @@ class GenerationProfile:
     structured_output: bool = True
     glossary_version: str | None = None
     style_version: str | None = None
-    prompt_version: str = "translate-v1"
+    # New profiles use the current prompt. Every stored profile records its version, so
+    # older jobs and reviewed pilots keep translate-v1 and a new pilot is needed for v2.
+    prompt_version: str = CURRENT_PROMPT_VERSION
     # default: server behaviour; none: thinking off; adaptive: per-record thinking budget.
     reasoning_effort: Literal["default", "none", "adaptive"] = "default"
     dialogue_context: Literal["none", "source-window-v1"] = "none"

@@ -54,6 +54,8 @@ Novas extrações de Ren'Py também leem falantes escritos como `mc.name "…"`,
 
 **Glossário** > **Marcadores de controle fixos** protege literais que o código de um jogo testa no texto exibido, como uma escolha de menu terminando em ` (disabled)`. **Encontrar candidatos em fontes verificadas** lista-os com evidências de código sem executar o jogo; verifique cada linha e depois salve. O modelo não pode alterar, mover, remover ou adicionar um marcador salvo, e tais traduções não podem ser aprovadas ou exportadas. Salvar marcadores requer um novo piloto revisado.
 
+**Glossário** > **Tags apenas de apresentação** lista as tags de texto personalizadas do Ren'Py de um jogo que apenas alteram a cor ou o tamanho do texto, como uma linha de requisito vermelha sob uma escolha de menu. Outras tags personalizadas adicionam uma dica de revisão, pois uma tag pode alterar as palavras que ela envolve. **Localizar tags personalizadas nas fontes** conta as tags personalizadas nos registros do projeto sem executar o jogo; mantenha apenas as tags que nunca alteram as palavras e salve. As tags salvas permanecem protegidas e verificadas; apenas a dica de revisão delas não será mais exibida para novas traduções.
+
 Quando registros pendentes repetem o texto uns dos outros, **Iniciar tradução em lote** pode enviar um registro por grupo de repetição para o modelo. Quando todos os registros na fila terminarem, os outros receberão sua tradução sem avisos como um candidato de memória de tradução não aprovado; uma tarefa cancelada não oferece nada. **Reutilizar memória de tradução** também pode combinar linhas iguais do Ren'Py por locutor entre declarações. Velocidade e tempo restante usam o tempo real decorrido.
 
 ## Backup, instalação e compartilhamento
