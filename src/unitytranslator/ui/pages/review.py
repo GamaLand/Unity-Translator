@@ -46,7 +46,11 @@ class ReviewController(PageController):
         window.refresh()
         window.refresh_installation()
         window.bridge.submit("policies")
-        window.review_details.setText(tr("Updated {p0} records.", p0=str(result["changed"])))
+        window.review_details.setText(
+            tr("Approved {p0} selected translations.", p0=str(result["changed"]))
+            if result.get("action") == "approve_filtered"
+            else tr("Updated {p0} records.", p0=str(result["changed"]))
+        )
         return None
 
     def translation_memory(self, command: str, result: Any) -> Completion:

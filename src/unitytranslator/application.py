@@ -63,7 +63,13 @@ from unitytranslator.providers import LocalProvider, local_endpoint
 from unitytranslator.reader_adapters import deployment_adapter_for, result_from_report
 from unitytranslator.renpy_format import RENPY_FORMATS
 from unitytranslator.reports import job_report, save_current_quality_audit, save_job_report
-from unitytranslator.repository import REVIEW_PAGE_SIZE, ProjectRepository, now
+from unitytranslator.repository import (
+    REVIEW_FILTER_DEFAULTS,
+    REVIEW_PAGE_SIZE,
+    ProjectRepository,
+    now,
+    review_filters,
+)
 from unitytranslator.review_selection import (
     all_approval_preview,
     apply_matching_review,
@@ -458,9 +464,10 @@ class ApplicationSession:
     @command("page")
     async def command_page(self, data: PagePayload) -> dict[str, Any]:
         raw = cast(Mapping[str, Any], data)
-        filters = {
-            key: raw[key] for key in ("search", "status", "category", "affected") if key in raw
-        }
+        # The same validated filters as bulk review previews and the local reviewer.
+        filters = review_filters(
+            {key: raw[key] for key in REVIEW_FILTER_DEFAULTS if key in raw}
+        )
         count = self.repo.count(**filters)
         last_offset = ((max(1, count) - 1) // REVIEW_PAGE_SIZE) * REVIEW_PAGE_SIZE
         offset = min(max(0, int(data.get("offset", 0))), last_offset)
@@ -660,7 +667,9 @@ class ApplicationSession:
 
     @command("matching_review_preview", identity=MATCHING_IDENTITY, idle=MATCHING_IDLE)
     async def command_matching_review_preview(self, data: MatchingReviewPayload) -> dict[str, Any]:
-        preview = matching_review_preview(self.repo, data["action"], data["filters"])
+        preview = matching_review_preview(
+            self.repo, data["action"], data["filters"], data.get("options"),
+        )
         token = uuid4().hex
         self.matching_review = {
             "project_id": self.repo.project_id, "token": token, "preview": preview,
@@ -683,6 +692,7 @@ class ApplicationSession:
             "action": pending["preview"]["action"],
             "changed": apply_matching_review(
                 self.repo, pending["preview"], user_action=data.get("user_action", False),
+                confirmation=data.get("confirmation"),
             ),
         }
 

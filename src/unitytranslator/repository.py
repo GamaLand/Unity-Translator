@@ -62,14 +62,81 @@ def is_memory_metadata(metadata: Any) -> bool:
     return is_memory_metadata(metadata.get("original_metadata"))
 
 
-def descriptor_format_rules(descriptor_json: str | None, original_key: str) -> str:
-    """Effective rule of one record from its source descriptor and original key."""
+def _memory_metadata_json(raw: str | None) -> int:
+    """SQL helper: 1 when stored translation metadata names a translation memory candidate."""
+    if not raw:
+        return 0
+    try:
+        return int(is_memory_metadata(json.loads(raw)))
+    except (ValueError, RecursionError):
+        return 0
+
+
+# Review filters shared by review pages, bulk review previews and the local reviewer
+# selection, so that the listed records are exactly the records an action covers. A missing
+# key keeps its default, which does not filter; old four-key payloads stay valid.
+REVIEW_FILTER_DEFAULTS: dict[str, Any] = {
+    "search": "",
+    "status": None,
+    "category": None,
+    "affected": False,
+    # Case-sensitive prefix of text_units.source_file ('/' separated for Ren'Py scripts).
+    "file_prefix": "",
+    # Case-sensitive prefix of text_units.original_key, e.g. "dialogue/start".
+    "key_prefix": "",
+    # Exact Ren'Py speaker token of the source context; "narrator" selects narration.
+    "speaker": "",
+    # Origin of the current translation; translation_memory is an import with memory origin.
+    "origin": None,
+    # Local reviewer state of the current translation revision.
+    "local_review": None,
+}
+REVIEW_ORIGINS = ("model", "manual", "import", MEMORY_ORIGIN_DETAIL)
+LOCAL_REVIEW_STATES = ("clean", "flagged", "unreviewed")
+# Length limit of the new text filters; the older free-text search stays unbounded.
+MAX_FILTER_TEXT = 1000
+
+
+def review_filters(filters: Any) -> dict[str, Any]:
+    """Complete, strictly validated review filters with defaults for missing keys."""
+    if not isinstance(filters, dict):
+        raise ValueError("Review filters must be an object.")
+    unknown = set(filters) - set(REVIEW_FILTER_DEFAULTS)
+    if unknown:
+        raise ValueError("Unknown review filter.")
+    result = {**REVIEW_FILTER_DEFAULTS, **filters}
+    if not isinstance(result["search"], str):
+        raise ValueError("Invalid review filter text.")
+    for key in ("file_prefix", "key_prefix", "speaker"):
+        if not isinstance(result[key], str) or len(result[key]) > MAX_FILTER_TEXT:
+            raise ValueError("Invalid review filter text.")
+    for key in ("status", "category"):
+        if result[key] is not None and not isinstance(result[key], str):
+            raise ValueError("Invalid review filter value.")
+    if type(result["affected"]) is not bool:
+        raise ValueError("Invalid review filter value.")
+    if result["origin"] is not None and result["origin"] not in REVIEW_ORIGINS:
+        raise ValueError("Unknown translation origin filter.")
+    if result["local_review"] is not None and result["local_review"] not in LOCAL_REVIEW_STATES:
+        raise ValueError("Unknown local reviewer filter.")
+    return result
+
+
+def descriptor_rules(descriptor_json: str | None) -> str:
+    """The validated format rule of one source descriptor, before per-key adjustment."""
     if descriptor_json is None:
         return PROTECTED_FORMAT_VERSION
     rules = json.loads(descriptor_json).get("format_rules", PROTECTED_FORMAT_VERSION)
     if rules not in (PROTECTED_FORMAT_VERSION, "literal-lines-v1", *RENPY_DESCRIPTOR_FORMATS):
         raise ValueError("Unknown built-in source format rules.")
-    return unit_rules(str(rules), original_key)
+    return str(rules)
+
+
+def descriptor_format_rules(descriptor_json: str | None, original_key: str) -> str:
+    """Effective rule of one record from its source descriptor and original key."""
+    if descriptor_json is None:
+        return PROTECTED_FORMAT_VERSION
+    return unit_rules(descriptor_rules(descriptor_json), original_key)
 
 
 def canonical(value: Any) -> str:
@@ -161,6 +228,9 @@ class ProjectRepository:
             self.connection.row_factory = sqlite3.Row
             self.connection.create_function("tr_lower", 1, turkish_lower, deterministic=True)
             self.connection.create_function("unicode_fold", 1, str.casefold, deterministic=True)
+            self.connection.create_function(
+                "memory_metadata", 1, _memory_metadata_json, deterministic=True,
+            )
             self.connection.execute("PRAGMA foreign_keys=ON")
             self.connection.execute("PRAGMA busy_timeout=5000")
             self.connection.execute("PRAGMA journal_mode=WAL")
@@ -601,9 +671,49 @@ class ProjectRepository:
         status: str | None = None,
         category: str | None = None,
         affected: bool = False,
+        *,
+        file_prefix: str = "",
+        key_prefix: str = "",
+        speaker: str = "",
+        origin: str | None = None,
+        local_review: str | None = None,
     ) -> tuple[str, list[Any]]:
+        """WHERE clause over u (text_units), s (current source), w (work) and t (current
+        translation). Prefixes and the speaker compare exact characters, never patterns."""
         conditions = ["u.active=1"]
         parameters: list[Any] = []
+        for column, prefix in (("u.source_file", file_prefix), ("u.original_key", key_prefix)):
+            if prefix:
+                # SQLite LIKE ignores ASCII case; substr keeps the prefix exact and literal.
+                conditions.append(f"substr({column},1,?)=?")
+                parameters.extend((len(prefix), prefix))
+        if speaker:
+            # Ren'Py contexts carry "; speaker=<name>; "; the trailing ';' keeps "e" from
+            # matching "eileen", and instr treats the value literally.
+            conditions.append("instr(s.context,'; speaker=' || ? || ';')>0")
+            parameters.append(speaker)
+        if origin is not None:
+            if origin not in REVIEW_ORIGINS:
+                raise ValueError("Unknown translation origin filter.")
+            conditions.append(
+                "(CASE WHEN t.origin='import' AND memory_metadata(t.metadata_json) "
+                f"THEN '{MEMORY_ORIGIN_DETAIL}' ELSE t.origin END)=?"
+            )
+            parameters.append(origin)
+        if local_review is not None:
+            reviewed = (
+                "EXISTS(SELECT 1 FROM local_reviews r "
+                "WHERE r.translation_revision=w.translation_revision{})"
+            )
+            coded = reviewed.format(" AND r.issues_json<>'[]'")
+            if local_review == "flagged":
+                conditions.append(coded)
+            elif local_review == "clean":
+                conditions.append(f"{reviewed.format('')} AND NOT {coded}")
+            elif local_review == "unreviewed":
+                conditions.append(f"NOT {reviewed.format('')}")
+            else:
+                raise ValueError("Unknown local reviewer filter.")
         if affected:
             conditions.append("EXISTS(SELECT 1 FROM policy_impacts p WHERE p.unit_id=u.unit_id)")
         if status is not None:
@@ -651,15 +761,19 @@ class ProjectRepository:
         category: str | None = None,
         affected: bool = False,
         source_order: bool = False,
+        **narrowing: Any,
     ) -> list[dict[str, Any]]:
         if offset < 0 or not 1 <= limit <= REVIEW_PAGE_SIZE:
             raise ValueError("Invalid page limit.")
-        where, parameters = self.filters(search, status, category, affected)
-        # The review-order index serves unfiltered/status/category pages. Selective search
-        # and impact filters keep the schema-6 scan-and-sort plan; walking the index in key
-        # order for few matches would visit every row through random lookups.
+        where, parameters = self.filters(search, status, category, affected, **narrowing)
+        # The review-order index serves unfiltered/status/category pages. Selective search,
+        # impact, prefix, speaker, origin and reviewer filters keep the schema-6 scan-and-sort
+        # plan; walking the index in key order for few matches would visit every row through
+        # random lookups.
         ordering = (
-            "+u.original_key,u.unit_id" if search or affected else "u.original_key,u.unit_id"
+            "+u.original_key,u.unit_id"
+            if search or affected or any(value not in ("", None) for value in narrowing.values())
+            else "u.original_key,u.unit_id"
         )
         order_join = ""
         if source_order:
@@ -754,8 +868,9 @@ class ProjectRepository:
         status: str | None = None,
         category: str | None = None,
         affected: bool = False,
+        **narrowing: Any,
     ) -> int:
-        where, parameters = self.filters(search, status, category, affected)
+        where, parameters = self.filters(search, status, category, affected, **narrowing)
         row = self.db.execute(
             "SELECT count(*) FROM text_units u "
             "JOIN source_revisions s ON s.id=u.source_revision "

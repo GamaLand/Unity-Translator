@@ -237,6 +237,8 @@ def test_compact_menu_previews_current_filters_and_requires_confirmation(monkeyp
             assert command == "matching_review_preview" and data["action"] == "approve_identical"
             assert data["filters"] == {
                 "search": "Hello", "status": "needs_review", "category": None, "affected": True,
+                "file_prefix": "", "key_prefix": "", "speaker": "", "origin": None,
+                "local_review": None,
             }
             result = {**data, "token": "server", "count": 205, "excluded": 2, "samples": []}
             patch.setattr(QMessageBox, "exec", lambda self: QMessageBox.StandardButton.No)

@@ -21,6 +21,7 @@ from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
     QDialog,
+    QDialogButtonBox,
     QDoubleSpinBox,
     QFileDialog,
     QFormLayout,
@@ -50,7 +51,8 @@ from unitytranslator.diagnostics import Failure, describe
 from unitytranslator.jobs import MAX_PARALLEL_REQUESTS
 from unitytranslator.language import DEFAULT_STYLE, LANGUAGE_NAMES
 from unitytranslator.providers import reasoning_supported
-from unitytranslator.repository import REVIEW_PAGE_SIZE
+from unitytranslator.repository import MAX_FILTER_TEXT, REVIEW_PAGE_SIZE
+from unitytranslator.review_selection import canonical_all_confirmation
 from unitytranslator.ui.bridge import BackendBridge
 from unitytranslator.ui.components import (
     ActionMenu,
@@ -579,35 +581,29 @@ class BatchReviewDialog(QDialog):
 
 
 class AllApprovalDialog(QDialog):
+    """Two-step approval: acknowledge, then type the localized count phrase."""
+
     def __init__(self, preview: dict[str, Any], parent: QWidget | None = None) -> None:
         super().__init__(parent)
-        self.setWindowTitle(tr("Approve all translations · 1 / 2"))
+        self.titles = self.stage_titles()
+        self.setWindowTitle(self.titles[0])
         self.resize(600, 330)
         self.stage = 1
         self.phrase = tr("approve {p0} translations", p0=f"{preview['count']}")
         layout = QVBoxLayout(self)
-        note = QLabel(
-            tr(
-                (
-                    "Warning: {p1} translations across the entire project will be"
-                    " approved. This ignores pages, search and filters. "
-                    "Translations become human-approved and eligible for a "
-                    "translation package. There is no bulk undo button. Records "
-                    "with review warnings: {p3}. Excluded due to drafts or format"
-                    " problems: {p5}. Existing approvals, untranslated records "
-                    "and active requests are excluded."
-                ),
-                p1=f"{preview['count']}",
-                p3=f"{preview['warnings']}",
-                p5=f"{preview['excluded']}",
-            )
-        )
-        note.setWordWrap(True)
-        note.setTextFormat(Qt.TextFormat.PlainText)
-        layout.addWidget(note)
-        self.acknowledge = QCheckBox(
-            tr("I evaluated the warnings and want to approve all these translations.")
-        )
+        self.note = QLabel(self.summary(preview))
+        self.note.setWordWrap(True)
+        self.note.setTextFormat(Qt.TextFormat.PlainText)
+        layout.addWidget(self.note)
+        details = self.details(preview)
+        if details:
+            self.samples = QTextEdit()
+            self.samples.setReadOnly(True)
+            self.samples.setPlainText(details)
+            self.samples.setMaximumHeight(160)
+            self.samples.setAccessibleName(tr("Examples"))
+            layout.addWidget(self.samples)
+        self.acknowledge = QCheckBox(self.acknowledgement())
         layout.addWidget(self.acknowledge)
         self.instruction = QLabel(tr("Step 1 does not approve any translations yet."))
         self.instruction.setWordWrap(True)
@@ -629,6 +625,36 @@ class AllApprovalDialog(QDialog):
         self.acknowledge.toggled.connect(self.update_confirmation)
         self.confirmation.textChanged.connect(self.update_confirmation)
 
+    def stage_titles(self) -> tuple[str, str]:
+        return tr("Approve all translations · 1 / 2"), tr("Approve all translations · 2 / 2")
+
+    def acknowledgement(self) -> str:
+        return tr("I evaluated the warnings and want to approve all these translations.")
+
+    def final_button(self) -> str:
+        return tr("Approve all translations now")
+
+    def details(self, preview: dict[str, Any]) -> str:
+        return ""
+
+    def summary(self, preview: dict[str, Any]) -> str:
+        return (
+            tr(
+                (
+                    "Warning: {p1} translations across the entire project will be"
+                    " approved. This ignores pages, search and filters. "
+                    "Translations become human-approved and eligible for a "
+                    "translation package. There is no bulk undo button. Records "
+                    "with review warnings: {p3}. Excluded due to drafts or format"
+                    " problems: {p5}. Existing approvals, untranslated records "
+                    "and active requests are excluded."
+                ),
+                p1=f"{preview['count']}",
+                p3=f"{preview['warnings']}",
+                p5=f"{preview['excluded']}",
+            )
+        )
+
     def update_confirmation(self):
         self.confirm.setEnabled(
             self.acknowledge.isChecked()
@@ -640,7 +666,7 @@ class AllApprovalDialog(QDialog):
             return
         if self.stage == 1:
             self.stage = 2
-            self.setWindowTitle(tr("Approve all translations · 2 / 2"))
+            self.setWindowTitle(self.titles[1])
             self.acknowledge.setEnabled(False)
             self.instruction.setText(
                 tr("For final approval, enter this exact phrase:\n")
@@ -649,10 +675,119 @@ class AllApprovalDialog(QDialog):
             )
             self.confirmation.show()
             self.confirmation.setFocus()
-            self.confirm.setText(tr("Approve all translations now"))
+            self.confirm.setText(self.final_button())
             self.update_confirmation()
         elif self.confirmation.text() == self.phrase:
             self.accept()
+
+
+def filtered_exclusion_lines(result: dict[str, Any]) -> list[str]:
+    """Localized approve_filtered exclusion counts (review_selection.FILTERED_EXCLUSIONS)."""
+    labels = {
+        "already_approved": lambda n: tr("Already approved: {p0}", p0=n),
+        "untranslated": lambda n: tr("Without a translation: {p0}", p0=n),
+        "queued": lambda n: tr("In an active translation job: {p0}", p0=n),
+        "draft": lambda n: tr("With an editor draft: {p0}", p0=n),
+        "other": lambda n: tr("Other status or outdated translation: {p0}", p0=n),
+        "needs_review": lambda n: tr("Needs review (not included): {p0}", p0=n),
+        "reviewer_flagged": lambda n: tr(
+            "With local reviewer codes (not included): {p0}", p0=n,
+        ),
+        "format": lambda n: tr("Format or control marker problems: {p0}", p0=n),
+    }
+    return [
+        labels[reason](str(count))
+        for reason, count in result.get("exclusions", {}).items()
+        if count and reason in labels
+    ]
+
+
+class FilteredApprovalOptionsDialog(QDialog):
+    """Choose what an approve-by-filter preview may include; nothing is written."""
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle(tr("Approve filtered translations"))
+        layout = QVBoxLayout(self)
+        note = QLabel(tr(
+            "Approves the current translations of every record matching the current Review "
+            "filters, on all pages. A preview with counts and examples follows; records with "
+            "drafts, active jobs or format problems are always excluded."
+        ))
+        note.setTextFormat(Qt.TextFormat.PlainText)
+        note.setWordWrap(True)
+        layout.addWidget(note)
+        self.include_needs_review = QCheckBox(tr("Include records marked Needs review"))
+        layout.addWidget(self.include_needs_review)
+        self.include_reviewer_flagged = QCheckBox(
+            tr("Include records with local reviewer codes")
+        )
+        layout.addWidget(self.include_reviewer_flagged)
+        buttons = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
+        )
+        buttons.accepted.connect(self.accept)
+        buttons.rejected.connect(self.reject)
+        layout.addWidget(buttons)
+
+    def options(self) -> dict[str, bool]:
+        return {
+            "include_needs_review": self.include_needs_review.isChecked(),
+            "include_reviewer_flagged": self.include_reviewer_flagged.isChecked(),
+        }
+
+
+class FilteredApprovalDialog(AllApprovalDialog):
+    """Approve-by-filter confirmation: scope, counts, exclusions, examples, typed phrase."""
+
+    def __init__(
+        self, preview: dict[str, Any], scope: str, parent: QWidget | None = None,
+    ) -> None:
+        self.scope = scope
+        super().__init__(preview, parent)
+        self.resize(680, 560)
+
+    def stage_titles(self) -> tuple[str, str]:
+        return (
+            tr("Approve filtered translations · 1 / 2"),
+            tr("Approve filtered translations · 2 / 2"),
+        )
+
+    def acknowledgement(self) -> str:
+        return tr(
+            "I checked the filters, counts and examples and want to approve these translations."
+        )
+
+    def final_button(self) -> str:
+        return tr("Approve filtered translations now")
+
+    def summary(self, preview: dict[str, Any]) -> str:
+        lines = [
+            tr(
+                "{p0} of {p1} records matching the current filters will be approved on all "
+                "pages. Translations become human-approved and eligible for export and "
+                "installation. There is no bulk undo button.",
+                p0=str(preview["count"]), p1=str(preview["total"]),
+            ),
+            tr("Filters:") + "\n" + (self.scope or tr("No filters")),
+        ]
+        options = preview.get("options", {})
+        if options.get("include_needs_review"):
+            lines.append(tr("Records marked Needs review are included."))
+        if options.get("include_reviewer_flagged"):
+            lines.append(tr("Records with local reviewer codes are included."))
+        excluded = filtered_exclusion_lines(preview)
+        lines.append(
+            tr("Excluded: {p0}.", p0=str(preview["excluded"]))
+            + ("\n" + "\n".join(excluded) if excluded else "")
+        )
+        return "\n\n".join(lines)
+
+    def details(self, preview: dict[str, Any]) -> str:
+        return "\n\n".join(
+            f"{item['key']}\n{item['source']}\n→ {item.get('translation', '')}"
+            for item in preview["samples"]
+        )
 
 
 class InstallationReviewDialog(QDialog):
@@ -1414,6 +1549,45 @@ class MainWindow(QMainWindow):
         self.affected_filter = QCheckBox(tr("Affected by glossary / style"))
         self.affected_filter.toggled.connect(self.filter_changed)
         filters.addWidget(self.affected_filter)
+        # Narrowing filters shared by the listing, bulk actions and the local reviewer.
+        self.file_prefix_filter = QLineEdit()
+        self.file_prefix_filter.setPlaceholderText(tr("File path prefix"))
+        self.file_prefix_filter.setToolTip(tr(
+            "Case-sensitive start of the source file path, for example game/script. "
+            "Backslashes are read as /."
+        ))
+        self.key_prefix_filter = QLineEdit()
+        self.key_prefix_filter.setPlaceholderText(tr("Record key prefix"))
+        self.key_prefix_filter.setToolTip(tr(
+            "Case-sensitive start of the record key, for example dialogue/start."
+        ))
+        self.speaker_filter = QLineEdit()
+        self.speaker_filter.setPlaceholderText(tr("Speaker (exact)"))
+        self.speaker_filter.setToolTip(tr(
+            "Exact Ren'Py speaker as shown in the record context; narrator selects narration."
+        ))
+        for edit in (self.file_prefix_filter, self.key_prefix_filter, self.speaker_filter):
+            edit.setMaxLength(MAX_FILTER_TEXT)
+            edit.setMaximumWidth(170)
+            edit.textChanged.connect(self.search_changed)
+            filters.addWidget(edit)
+        self.origin_filter = QComboBox()
+        self.origin_filter.addItem(tr("All origins"), None)
+        self.origin_filter.addItem(tr("Model"), "model")
+        self.origin_filter.addItem(tr("Translation memory"), "translation_memory")
+        self.origin_filter.addItem(tr("Manual edit"), "manual")
+        self.origin_filter.addItem(tr("Import"), "import")
+        self.origin_filter.setAccessibleName(tr("Translation origin"))
+        self.origin_filter.currentIndexChanged.connect(self.filter_changed)
+        filters.addWidget(self.origin_filter)
+        self.local_review_filter = QComboBox()
+        self.local_review_filter.addItem(tr("Any local review"), None)
+        self.local_review_filter.addItem(tr("No local reviewer codes"), "clean")
+        self.local_review_filter.addItem(tr("With local reviewer codes"), "flagged")
+        self.local_review_filter.addItem(tr("Not locally reviewed"), "unreviewed")
+        self.local_review_filter.setAccessibleName(tr("Local reviewer"))
+        self.local_review_filter.currentIndexChanged.connect(self.filter_changed)
+        filters.addWidget(self.local_review_filter)
         filters.addStretch()
         self.bulk_review_button = ActionMenu(tr("Bulk actions"))
         self.bulk_review_menu = self.bulk_review_button.actions_menu
@@ -1424,6 +1598,9 @@ class MainWindow(QMainWindow):
         self.bulk_review_menu.addAction(
             tr("Return empty translations to pending…"),
             lambda: self.preview_matching_review("reset_empty"),
+        )
+        self.filtered_approval_action = self.bulk_review_menu.addAction(
+            tr("Approve filtered translations…"), self.preview_filtered_approval,
         )
         for action in self.bulk_review_menu.actions():
             action.setToolTip(tr(
@@ -2170,8 +2347,13 @@ class MainWindow(QMainWindow):
 
     def show_affected(self):
         self.search.clear()
-        self.status_filter.setCurrentIndex(0)
-        self.category_filter.setCurrentIndex(0)
+        for edit in (self.file_prefix_filter, self.key_prefix_filter, self.speaker_filter):
+            edit.clear()
+        for combo in (
+            self.status_filter, self.category_filter, self.origin_filter,
+            self.local_review_filter,
+        ):
+            combo.setCurrentIndex(0)
         self.affected_filter.setChecked(True)
         self.tabs.setCurrentIndex(Page.REVIEW)
         self.filter_changed()
@@ -2192,10 +2374,7 @@ class MainWindow(QMainWindow):
                 {
                     "request_token": self.page_token,
                     "offset": self.offset,
-                    "search": self.search.text(),
-                    "status": self.status_filter.currentData(),
-                    "category": self.category_filter.currentData(),
-                    "affected": self.affected_filter.isChecked(),
+                    **self.matching_review_filters(),
                     "dialogue_context": (
                         "source-window-v1" if self.dialogue_context.isChecked() else "none"
                     ),
@@ -2435,11 +2614,36 @@ class MainWindow(QMainWindow):
             )
 
     def matching_review_filters(self):
+        """The Review filters; the listing, bulk actions and local reviewer share them."""
         return {
             "search": self.search.text(), "status": self.status_filter.currentData(),
             "category": self.category_filter.currentData(),
             "affected": self.affected_filter.isChecked(),
+            "file_prefix": self.file_prefix_filter.text().strip().replace("\\", "/"),
+            "key_prefix": self.key_prefix_filter.text().strip(),
+            "speaker": self.speaker_filter.text().strip(),
+            "origin": self.origin_filter.currentData(),
+            "local_review": self.local_review_filter.currentData(),
         }
+
+    def filter_summary(self) -> str:
+        """The active Review filters as plain lines for confirmation dialogs."""
+        filters = self.matching_review_filters()
+        lines = [
+            tr("Search: {p0}", p0=filters["search"]) if filters["search"] else "",
+            self.status_filter.currentText() if filters["status"] is not None else "",
+            self.category_filter.currentText() if filters["category"] is not None else "",
+            tr("Affected by glossary / style") if filters["affected"] else "",
+            tr("File path prefix: {p0}", p0=filters["file_prefix"])
+            if filters["file_prefix"] else "",
+            tr("Record key prefix: {p0}", p0=filters["key_prefix"])
+            if filters["key_prefix"] else "",
+            tr("Speaker: {p0}", p0=filters["speaker"]) if filters["speaker"] else "",
+            self.origin_filter.currentText() if filters["origin"] is not None else "",
+            self.local_review_filter.currentText()
+            if filters["local_review"] is not None else "",
+        ]
+        return "\n".join(line for line in lines if line)
 
     def preview_matching_review(self, action):
         if not self.project_open or self.drafts.action or self.draft_refresh_pending:
@@ -2456,10 +2660,61 @@ class MainWindow(QMainWindow):
             "action": action, "filters": self.matching_review_filters(),
         })
 
+    def preview_filtered_approval(self) -> None:
+        """Approve by filter: options, then a frozen preview, then a typed confirmation."""
+        if not self.project_open or self.drafts.action or self.draft_refresh_pending:
+            return
+        if any(self.drafts.dirty(entry) for entry in self.drafts.entries.values()):
+            QMessageBox.information(
+                self, tr("Unsaved edits"), tr("Wait for edits to be saved first.")
+            )
+            return
+        dialog = FilteredApprovalOptionsDialog(self)
+        if not dialog.exec():
+            return
+        self.matching_review_token = uuid4().hex
+        self.bulk_review_button.setEnabled(False)
+        self.bridge.submit("matching_review_preview", {
+            "project_id": self.current_project_id, "request_token": self.matching_review_token,
+            "action": "approve_filtered", "filters": self.matching_review_filters(),
+            "options": dialog.options(),
+        })
+
+    def confirm_filtered_approval(self, result: dict[str, Any]) -> None:
+        if not result["count"]:
+            message = tr("No translations matching the current filters can be approved.")
+            excluded = filtered_exclusion_lines(result)
+            if excluded:
+                message += "\n\n" + "\n".join(excluded)
+            QMessageBox.information(self, tr("Approve filtered translations"), message)
+            self.matching_review_token = None
+            return
+        dialog = FilteredApprovalDialog(result, self.filter_summary(), self)
+        if (
+            dialog.exec()
+            and dialog.stage == 2
+            and dialog.confirmation.text() == dialog.phrase
+            and result["project_id"] == self.current_project_id
+            and result["filters"] == self.matching_review_filters()
+            and not any(self.drafts.dirty(entry) for entry in self.drafts.entries.values())
+        ):
+            self.bulk_review_button.setEnabled(False)
+            self.bridge.submit("matching_review_apply", {
+                "project_id": self.current_project_id, "request_token": self.matching_review_token,
+                "token": result["token"], "user_action": True,
+                # The internal protocol; the dialog asked for the localized phrase.
+                "confirmation": canonical_all_confirmation(result["count"]),
+            })
+        else:
+            self.matching_review_token = None
+
     def confirm_matching_review(self, result: dict[str, Any]) -> None:
         self.bulk_review_button.setEnabled(True)
         if result["filters"] != self.matching_review_filters():
             self.matching_review_token = None
+            return
+        if result["action"] == "approve_filtered":
+            self.confirm_filtered_approval(result)
             return
         if not result["count"]:
             message = tr("No eligible matching records.")
@@ -2496,11 +2751,7 @@ class MainWindow(QMainWindow):
         dialog.setWindowTitle(tr("Bulk actions"))
         dialog.setTextFormat(Qt.TextFormat.PlainText)
         dialog.setText(text)
-        dialog.setInformativeText("\n".join([
-            self.search.text(), self.status_filter.currentText(),
-            self.category_filter.currentText(),
-            tr("Affected by glossary / style") if self.affected_filter.isChecked() else "",
-        ]).strip())
+        dialog.setInformativeText(self.filter_summary())
         dialog.setDetailedText("\n\n".join(
             f"{item['key']}\n{item['source']}" for item in result["samples"]
         ))

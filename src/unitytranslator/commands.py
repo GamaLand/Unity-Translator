@@ -116,6 +116,12 @@ class PagePayload(TypedDict, total=False):
     status: str
     category: str
     affected: bool
+    # Optional narrowing filters (repository.REVIEW_FILTER_DEFAULTS); missing keys do not filter.
+    file_prefix: str
+    key_prefix: str
+    speaker: str
+    origin: str | None
+    local_review: str | None
     dialogue_context: str
     request_token: Any
 
@@ -174,10 +180,16 @@ class CandidatePayload(TypedDict, total=False):
 
 
 class MatchingReviewPayload(Identified, total=False):
+    # approve_identical, reset_empty or approve_filtered.
     action: str
+    # Review filters, validated strictly by repository.review_filters.
     filters: dict[str, Any]
+    # approve_filtered only: include_needs_review, include_reviewer_flagged (default False).
+    options: dict[str, bool]
     token: str
     user_action: bool
+    # approve_filtered only: the internal typed count confirmation of the preview count.
+    confirmation: str
 
 
 class TranslationMemoryPayload(Identified, total=False):

@@ -34,7 +34,7 @@ from unitytranslator.providers import (
     reasoning_supported,
     response_diagnostics,
 )
-from unitytranslator.repository import ProjectRepository, canonical, now
+from unitytranslator.repository import ProjectRepository, canonical, now, review_filters
 
 PROMPT_VERSION = "review-v1"
 # The closed code set; a reply with any other code is rejected as a whole.
@@ -218,20 +218,12 @@ def selection(
     repo: ProjectRepository, reviewer: Mapping[str, Any], filters: Any, units: Any,
 ) -> dict[str, Any]:
     """Records in the review filter (and optional unit list) and the first ones to review."""
-    if not isinstance(filters, Mapping) or not set(filters) <= {
-        "search", "status", "category", "affected",
-    }:
-        raise ValueError(SELECTION_MESSAGE)
-    search, status = filters.get("search", ""), filters.get("status")
-    category, affected = filters.get("category"), filters.get("affected", False)
-    if (
-        not isinstance(search, str)
-        or not (status is None or isinstance(status, str))
-        or not (category is None or isinstance(category, str))
-        or type(affected) is not bool
-    ):
-        raise ValueError(SELECTION_MESSAGE)
-    where, parameters = repo.filters(search, status, category, affected)
+    # The same validated filters as the review page and bulk review previews.
+    try:
+        scope = review_filters(dict(filters) if isinstance(filters, Mapping) else filters)
+    except ValueError as exc:
+        raise ValueError(SELECTION_MESSAGE) from exc
+    where, parameters = repo.filters(**scope)
     if units is not None:
         if not isinstance(units, list) or not units or any(
             not isinstance(unit, str) for unit in units
