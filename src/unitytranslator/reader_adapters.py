@@ -285,6 +285,7 @@ class RenpyScriptReader:
     def probe(self, context: ReaderContext, relative: str) -> ReaderProbe:
         from unitytranslator.capabilities import discovery_capabilities
         from unitytranslator.renpy_format import reads_custom_tags
+        from unitytranslator.renpy_say import SCRIPT_SYNTAX, SYNTAX_V2, valid_syntax
         from unitytranslator.worker_process import run_json_worker
         from unitytranslator.workers.renpy_script_probe import (
             digest_summary,
@@ -294,6 +295,7 @@ class RenpyScriptReader:
 
         anchor = _renpy_source_anchor(context)
         custom = reads_custom_tags(context.text_rules)
+        say_syntax = valid_syntax(context.say_syntax or SCRIPT_SYNTAX)
         worker = (
             [sys.executable, "--renpy-script-worker"] if getattr(sys, "frozen", False)
             else [sys.executable, "-m", "unitytranslator.workers.renpy_script_probe"]
@@ -302,6 +304,7 @@ class RenpyScriptReader:
         received = run_json_worker(
             [*worker, str(context.game), relative, context.source_language,
              *(["--anchor", anchor] if anchor else []),
+             *(["--symbolic-say-v2"] if say_syntax == SYNTAX_V2 else []),
              *(["--custom-tags"] if custom else []), "--digest-report"],
             timeout=context.timeout, cancelled=context.cancelled, max_output=64 * 1024,
         )
@@ -314,7 +317,7 @@ class RenpyScriptReader:
         report = probe(
             context.game, relative, context.source_language,
             cancelled=context.cancelled, timeout=context.timeout, anchor=anchor,
-            custom_tags=custom,
+            custom_tags=custom, say_syntax=say_syntax,
         )
         local = digest_summary(report)
         if local != received:

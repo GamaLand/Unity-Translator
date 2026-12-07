@@ -14,7 +14,13 @@ from typing import Any
 
 from unitytranslator.domain import TextUnitDraft
 from unitytranslator.renpy_format import RENPY_FORMAT, RENPY_TAG_FORMAT, tokens
-from unitytranslator.renpy_say import SYNTAX_VERSION, SayShape, symbolic_prefix
+from unitytranslator.renpy_say import (
+    SYNTAX_V2,
+    SYNTAX_VERSION,
+    SayShape,
+    symbolic_prefix,
+    valid_syntax,
+)
 from unitytranslator.source_contracts import (
     SourceDescriptor,
     SourceSnapshot,
@@ -25,7 +31,9 @@ PARSER_VERSION = "renpy-template-v1"
 ADAPTER_ID = "renpy-templates"
 MAX_FILE_BYTES = 2 * 1024 * 1024
 MAX_RECORDS = 10000
-MAX_CONTEXT_BYTES = 64 * 1024 * 1024
+# Aggregate review context of one snapshot; it rises with the original-source record
+# bound (about 250,000 records with long symbolic speakers).
+MAX_CONTEXT_BYTES = 128 * 1024 * 1024
 _IDENTIFIER = re.compile(r"[A-Za-z_][A-Za-z_0-9]*")
 _HEADER = re.compile(r"translate ([A-Za-z_][A-Za-z_0-9]*) ([A-Za-z_][A-Za-z_0-9]*):")
 # Language-specific Python and style blocks: recognised, never read, run or exported.
@@ -96,11 +104,11 @@ def read_literal(value: str, start: int = 0, *, say: bool = False) -> tuple[str,
     raise ValueError("Unterminated Ren'Py literal.")
 
 
-def _say(value: str) -> tuple[SayShape, str, int, int]:
+def _say(value: str, syntax: str = SYNTAX_V2) -> tuple[SayShape, str, int, int]:
     start = next((i for i, char in enumerate(value) if char in "\"'"), -1)
     if start < 0 or (start and value[start - 1] != " "):
         raise ValueError("Unsupported Ren'Py say structure.")
-    shape = symbolic_prefix(value[:start - 1] if start else "")
+    shape = symbolic_prefix(value[:start - 1] if start else "", syntax)
     text, end = read_literal(value, start, say=True)
     suffix = value[end:]
     if suffix not in ("", " nointeract"):
@@ -242,7 +250,7 @@ def _generated_head(code: str) -> bool:
     return False
 
 
-def _signature(code: str) -> tuple[str | None, object] | None:
+def _signature(code: str, syntax: str = SYNTAX_V2) -> tuple[str | None, object] | None:
     """Classify one generated statement code as (excluded kind, structure) or None.
 
     Only fixed voice/nvl/extend heads and a say with a symbolic prefix, one literal
@@ -258,7 +266,7 @@ def _signature(code: str) -> tuple[str | None, object] | None:
     if start < 0 or (start and code[start - 1] != " "):
         return None
     try:
-        shape = symbolic_prefix(code[:start - 1] if start else "")
+        shape = symbolic_prefix(code[:start - 1] if start else "", syntax)
         _, end = read_literal(code, start, say=True)
     except ValueError:
         return None
@@ -280,12 +288,12 @@ def _signature(code: str) -> tuple[str | None, object] | None:
     return "unsupported_say_suffix", (shape, suffix)
 
 
-def _excluded_kind(code: str) -> str | None:
-    signature = _signature(code)
+def _excluded_kind(code: str, syntax: str = SYNTAX_V2) -> str | None:
+    signature = _signature(code, syntax)
     return signature[0] if signature else None
 
 
-def _block_exclusions(lines: list[str]) -> str | None:
+def _block_exclusions(lines: list[str], syntax: str = SYNTAX_V2) -> str | None:
     """Pre-scan one generated dialogue block: comments name every statement's code.
 
     A translation block replaces its whole group, so a voice/nvl/extend statement or an
@@ -297,17 +305,26 @@ def _block_exclusions(lines: list[str]) -> str | None:
         code = line[6:] if line.startswith("    # ") else (
             line[4:] if line.startswith("    ") and not line.startswith("     ") else ""
         )
-        kind = _excluded_kind(code) if code else None
+        kind = _excluded_kind(code, syntax) if code else None
         if kind:
             found.add(kind)
     return next((kind for kind in EXCLUSION_ORDER if kind in found), None)
 
 
 def parse_template(
-    raw: bytes, language: str, *, custom_tags: bool = False,
+    raw: bytes, language: str, *, custom_tags: bool = False, syntax: str = SYNTAX_V2,
 ) -> TemplateDocument:
-    """Read one template; ``custom_tags`` accepts balanced custom tags (renpy-text-v3)."""
+    """Read one template; ``custom_tags`` accepts balanced custom tags (renpy-text-v3).
+
+    Template input keeps renpy-symbolic-say-v2. The exporter's round trip passes the
+    grammar its original-source snapshot was read with, so v3 speakers reparse.
+    """
     language_identifier(language)
+    valid_syntax(syntax)
+    # A paired source comment begins with a literal or a speaker and a space.
+    comment_say = re.compile(
+        r"[A-Za-z_]\w* .*?[\"']" if syntax == SYNTAX_V2 else r"[A-Za-z_][\w.\[\]]* .*?[\"']"
+    )
     if len(raw) > MAX_FILE_BYTES:
         raise ValueError("Ren'Py template file size limit exceeded.")
     text = raw.decode("utf-8-sig")
@@ -320,7 +337,7 @@ def parse_template(
     for number, physical in enumerate(physical_lines, 1):
         line = physical.rstrip("\r\n")
         if not line.startswith(" ") and line.strip().startswith("translate "):
-            if current is not None and (kind := _block_exclusions(current[1])):
+            if current is not None and (kind := _block_exclusions(current[1], syntax)):
                 excluded_at[current[0]] = kind
             header = _HEADER.fullmatch(line)
             current = (number, []) if header is not None and header[2] not in (
@@ -328,7 +345,7 @@ def parse_template(
             ) else None
         elif current is not None:
             current[1].append(line)
-    if current is not None and (kind := _block_exclusions(current[1])):
+    if current is not None and (kind := _block_exclusions(current[1], syntax)):
         excluded_at[current[0]] = kind
     records: list[TemplateRecord] = []
     native_ids: set[str] = set()
@@ -406,15 +423,15 @@ def parse_template(
         if stripped.startswith("#") and not skipping:
             if block and block != "strings" and line.startswith("    # "):
                 comment = line[6:]
-                if comment.startswith(('"', "'")) or re.match(
-                    r"[A-Za-z_]\w* .*?[\"']", comment
-                ):
+                if comment.startswith(('"', "'")) or comment_say.match(comment):
                     if pending is not None:
                         raise ValueError("Ambiguous paired Ren'Py source comments.")
-                    pending = _say(comment)[:2]
+                    pending = _say(comment, syntax)[:2]
             continue
         if stripped.startswith("#"):
-            if line.startswith("    # ") and (signature := _signature(line[6:])) is not None:
+            if line.startswith("    # ") and (
+                signature := _signature(line[6:], syntax)
+            ) is not None:
                 commented.append(signature)
             continue
         if not block or not line.startswith("    ") or line.startswith("     "):
@@ -423,7 +440,7 @@ def parse_template(
         if skipping:
             # Excluded statements are never used; each must still be a recognised
             # generated statement, so arbitrary code cannot hide in a counted block.
-            signature = _signature(statement)
+            signature = _signature(statement, syntax)
             if signature is None:
                 raise ValueError("Only generated Ren'Py translation statements are supported.")
             stated.append(signature)
@@ -452,7 +469,7 @@ def parse_template(
                 continue
             start, kind = 4, "string"
         else:
-            shape, target, start, end = _say(statement)
+            shape, target, start, end = _say(statement, syntax)
             if pending is None or shape != pending[0] or not pending[1].strip():
                 raise ValueError("Ren'Py dialogue needs an unambiguous matching source comment.")
             source, kind = pending[1], "dialogue"

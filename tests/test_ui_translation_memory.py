@@ -279,3 +279,66 @@ def test_declined_reuse_submits_and_writes_nothing(
         window.close()
         wait_for(app, lambda: window.backend_closed)
     assert stored(folder, game) == before
+
+
+@pytest.mark.parametrize("choice", [None, False, True])
+def test_bulk_job_previews_repeats_and_sends_the_users_choice(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    choice: bool | None,
+) -> None:
+    app = QApplication.instance() or QApplication([])
+    game, folder = project(tmp_path)
+    with ProjectRepository(ProjectPaths(game, folder)) as repo:
+        repo.ingest([draft("UI/a"), draft("UI/b"), draft("UI/c"), draft("UI/d"),
+                     draft("UI/e"), draft("UI/f", "Other")], {})
+    shown: list[str] = []
+
+    def answer(self: window_module.RepresentativeJobDialog) -> int:
+        shown.append(self.representatives.text())
+        self.representatives.setChecked(bool(choice))
+        return int(choice is not None)
+
+    monkeypatch.setattr(window_module.RepresentativeJobDialog, "exec", answer)
+    window = MainWindow()
+    errors = []
+    window.bridge.failed.disconnect(window.failed)
+    window.bridge.failed.connect(lambda command, error: errors.append((command, error)))
+    created: list[dict] = []
+    submit = window.bridge.submit
+
+    def record(command: str, data: dict | None = None):
+        if command == "create_job":
+            created.append(dict(data or {}))
+            return None
+        return submit(command, data)
+
+    monkeypatch.setattr(window.bridge, "submit", record)
+    window.game_path.setText(str(game))
+    window.project_path.setText(str(folder))
+    window.show()
+    window.open_project()
+    try:
+        wait_for(app, lambda: window.project_open and window.review_model.rowCount() == 6)
+        window.preview_bulk_job()
+        wait_for(app, lambda: bool(shown))
+        app.processEvents()
+        # Pending untranslated: "Start" in UI/b, UI/d and UI/e, and "Other" in UI/f.
+        assert shown == [tr(
+            "Send one record per key to the model ({p0} requests instead of {p1})",
+            p0="2", p1="4",
+        )]
+        assert window.bulk_plan_token is None
+        if choice is None:
+            assert created == []
+            return
+        assert len(created) == 1 and created[0]["kind"] == "bulk"
+        if choice:
+            assert created[0]["memory_representatives"] is True
+            assert isinstance(created[0]["plan_token"], str)
+        else:
+            assert "memory_representatives" not in created[0]
+        assert errors == []
+    finally:
+        window.close()
+        wait_for(app, lambda: window.backend_closed)

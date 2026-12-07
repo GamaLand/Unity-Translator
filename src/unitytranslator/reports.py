@@ -49,7 +49,8 @@ def save_current_quality_audit(repository: ProjectRepository) -> dict[str, Any]:
         issues = sorted(
             set(
                 format_issues(
-                    row["source_text"], row["text"], rules=repository.format_rules(row["unit_id"])
+                    row["source_text"], row["text"], rules=repository.format_rules(row["unit_id"]),
+                    markers=repository.control_markers(),
                 )
                 + review_issues(
                     row["source_text"],
@@ -178,17 +179,19 @@ def project_estimate(repository: ProjectRepository, job_id: str) -> dict[str, An
     if not samples:
         return None
     lower = upper = 0.0
-    covered = uncovered = 0
+    covered = uncovered = characters = 0
     strata = []
     for row in repository.db.execute(
         "SELECT s.category,CASE WHEN length(s.source_text)<=80 THEN 'short' "
         "WHEN length(s.source_text)<=300 THEN 'medium' WHEN length(s.source_text)<=1200 "
-        "THEN 'long' ELSE 'very_long' END AS band,count(*) AS count "
+        "THEN 'long' ELSE 'very_long' END AS band,count(*) AS count,"
+        "sum(length(s.source_text)) AS characters "
         "FROM text_units u JOIN source_revisions s ON s.id=u.source_revision "
         "WHERE u.active=1 GROUP BY s.category,band"
     ):
         values = samples.get((row["category"], row["band"]), [])
         count = row["count"]
+        characters += row["characters"]
         strata.append(
             {
                 "category": row["category"],
@@ -203,10 +206,21 @@ def project_estimate(repository: ProjectRepository, job_id: str) -> dict[str, An
         covered += count
         lower += min(values) * count
         upper += max(values) * count
+    # The ranges above are single-request seconds. The job's wall-clock character rate
+    # includes its parallel requests: the whole project at that rate, without memory reuse.
+    progress = JobStore(repository).progress(job_id)
+    wall_clock = (
+        round(characters * progress["active_seconds"] / progress["measured_characters"])
+        if progress["measured_characters"] and progress["active_seconds"] > 0
+        else None
+    )
     return {
         "method": "observed_category_length_ranges",
         "lower_seconds": round(lower),
         "upper_seconds": round(upper),
+        "wall_clock_seconds": wall_clock,
+        "wall_clock_method": "project source characters at the job's wall-clock character "
+        "rate with its parallel requests; every active record counted once",
         "covered_records": covered,
         "unmeasured_records": uncovered,
         "complete_project_estimate": uncovered == 0,
@@ -351,6 +365,9 @@ def job_report(repository: ProjectRepository, job_id: str) -> dict[str, Any]:
             "unit": "attempt",
             "response_schema_errors": attempt_statuses["response_schema_error"],
             "protected_content_errors": attempt_statuses["protected_content_error"],
+            # Only reports with control marker failures carry the key.
+            **({"control_marker_errors": attempt_statuses["control_marker_error"]}
+               if attempt_statuses["control_marker_error"] else {}),
             "output_truncated_errors": attempt_statuses["output_truncated"],
             "unexpected_tool_call_errors": attempt_statuses["unexpected_tool_call"],
             "legacy_unclassified_validation_errors": attempt_statuses["validation_error"],

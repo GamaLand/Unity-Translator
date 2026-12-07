@@ -6,6 +6,7 @@ import pytest
 from test_renpy_scripts import approve, fixture
 
 from unitytranslator.discovery import extract_to_project
+from unitytranslator.renpy_say import SCRIPT_SYNTAX, SYNTAX_V2
 from unitytranslator.renpy_scripts import (
     NATIVE_ID_ALLOCATION,
     native_identifier,
@@ -18,8 +19,10 @@ EXTEND_LINE = 'extend "Line 120884."'
 COLLIDING = 'e "Line 11374."'
 
 
-def records(source: str):
-    document = parse_scripts([("script.rpy", source.encode())], "a" * 64)
+def records(source: str, say_syntax: str = SCRIPT_SYNTAX):
+    document = parse_scripts(
+        [("script.rpy", source.encode())], "a" * 64, say_syntax=say_syntax,
+    )
     return document, document.document.records
 
 
@@ -57,8 +60,16 @@ def test_extend_explicit_id_is_preexisting() -> None:
     ],
 )
 def test_possible_equal_code_exclusions_refuse_ambiguous_serials(excluded: str) -> None:
+    # The glued speaker is excluded only by renpy-symbolic-say-v2.
     with pytest.raises(ValueError, match="serials are ambiguous"):
-        records(f'label start:\n    {excluded}\n    e "Hello."\n')
+        records(f'label start:\n    {excluded}\n    e "Hello."\n', SYNTAX_V2)
+
+
+def test_v3_reads_a_glued_speaker_with_the_spaced_code_and_its_serial() -> None:
+    # Say.get_code joins who and the literal with one space, so both forms share a base.
+    _, found = records('label start:\n    e"Hello."\n    e "Hello."\n')
+    base = native_identifier("start", "e", "Hello.")
+    assert [(r.block, r.speaker) for r in found] == [(base, "e"), (base + "_1", "e")]
 
 
 @pytest.mark.parametrize(

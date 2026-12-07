@@ -52,6 +52,12 @@ Quell- oder Zielsprache des Projekts.
    ein. Bis zur letzten Schaltfläche können Sie abbrechen. Entwürfe und Formatfehler
    bleiben ausgenommen; bei Änderungen an der Vorschau wird nichts teilweise genehmigt.
 
+Neue Ren'Py-Extraktionen lesen auch Sprecher, die als `mc.name "…"`, `girls[0] "…"` oder `e"…"` geschrieben sind, sowie `call … from`- oder `label`-Zeilen mit zusätzlichen Leerzeichen. Bestehende Projekte behalten ihre bisherige Einlesung bei, bis Sie erneut extrahieren; bestehende Datensatz-Identitäten, Übersetzungen und Genehmigungen bleiben erhalten.
+
+**Glossar** > **Feste Steuermarkierungen** schützen Literale, die der Spielcode im angezeigten Text prüft, wie etwa eine Menüauswahl, die auf ` (disabled)` endet. **Kandidaten in verifizierten Quellen finden** listet diese mit Code-Nachweisen auf, ohne das Spiel auszuführen; prüfen Sie jede Zeile und speichern Sie anschließend. Das Modell kann eine gespeicherte Steuermarkierung nicht ändern, verschieben, entfernen oder hinzufügen, und solche Übersetzungen können weder genehmigt noch exportiert werden. Das Speichern von Markierungen erfordert einen neuen überprüften Pilotlauf.
+
+Wenn ausstehende Datensätze den Text des jeweils anderen wiederholen, kann **Massenübersetzung starten** pro Wiederholungsgruppe einen Datensatz an das Modell senden. Wenn jeder in der Warteschlange befindliche Datensatz fertiggestellt wurde, erhalten die übrigen dessen warnungsfreie Übersetzung als ungenehmigten Übersetzungsspeicher-Kandidaten; ein abgebrochener Auftrag bietet nichts an. **Übersetzungsspeicher wiederverwenden** kann zudem identische Ren'Py-Zeilen über Anweisungen hinweg anhand des Sprechers zuordnen. Geschwindigkeit und Restzeit beruhen auf der tatsächlich verstrichenen Zeit.
+
 ## Sichern, installieren und teilen
 
 Exportieren Sie JSON oder eine Projektsicherung. Schließen Sie das Spiel vor der

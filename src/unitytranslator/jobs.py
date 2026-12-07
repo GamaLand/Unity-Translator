@@ -3,8 +3,10 @@
 import asyncio
 import json
 import random
-from collections.abc import Callable, Sequence
-from dataclasses import dataclass, replace
+from bisect import bisect_left, bisect_right
+from collections.abc import Callable, Iterable, Sequence
+from dataclasses import dataclass, field, replace
+from datetime import datetime
 from functools import partial
 from hashlib import sha256
 from time import perf_counter
@@ -22,7 +24,12 @@ from unitytranslator.providers import (
     local_endpoint,
     reasoning_supported,
 )
+from unitytranslator.renpy_format import RENPY_FORMATS
 from unitytranslator.repository import ProjectRepository, canonical, now
+from unitytranslator.translation_memory import (
+    STATEMENT_MEMORY_VERSION,
+    offer_job_results,
+)
 
 MAX_PARALLEL_REQUESTS = 36
 MAX_ATTEMPTS = 3
@@ -38,6 +45,7 @@ RETRY_CODES = frozenset({
     "validation_error",
     "response_schema_error",
     "protected_content_error",
+    "control_marker_error",
     "output_truncated",
     "unexpected_tool_call",
 })
@@ -81,9 +89,53 @@ class Claim(NamedTuple):
     stale_skipped: int
 
 
+def run_interval(created_at: str, elapsed: float) -> tuple[float, float]:
+    """Wall-clock span of one request: its recorded start plus its measured duration."""
+    start = datetime.fromisoformat(created_at).timestamp()
+    return start, start + elapsed
+
+
+class ActiveTime:
+    """Union of request spans: wall-clock time while at least one request was running.
+
+    Parallel requests overlap and count once; time with no request (pauses, closed
+    application, preparation) counts not at all. The spans come from stored runs, so a
+    restart or resume rebuilds the same value.
+    """
+
+    def __init__(self, spans: Iterable[tuple[float, float]] = ()) -> None:
+        self.starts: list[float] = []
+        self.ends: list[float] = []
+        self.total = 0.0
+        for start, end in spans:
+            self.add(start, end)
+
+    def add(self, start: float, end: float) -> None:
+        if not end > start:
+            return
+        # Disjoint, sorted spans: merge every span that overlaps or touches [start, end].
+        first = bisect_left(self.ends, start)
+        last = bisect_right(self.starts, end)
+        if first < last:
+            start = min(start, self.starts[first])
+            end = max(end, self.ends[last - 1])
+            self.total -= sum(
+                self.ends[index] - self.starts[index] for index in range(first, last)
+            )
+        del self.starts[first:last]
+        del self.ends[first:last]
+        self.starts.insert(first, start)
+        self.ends.insert(first, end)
+        self.total += end - start
+
+
 @dataclass
 class ProgressState:
-    """The sums behind a job's progress result; see JobStore.progress_state."""
+    """The sums behind a job's progress result; see JobStore.progress_state.
+
+    ``active`` covers the runs of finished (completed or failed) records only, the same
+    records as ``measured_records`` and ``measured_chars``.
+    """
 
     counts: dict[str, int]
     generation_seconds: float
@@ -91,6 +143,7 @@ class ProgressState:
     measured_chars: int
     measured_seconds: float
     remaining_chars: int
+    active: ActiveTime = field(default_factory=ActiveTime)
 
 
 class ProgressTracker:
@@ -139,11 +192,14 @@ class ProgressTracker:
         chars = len(item["source_text"])
         self.state.remaining_chars -= chars
         if status in ("completed", "failed"):
-            seconds = self.store.record_seconds(self.job_id, item["unit_id"])
+            spans = self.store.record_spans(self.job_id, item["unit_id"])
+            seconds = sum(end - start for start, end in spans)
             if seconds > 0:
                 self.state.measured_records += 1
                 self.state.measured_chars += chars
                 self.state.measured_seconds += seconds
+                for start, end in spans:
+                    self.state.active.add(start, end)
 
     def snapshot(self) -> dict[str, Any]:
         if self.state is None:
@@ -155,7 +211,17 @@ class JobStore:
     def __init__(self, repository: ProjectRepository):
         self.repository = repository
 
-    def fingerprint(self, profile: GenerationProfile | None = None) -> str:
+    def fingerprint(
+        self, profile: GenerationProfile | None = None, *,
+        control_markers: bool | str = True,
+    ) -> str:
+        """Source identity of the pilot gate.
+
+        An active fixed control marker policy joins it, because it changes what the model
+        sees; projects without the policy keep their fingerprint and reviewed pilots.
+        ``control_markers`` False or a stored version replaces the active policy, only to
+        explain a readiness change.
+        """
         digest = sha256()
         for index, row in enumerate(self.repository.db.execute(
             "SELECT unit_id,source_revision FROM text_units WHERE active=1 ORDER BY unit_id"
@@ -172,6 +238,12 @@ class JobStore:
         } - {None, "protected-i2-v4", "literal-lines-v1", "renpy-text-v1"})
         if newer:
             digest.update(canonical(newer).encode("utf-8"))
+        markers = (
+            control_markers if isinstance(control_markers, str)
+            else self.repository.control_marker_version() if control_markers else None
+        )
+        if markers is not None:
+            digest.update(("control-markers:" + markers).encode("utf-8"))
         if profile is not None and profile.dialogue_context != "none":
             digest.update(profile.dialogue_context.encode())
             digest.update(DialogueContextStore(self.repository).fingerprint().encode())
@@ -184,9 +256,20 @@ class JobStore:
         kind: str = "prototype",
         retranslate: bool = False,
         approved_candidates: bool = False,
+        memory_deferred: int | None = None,
     ) -> str:
+        """Queue ``units``; a bulk job with ``memory_deferred`` offers repeats afterwards.
+
+        ``memory_deferred`` counts the repeated records left out of ``units`` (see
+        translation_memory.representative_plan). After every queued record has finished,
+        the job offers its warning-free results to them as unapproved memory candidates.
+        """
         if kind not in ("prototype", "pilot", "bulk") or len(units) != len(set(units)) or not units:
             raise ValueError("Invalid job type or record selection.")
+        if memory_deferred is not None and (
+            kind != "bulk" or type(memory_deferred) is not int or memory_deferred < 0
+        ):
+            raise ValueError("Only bulk jobs can leave repeated records to translation memory.")
         if (kind == "prototype" and len(units) > 10) or (kind == "pilot" and len(units) > 200):
             raise ValueError("The prototype or pilot record limit was exceeded.")
         if profile.provider not in ("lm-studio", "llama-cpp") or not profile.model.strip():
@@ -255,6 +338,18 @@ class JobStore:
             if profile.dialogue_context != "none":
                 contexts = DialogueContextStore(self.repository)
                 contexts.bind(identifier)
+            if memory_deferred is not None:
+                db.execute(
+                    "INSERT INTO project_settings(key,value) VALUES(?,?)",
+                    (
+                        "memory_offer:" + identifier,
+                        canonical({
+                            "version": STATEMENT_MEMORY_VERSION,
+                            "deferred": memory_deferred,
+                            "offered": None,
+                        }),
+                    ),
+                )
             db.executemany(
                 "INSERT INTO job_items(job_id,unit_id,source_revision,work_version,"
                 "candidate_only,status) "
@@ -339,8 +434,26 @@ class JobStore:
         seen = self.repository.db.execute(
             "SELECT 1 FROM jobs WHERE kind='pilot' AND report_seen=1 LIMIT 1"
         ).fetchone()
-        return {"allowed": False, "reason": "source_changed" if seen else "review_needed",
+        reason = "source_changed" if seen else "review_needed"
+        if seen and self.markers_changed(profile):
+            reason = "control_markers_changed"
+        return {"allowed": False, "reason": reason,
                 "pilot_job_id": None, "different_fields": []}
+
+    def markers_changed(self, profile: GenerationProfile) -> bool:
+        """Whether a reviewed pilot matches the sources under another marker policy."""
+        current = self.repository.control_marker_version()
+        others: list[bool | str] = [False] if current is not None else []
+        others += [
+            str(row[0]).split(":", 1)[1] for row in self.repository.db.execute(
+                "SELECT key FROM project_settings WHERE key LIKE 'control^_markers:%' "
+                "ESCAPE '^' ORDER BY key"
+            ) if str(row[0]).split(":", 1)[1] != current
+        ]
+        return any(
+            self.pilot_reviewed(profile, self.fingerprint(profile, control_markers=version))
+            for version in others
+        )
 
     def job(self, job_id: str) -> dict[str, Any]:
         row = self.repository.db.execute("SELECT * FROM jobs WHERE id=?", (job_id,)).fetchone()
@@ -351,6 +464,13 @@ class JobStore:
     def progress(self, job_id: str) -> dict[str, Any]:
         """Progress from a full scan of the job's records and runs."""
         return self.progress_view(job_id, self.progress_state(job_id))
+
+    def memory_offer(self, job_id: str) -> dict[str, Any] | None:
+        """Repeated records a bulk job left to translation memory; None for other jobs."""
+        row = self.repository.db.execute(
+            "SELECT value FROM project_settings WHERE key=?", ("memory_offer:" + job_id,)
+        ).fetchone()
+        return None if row is None else dict(json.loads(row[0]))
 
     def progress_state(self, job_id: str) -> ProgressState:
         db = self.repository.db
@@ -377,24 +497,42 @@ class JobStore:
             "AND i.status IN ('queued','processing')",
             (job_id,),
         ).fetchone()[0]
+        active = ActiveTime(
+            run_interval(row[0], float(row[1])) for row in db.execute(
+                "SELECT r.created_at,r.elapsed_seconds FROM job_items i "
+                "JOIN translation_runs r ON r.job_id=i.job_id AND r.unit_id=i.unit_id "
+                "WHERE i.job_id=? AND i.status IN ('completed','failed') "
+                "AND r.elapsed_seconds>0",
+                (job_id,),
+            )
+        )
         return ProgressState(
             counts, float(elapsed), int(measured[0]), int(measured[1]), float(measured[2]),
-            int(remaining_chars),
+            int(remaining_chars), active,
         )
 
     def progress_view(self, job_id: str, state: ProgressState) -> dict[str, Any]:
-        """The progress result for ``state`` with the job's current status (key lookups)."""
+        """The progress result for ``state`` with the job's current status (key lookups).
+
+        Live events and stored progress both carry a bulk job's memory offer.
+        """
         job = self.job(job_id)
+        offer = self.memory_offer(job_id)
         counts = {status: count for status, count in state.counts.items() if count}
         remaining = counts.get("queued", 0) + counts.get("processing", 0)
-        seconds = state.measured_seconds
-        rate = state.measured_records * 60 / seconds if seconds > 0 else None
+        # Wall-clock time while requests of finished records ran, so parallel requests
+        # are not counted once each and paused time is not counted at all.
+        seconds = state.active.total
+        rate = (
+            state.measured_records * 60 / seconds
+            if seconds > 0 and state.measured_records else None
+        )
         eta = (
             state.remaining_chars * seconds / state.measured_chars
             if state.remaining_chars and state.measured_chars and seconds > 0
             else None
         )
-        return {
+        result = {
             "job_id": job_id,
             "status": job["status"],
             "pause_reason": self.pause_reason(job_id) if job["pause_requested"] else None,
@@ -402,19 +540,28 @@ class JobStore:
             "total": sum(counts.values()),
             "generation_seconds": round(state.generation_seconds, 3),
             "measured_records": state.measured_records,
+            "measured_characters": state.measured_chars,
+            "active_seconds": round(seconds, 3),
             "records_per_minute": round(rate, 2) if rate is not None else None,
             "active_generation_eta_seconds": 0
             if remaining == 0
             else (round(eta, 1) if eta is not None else None),
-            "eta_method": "completed-source-characters; generation time only; approximate",
+            "eta_method": "completed-source-characters; wall-clock request time with "
+            "overlapping parallel requests counted once and paused time excluded; approximate",
         }
+        if offer is not None:
+            result["memory_offer"] = offer
+        return result
 
-    def record_seconds(self, job_id: str, unit_id: str) -> float:
-        """All recorded request time of one record in one job (one index lookup)."""
-        return float(self.repository.db.execute(
-            "SELECT COALESCE(sum(elapsed_seconds),0) FROM translation_runs "
-            "WHERE job_id=? AND unit_id=?", (job_id, unit_id),
-        ).fetchone()[0])
+    def record_spans(self, job_id: str, unit_id: str) -> list[tuple[float, float]]:
+        """Wall-clock spans of one record's measured runs in one job (one index lookup)."""
+        return [
+            run_interval(row[0], float(row[1]))
+            for row in self.repository.db.execute(
+                "SELECT created_at,elapsed_seconds FROM translation_runs "
+                "WHERE job_id=? AND unit_id=? AND elapsed_seconds>0", (job_id, unit_id),
+            )
+        ]
 
     def pause_reason(self, job_id: str) -> str | None:
         row = self.repository.db.execute(
@@ -755,6 +902,7 @@ class JobStore:
                     item["source_text"],
                     result["translation"],
                     rules=self.repository.format_rules(item["unit_id"]),
+                    markers=self.repository.control_markers(),
                 )
             )
             if accepted:
@@ -997,6 +1145,7 @@ class TranslationJobService:
             await self._work(
                 job_id, profile, provider, progress, parallel_requests, server_slots, warnings,
             )
+            self._offer_memory(job_id, profile)
             return self._result(self.store.settle(job_id), warnings)
         except (asyncio.CancelledError, OperationCancelled):
             # Only an explicit cancel cancels; closing, switching projects or a cooperative
@@ -1012,6 +1161,32 @@ class TranslationJobService:
             if client is not None:
                 # Shielded so a second cancellation cannot leave the pool open.
                 await asyncio.shield(client.aclose())
+
+    def _offer_memory(self, job_id: str, profile: GenerationProfile) -> None:
+        """Offer a finished bulk job's results to the repeated records it left out.
+
+        Runs once every queued record has finished and the job was neither paused nor
+        cancelled; a resumed job offers when it finishes. Candidates are unapproved.
+        """
+        offer = self.store.memory_offer(job_id)
+        job = self.store.job(job_id)
+        if offer is None or job["pause_requested"] or job["cancel_requested"]:
+            return
+        pending = self.repository.db.execute(
+            "SELECT 1 FROM job_items WHERE job_id=? AND status IN ('queued','processing') "
+            "LIMIT 1", (job_id,),
+        ).fetchone()
+        if pending is not None:
+            return
+        with self.repository.transaction() as db:
+            offered = offer_job_results(self.repository, job_id, profile.to_dict())
+            db.execute(
+                "UPDATE project_settings SET value=? WHERE key=?",
+                (
+                    canonical({**offer, "offered": (offer.get("offered") or 0) + offered}),
+                    "memory_offer:" + job_id,
+                ),
+            )
 
     @staticmethod
     def _result(progress: dict[str, Any], warnings: list[dict[str, Any]]) -> dict[str, Any]:
@@ -1048,11 +1223,13 @@ class TranslationJobService:
                     format_rules=self.repository.format_rules(item["unit_id"]),
                 )
             )
+            markers = self.repository.control_marker_version()
             return {
                 "profile": effective.to_dict(),
                 "parallel_requests": parallel_requests,
                 **slots,
                 "glossary_rules": [r.model_dump() for r in relevant],
+                **({"control_markers_version": markers} if markers is not None else {}),
             }
 
         async def worker() -> None:
@@ -1107,6 +1284,12 @@ class TranslationJobService:
                     format_rules = self.repository.format_rules(item["unit_id"])
                     if format_rules != "protected-i2-v4":
                         options["format_rules"] = format_rules
+                    # The policy captured with this attempt; masking needs Ren'Py rules.
+                    markers = self.repository.control_markers(
+                        metadata.get("control_markers_version")
+                    ) if "control_markers_version" in metadata else ()
+                    if markers and format_rules in RENPY_FORMATS:
+                        options["control_markers"] = markers
                     result = await provider.translate_record(
                         profile.model,
                         item["source_text"],

@@ -16,6 +16,7 @@ from unitytranslator.commands import (
     ApprovePayload,
     CancelPayload,
     CandidatePayload,
+    ControlMarkerPayload,
     DeploymentPayload,
     DraftPayload,
     EditPayload,
@@ -74,6 +75,7 @@ from unitytranslator.runtime_export import export_selected_runtime
 from unitytranslator.shareable import export_shareable_patch, supports_shareable_patch
 from unitytranslator.translation_memory import apply as apply_translation_memory
 from unitytranslator.translation_memory import preview as translation_memory_preview
+from unitytranslator.translation_memory import representative_plan
 
 DEPLOYMENT_IDENTITY = "Installation request project identity does not match."
 DEPLOYMENT_IDLE = FAMILY_FALLBACKS["deployment_"][0].idle
@@ -89,6 +91,11 @@ MEMORY_IDENTITY = "Translation memory request project identity does not match."
 MEMORY_IDLE: tuple[IdleScope, str] = (
     "work", "Wait for extraction or translation to finish before reusing translation memory."
 )
+BULK_PLAN_IDENTITY = "Bulk job request project identity does not match."
+BULK_PLAN_IDLE: tuple[IdleScope, str] = (
+    "work", "Translation cannot start before extraction finishes."
+)
+BULK_PLAN_CHANGED = "Pending records changed after the bulk job preview. Start the bulk job again."
 LOCAL_REVIEW_IDENTITY = "Local review request project identity does not match."
 LOCAL_REVIEW_IDLE: tuple[IdleScope, str] = (
     "work", "Wait for extraction or translation to finish before the local review."
@@ -98,6 +105,12 @@ LOCAL_REVIEW_PROJECT_CHANGED = (
     "The open project changed during the local review check. Open the local review again."
 )
 EXPORT_STATE = "Project changed or extraction is active; retry when it finishes."
+CONTROL_MARKERS_IDLE: tuple[IdleScope, str] = (
+    "work", "Wait for extraction or translation to finish before changing control markers."
+)
+CONTROL_MARKER_DETECT_IDLE: tuple[IdleScope, str] = (
+    "extraction", "Wait for extraction to finish before detecting control markers."
+)
 IMPORT_IDLE: tuple[IdleScope, str] = (
     "work", "Stop the running extraction or translation job before importing."
 )
@@ -118,6 +131,8 @@ class ApplicationSession:
         self.all_approval: dict[str, Any] | None = None
         self.matching_review: dict[str, Any] | None = None
         self.translation_memory: dict[str, Any] | None = None
+        # The repeated-record plan last shown before a bulk job; one creation consumes it.
+        self.bulk_plan: dict[str, Any] | None = None
         # The pending local review preview, and the run with its task while one is active.
         self.local_review_plan: dict[str, Any] | None = None
         self.local_review: LocalReviewRun | None = None
@@ -158,6 +173,7 @@ class ApplicationSession:
         self.all_approval = None
         self.matching_review = None
         self.translation_memory = None
+        self.bulk_plan = None
         self.local_review_plan = None
 
     def operation_cancelled(self) -> bool:
@@ -219,11 +235,26 @@ class ApplicationSession:
             )
             if not units and data["kind"] in ("prototype", "pilot", "bulk"):
                 return {"job_id": None, "count": 0, "reason": "no_eligible_records"}
+            deferred = None
+            if data.get("memory_representatives") is True:
+                # Only the plan the user saw: the same pending records and memory keys.
+                shown, self.bulk_plan = self.bulk_plan, None
+                if data["kind"] != "bulk" or shown is None or (
+                    shown["project_id"] != repo.project_id
+                    or shown["token"] != data.get("plan_token")
+                ):
+                    raise ValueError(BULK_PLAN_CHANGED)
+                plan = representative_plan(repo, units)
+                if plan["token"] != shown["token"]:
+                    raise ValueError(BULK_PLAN_CHANGED)
+                units = plan["units"]
+                deferred = plan["deferred"] or None
             if self.progress:
                 self.progress({"kind": "preparation", "stage": "context"})
             identifier = JobStore(repo).create(
                 units, profile, data["kind"], retranslate=data.get("retranslate", False),
                 approved_candidates=data.get("approved_candidates", False),
+                memory_deferred=deferred,
             )
             return {"job_id": identifier, "count": len(units), "profile": profile.to_dict()}
         except (OperationCancelled, sqlite3.OperationalError):
@@ -589,6 +620,10 @@ class ApplicationSession:
             ],
             "styles": styles,
             "impacted": policy.impacted(),
+            "control_markers": {
+                "version": self.repo.control_marker_version(),
+                "markers": [m.model_dump() for m in self.repo.control_markers()],
+            },
         }
 
     @command("set_policies")
@@ -600,6 +635,19 @@ class ApplicationSession:
             )
             style = policy.set_styles(data["styles"])
         return {"glossary_version": glossary, "style_version": style}
+
+    @command("set_control_markers", idle=CONTROL_MARKERS_IDLE)
+    async def command_set_control_markers(self, data: ControlMarkerPayload) -> dict[str, Any]:
+        """Save the confirmed fixed control markers; an empty list switches them off."""
+        version = PolicyStore(self.repo).set_control_markers(list(data["markers"]))
+        return {"control_markers_version": version, "request_token": data.get("request_token")}
+
+    @command("control_marker_candidates", idle=CONTROL_MARKER_DETECT_IDLE)
+    async def command_control_marker_candidates(self, data: Mapping[str, Any]) -> dict[str, Any]:
+        """Read-only proposals from the verified local source set; nothing is saved."""
+        from unitytranslator.control_markers import detect
+
+        return {**detect(self.repo), "request_token": data.get("request_token")}
 
     @command("edit")
     async def command_edit(self, data: EditPayload) -> Any:
@@ -646,6 +694,7 @@ class ApplicationSession:
         profile = data.get("profile")
         preview = translation_memory_preview(
             self.repo, include_translated=include_translated, profile=profile,
+            statement_keys=data.get("statement_keys", False) is True,
         )
         self.translation_memory = {"project_id": self.repo.project_id, "preview": preview}
         return {key: value for key, value in preview.items() if key != "actions"} | {
@@ -876,6 +925,17 @@ class ApplicationSession:
     @command("import_restore", idle=IMPORT_IDLE)
     async def command_import_restore(self, data: ImportPayload) -> Any:
         return self.import_archive("import_restore", data)
+
+    @command("bulk_job_preview", identity=BULK_PLAN_IDENTITY, idle=BULK_PLAN_IDLE)
+    async def command_bulk_job_preview(self, data: Identified) -> dict[str, Any]:
+        """Count the pending records a bulk job would send and those that repeat a key."""
+        self.bulk_plan = None
+        repo = self.repo
+        plan = representative_plan(repo, JobStore(repo).bulk_units())
+        self.bulk_plan = {"project_id": repo.project_id, "token": plan["token"]}
+        return {key: value for key, value in plan.items() if key != "units"} | {
+            "project_id": repo.project_id, "request_token": data.get("request_token"),
+        }
 
     @command("create_job")
     async def command_create_job(self, data: JobPayload) -> dict[str, Any]:

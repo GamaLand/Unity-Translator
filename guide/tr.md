@@ -54,6 +54,12 @@ Arayüz dili, projenin kaynak/hedef dilini değiştirmez.
    gösterilen ifadeyi aynen yazıp son düğmeye basın. İki adımda da vazgeçebilirsiniz.
    Taslaklı ve biçim hatalı kayıtlar dışarıda kalır; liste değişirse işlem durur.
 
+Yeni Ren'Py çıkarmaları `mc.name "…"`, `girls[0] "…"` veya `e"…"` şeklinde yazılan konuşmacıları ve fazladan boşluk içeren `call … from` veya `label` satırlarını da okur. Mevcut projeler, siz tekrar çıkarma yapana kadar önceki okumalarını korur; mevcut kayıt kimlikleri, çeviriler ve onaylar korunur.
+
+**Sözlük** > **Sabit denetim işaretleri**, oyun kodunun görüntülenen metinde test ettiği ` (disabled)` ile biten bir menü seçeneği gibi sabitleri korur. **Doğrulanmış kaynaklarda aday bul**, oyunu çalıştırmadan bunları kod kanıtlarıyla listeler; her satırı kontrol edin, ardından kaydedin. Model, kaydedilmiş bir işareti değiştiremez, taşıyamaz, silemez veya ekleyemez ve bu tür çeviriler onaylanamaz veya dışa aktarılamaz. İşaretleri kaydetmek yeni bir incelenmiş pilot gerektirir.
+
+Bekleyen kayıtlar birbirinin metnini tekrar ediyorsa, **Toplu çeviriyi başlat** her tekrar grubu için modele tek bir kayıt gönderebilir. Kuyruğa alınmış her kayıt tamamlandığında, diğerleri onun uyarısız çevirisini onaylanmamış bir çeviri belleği adayı olarak alır; iptal edilen bir iş aday sunmaz. **Çeviri belleğini yeniden kullan** da ifadeler arasında konuşmacıya göre eşit Ren'Py satırlarını eşleştirebilir. Hız ve kalan süre gerçekte geçen süreye göre hesaplanır.
+
 ## Yedekleme, kurulum ve paylaşım
 
 **Dışa aktar** bölümünden JSON veya proje veri yedeği oluşturun. Desteklenen oyunda

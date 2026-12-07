@@ -52,6 +52,12 @@ source et cible du projet.
    et appuyez sur le dernier bouton. Vous pouvez annuler aux deux étapes. Les brouillons
    et erreurs de format sont exclus ; une liste modifiée bloque toute approbation partielle.
 
+Les nouvelles extractions Ren'Py lisent également les locuteurs écrits sous la forme `mc.name "…"`, `girls[0] "…"` ou `e"…"`, ainsi que les lignes `call … from` ou `label` comportant des espaces supplémentaires. Les projets existants conservent leur lecture précédente jusqu'à ce que vous effectuiez une nouvelle extraction ; les identités d'enregistrements, les traductions et les approbations existantes sont conservées.
+
+**Glossaire** > **Marqueurs de contrôle fixes** protège les littéraux que le code d'un jeu teste dans le texte affiché, comme un choix de menu se terminant par ` (disabled)`. **Trouver des candidats dans des sources vérifiées** les liste avec des preuves de code sans lancer le jeu ; vérifiez chaque ligne, puis enregistrez. Le modèle ne peut pas modifier, déplacer, supprimer ou ajouter un marqueur enregistré, et de telles traductions ne peuvent être ni approuvées ni exportées. L'enregistrement de marqueurs nécessite un nouveau pilote révisé.
+
+Lorsque des enregistrements en attente répètent le texte les uns des autres, **Démarrer la tâche groupée de traduction** peut envoyer un seul enregistrement par groupe de répétition au modèle. Une fois que chaque enregistrement en file d'attente a terminé, les autres reçoivent sa traduction sans avertissement en tant que candidat de mémoire de traduction non approuvé ; une tâche annulée n'offre rien. **Réutiliser la mémoire de traduction** peut également faire correspondre des lignes Ren'Py identiques par locuteur à travers les instructions. La vitesse et le temps restant sont calculés sur le temps réellement écoulé.
+
 ## Sauvegarder, installer et partager
 
 Exportez un JSON ou une sauvegarde du projet. Fermez le jeu, préparez le plan dans

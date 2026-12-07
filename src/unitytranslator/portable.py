@@ -81,10 +81,11 @@ class PortableProject(BaseModel):
     project_id: str
     source_language: str
     target_language: str
-    units: list[PortableUnit] = Field(max_length=100_000)
+    # Matches the original-source reader's record bound (MAX_RECORDS).
+    units: list[PortableUnit] = Field(max_length=250_000)
     glossary: list[GlossaryRule] = Field(max_length=5000)
     styles: dict[str, str]
-    history: list[ArchivedUnit] = Field(default_factory=list, max_length=100_000)
+    history: list[ArchivedUnit] = Field(default_factory=list, max_length=250_000)
     source_descriptors: list[dict[str, Any]] = Field(default_factory=list, max_length=10000)
 
 

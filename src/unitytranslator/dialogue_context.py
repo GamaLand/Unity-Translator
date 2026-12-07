@@ -12,6 +12,7 @@ from weakref import WeakKeyDictionary
 from unitytranslator.domain import OperationCancelled
 from unitytranslator.renpy_format import reads_custom_tags
 from unitytranslator.renpy_python import python_source_view
+from unitytranslator.renpy_say import SAY_SYNTAXES, SYNTAX_VERSION
 from unitytranslator.renpy_scripts import ScriptDocument, lex, parse_scripts
 from unitytranslator.renpy_templates import TemplateDocument, parse_template
 from unitytranslator.repository import ProjectRepository, canonical
@@ -161,12 +162,17 @@ def snapshot_windows(
                for (_, raw), member in zip(decoded, members, strict=True)):
             return {}
         dialect = metadata.get("dialect_evidence", {})
+        # Rebuild with the symbolic-say grammar the snapshot recorded (v2 when absent).
+        syntax = metadata.get("syntax_version", SYNTAX_VERSION)
+        if syntax not in SAY_SYNTAXES:
+            return {}
         document = parse_scripts(
             decoded,
             source.fingerprint,
             python_dialect=dialect.get("python_source"),
             reserved_attributes=frozenset(dialect.get("reserved_attributes", ())),
             cancelled=cancelled, custom_tags=reads_custom_tags(source.format_rules),
+            say_syntax=syntax,
         )
         rebuilt = document.snapshot(source.source_file, source.source_language)
         runs = script_runs(document, cancelled=cancelled)

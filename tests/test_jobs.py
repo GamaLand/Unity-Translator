@@ -1,5 +1,7 @@
 import asyncio
 import json
+import time
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import httpx
@@ -45,6 +47,14 @@ def test_automatic_pause_reason_survives_reopen_and_clears_on_resume(paths):
         assert store.progress(job)["pause_reason"] == "user"
 
 
+def started_at(repo, run_id, seconds):
+    """Place a synthetic run at a fixed wall-clock offset."""
+    stamp = datetime(2026, 1, 1, tzinfo=UTC) + timedelta(seconds=seconds)
+    repo.db.execute(
+        "UPDATE translation_runs SET created_at=? WHERE id=?", (stamp.isoformat(), run_id)
+    )
+
+
 def test_progress_rate_and_eta_use_only_finished_measured_records_and_include_retries(paths):
     with ProjectRepository(paths) as repo:
         repo.ingest(
@@ -64,19 +74,54 @@ def test_progress_rate_and_eta_use_only_finished_measured_records_and_include_re
         item = store.claim(job)
         first = store.attempt(item, {})
         store.record_attempt(first, "timeout", 2.0, {})
+        started_at(repo, first, 0)
         store.fail(item, "timeout", retry=True)
         item = store.claim(job)
         second = store.attempt(item, {})
         store.record_attempt(second, "accepted", 4.0, {})
+        started_at(repo, second, 2)
         assert store.finish(item, {"translation": "Çeviri", "issues": []}, second)
         measured = store.progress(job)
         assert measured["records_per_minute"] == 10.0
         assert measured["active_generation_eta_seconds"] == 30.0
         assert measured["measured_records"] == 1
+        assert measured["active_seconds"] == 6.0
         processing = store.claim(job)
         run = store.attempt(processing, {})
         store.record_attempt(run, "interrupted", 100, {})
         assert store.progress(job)["records_per_minute"] == 10.0
+
+
+def test_wall_clock_rate_counts_parallel_requests_once_and_skips_pauses(paths):
+    """Twelve overlapping 12 s requests are 12 records in 12 s, not in 144 s."""
+    with ProjectRepository(paths) as repo:
+        repo.ingest([draft(key=f"UI/{i:02}", text="x" * 10) for i in range(36)], {})
+        store = JobStore(repo)
+        job = store.create([r["unit_id"] for r in repo.page()], profile(), "pilot")
+        store.start(job)
+
+        def wave(offset):
+            claims = [store.claim(job) for _ in range(12)]
+            for index, item in enumerate(claims):
+                run = store.attempt(item, {})
+                store.record_attempt(run, "accepted", 12.0, {})
+                # Staggered starts inside one wave: the wave lasts 12.5 s of wall clock.
+                started_at(repo, run, offset + index * 0.5 / 11)
+                assert store.finish(item, {"translation": "Çeviri", "issues": []}, run)
+
+        wave(0)
+        first = store.progress(job)
+        assert first["generation_seconds"] == 144.0
+        assert first["active_seconds"] == pytest.approx(12.5)
+        assert first["records_per_minute"] == pytest.approx(12 * 60 / 12.5, abs=0.01)
+        # 24 records (240 characters) remain at 120 characters per 12.5 s.
+        assert first["active_generation_eta_seconds"] == pytest.approx(25.0, abs=0.1)
+        # A one-hour pause between the waves (a resume or a restart) adds no time.
+        wave(3600)
+        second = store.progress(job)
+        assert second["active_seconds"] == pytest.approx(25.0)
+        assert second["records_per_minute"] == pytest.approx(24 * 60 / 25, abs=0.01)
+        assert second["active_generation_eta_seconds"] == pytest.approx(12.5, abs=0.1)
 
 
 def test_plural_retry_is_three_requests_for_whole_record_and_never_saves_partial_branch(paths):
@@ -110,6 +155,49 @@ class FakeProvider:
     ) -> dict:
         self.requests.append(text)
         return {"translation": "Başla" if text == "Start" else "Devam", "issues": []}
+
+
+def test_parallel_job_reports_wall_clock_speed_and_eta(paths: ProjectPaths) -> None:
+    """A synthetic 12-parallel run: speed follows the wall clock, not summed requests."""
+    events: list[tuple[float, dict]] = []
+
+    class Slow(FakeProvider):
+        async def translate_record(self, model, text, *args, **kwargs):
+            # Uneven request times, as with real model replies.
+            await asyncio.sleep(0.1 + len(self.requests) % 7 * 0.04)
+            return await super().translate_record(model, text, *args, **kwargs)
+
+    with ProjectRepository(paths) as repo:
+        repo.ingest([draft(key=f"UI/{i:02}", text="x" * 10) for i in range(96)], {})
+        job = JobStore(repo).create([r["unit_id"] for r in repo.page()], profile(), "pilot")
+        began = time.perf_counter()
+        result = asyncio.run(
+            TranslationJobService(repo, lambda _: Slow()).run(
+                job, lambda event: events.append((time.perf_counter(), event)),
+                parallel_requests=12,
+            )
+        )
+        finished = time.perf_counter()
+        wall = finished - began
+        assert result["counts"] == {"completed": 96}
+        # Summed request time is about twelve times the wall clock; the speed is not.
+        assert result["generation_seconds"] > 6 * result["active_seconds"]
+        assert result["active_seconds"] <= wall
+        assert result["records_per_minute"] >= 96 * 60 / wall
+        assert result["records_per_minute"] == pytest.approx(
+            96 * 60 / result["active_seconds"], rel=0.001,
+        )
+        # Halfway through, the estimate is of the order of the wall time that actually
+        # remained (in-flight requests and scheduler noise dominate such short runs);
+        # summed request time would have predicted about twelve times as much.
+        at, live = next(item for item in events if item[1]["counts"].get("completed", 0) >= 48)
+        assert 0.3 * (finished - at) <= live["active_generation_eta_seconds"] <= 3 * (
+            finished - at
+        )
+        summed = live["generation_seconds"] / live["measured_records"] * (
+            96 - live["measured_records"]
+        )
+        assert summed > 4 * (finished - at)
 
 
 def test_completed_records_not_retranslated_and_run_persisted(paths: ProjectPaths) -> None:

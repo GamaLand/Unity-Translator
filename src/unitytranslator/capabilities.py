@@ -5,8 +5,12 @@ from enum import StrEnum
 from typing import Any
 
 # Counted Ren'Py exclusions that hold no translatable text: dropped _ren.py prelude
-# lines and empty literals. They are evidence, not missing coverage.
-NON_TEXT_EXCLUSIONS = frozenset({"renpy_python_ignored_lines", "empty_text"})
+# lines, empty literals and (renpy-symbolic-say-v3) opaque literals such as docstrings
+# inside Python blocks the reader never interprets. They are evidence, not missing
+# coverage.
+NON_TEXT_EXCLUSIONS = frozenset({
+    "renpy_python_ignored_lines", "empty_text", "python_opaque_literal",
+})
 
 
 class Support(StrEnum):

@@ -46,6 +46,12 @@ your choice applies when you reopen the app. It does not change the game's trans
    then type the exact displayed phrase and press the final button. Either step can be
    cancelled. Drafts and format failures are excluded; a changed preview aborts the operation.
 
+New Ren'Py extractions also read speakers written as `mc.name "…"`, `girls[0] "…"` or `e"…"`, and `call … from` or `label` lines with extra spaces. Existing projects keep their earlier reading until you extract again; existing record identities, translations and approvals are kept.
+
+**Glossary** > **Fixed control markers** protects literals that a game's code tests in displayed text, such as a menu choice ending in ` (disabled)`. **Find candidates in verified sources** lists them with code evidence without running the game; check each row, then save. The model cannot change, move, remove or add a saved marker, and such translations cannot be approved or exported. Saving markers requires a new reviewed pilot.
+
+When pending records repeat each other's text, **Start bulk translation** can send one record per repeat group to the model. When every queued record has finished, the others receive its warning-free translation as an unapproved translation memory candidate; a cancelled job offers nothing. **Reuse translation memory** can also match equal Ren'Py lines by speaker across statements. Speed and remaining time use wall-clock time.
+
 ## Back up, install and share
 
 For the pinned Krypta FM build, use source `en` and target `tr`. Profile 2 covers 449 fields from 34 TextAssets and one journal grid; two sources and other UI/image text remain outside the profile. Existing identities and approvals are preserved.

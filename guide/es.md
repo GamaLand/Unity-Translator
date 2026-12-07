@@ -50,6 +50,12 @@ de origen y destino del proyecto.
    exactamente la frase indicada y pulsa el botón final. Puedes cancelar en ambos pasos.
    Se excluyen borradores y errores de formato; si cambia la lista, no hay aprobación parcial.
 
+Las nuevas extracciones de Ren'Py también leen hablantes escritos como `mc.name "…"`, `girls[0] "…"` o `e"…"`, y líneas `call … from` o `label` con espacios adicionales. Los proyectos existentes mantienen su lectura anterior hasta que vuelvas a extraer; se conservan las identidades de los registros, las traducciones y las aprobaciones existentes.
+
+**Glosario** > **Marcadores de control fijos** protegen literales que el código de un juego prueba en el texto mostrado, como una opción de menú que termina en ` (disabled)`. **Buscar candidatos en fuentes verificadas** los enumera con evidencia de código sin ejecutar el juego; revisa cada fila y luego guarda. El modelo no puede cambiar, mover, eliminar ni añadir un marcador guardado, y tales traducciones no pueden aprobarse ni exportarse. Guardar marcadores requiere un nuevo piloto revisado.
+
+Cuando los registros pendientes repiten el texto de otros, **Iniciar tarea masiva de traducción** puede enviar un registro por cada grupo repetido al modelo. Cuando todos los registros en cola han terminado, los demás reciben su traducción sin avisos como un candidato de memoria de traducción no aprobado; una tarea cancelada no ofrece nada. **Reutilizar memoria de traducción** también puede emparejar líneas de Ren'Py iguales por hablante entre sentencias. La velocidad y el tiempo restante se calculan con el tiempo real transcurrido.
+
 ## Copias, instalación y distribución
 
 Exporta JSON o una copia de seguridad del proyecto. Cierra el juego antes de preparar

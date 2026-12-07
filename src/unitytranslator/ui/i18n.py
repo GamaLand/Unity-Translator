@@ -127,4 +127,6 @@ def localized_issue_label(code: str) -> str:
         return tr(
             "Custom Ren'Py text tag {p0}: review the text it encloses", p0=code.split(":", 1)[1]
         )
+    if code in ("control_marker_mismatch", "control_marker_error"):
+        return tr(issue_label(code))
     return diagnostic(issue_label(code))

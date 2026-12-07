@@ -7,6 +7,7 @@ from explicit literal _() calls and menu choices, never arbitrary string literal
 
 import ast
 import base64
+import os
 import re
 from collections import Counter
 from collections.abc import Callable, Iterable, Sequence
@@ -23,19 +24,28 @@ from unitytranslator.renpy_python import (
     python_source_view,
     source_order,
 )
-from unitytranslator.renpy_say import SYNTAX_VERSION, SayShape, symbolic_prefix
+from unitytranslator.renpy_say import (
+    SCRIPT_SYNTAX,
+    SYNTAX_V2,
+    SayShape,
+    glued_speaker,
+    symbolic_prefix,
+    valid_syntax,
+)
 from unitytranslator.renpy_templates import TemplateDocument, TemplateRecord, quoted_literal
 from unitytranslator.source_contracts import SourceDescriptor, SourceSnapshot
 
 ADAPTER_ID = "renpy-scripts"
 PARSER_VERSION = "renpy-script-8.1.2-v1"
 MAX_FILE_BYTES = 2 * 1024 * 1024
-MAX_TOTAL_BYTES = 32 * 1024 * 1024
+# Record, occurrence, input-byte and lexical budgets rise together and stay fail-closed:
+# about 250,000 records at the density of the largest inspected source set.
+MAX_TOTAL_BYTES = 64 * 1024 * 1024
 MAX_FILES = 2048
-MAX_RECORDS = 100000
-MAX_OCCURRENCES = 250000
+MAX_RECORDS = 250_000
+MAX_OCCURRENCES = 500_000
 MAX_LEXEMES = 200000
-MAX_TOTAL_LEXEMES = 4_000_000
+MAX_TOTAL_LEXEMES = 8_000_000
 MAX_PHYSICAL_LINES = 100000
 MAX_NATIVE_IDENTIFIER = 2000
 SOURCE_NAMESPACE = "source_template"
@@ -51,6 +61,21 @@ _ENGINE_LABEL = re.compile(
     rf"({_ENGINE_WORD})?{_ENGINE_SPACE}(?:\.{_ENGINE_SPACE}({_ENGINE_WORD}))?"
 )
 _CALL_FROM = re.compile(r"\bfrom (" + _LABEL_NAME + r")\s*$", re.ASCII)
+# renpy-symbolic-say-v3: Lexer.keyword and Lexer.match skip any whitespace and
+# backslash-newline continuation after `from` (call_statement) and before label
+# parameters, `hide` and the colon (label_statement, parse_parameters).
+_V3_SPACE = r"(?:\s|\\\r?\n)"
+_CALL_FROM_V3 = re.compile(
+    r"\bfrom" + _V3_SPACE + r"+(" + _LABEL_NAME + r")\s*$", re.ASCII,
+)
+_LABEL_V3 = re.compile(
+    r"label ([A-Za-z_]\w*(?:\.[A-Za-z_]\w*)?|\.[A-Za-z_]\w*)"
+    rf"(?:{_V3_SPACE}*\([\s\S]*\))?(?:{_V3_SPACE}*(?<!\w)(hide))?{_V3_SPACE}*:\s*$",
+    re.ASCII,
+)
+# Python blocks the reader never interprets: their opaque literals (docstrings) are
+# ignored evidence under v3, unless they are a literal _() argument.
+_PYTHON_HEADS = {"python", "init"}
 _IDENTIFIER = re.compile(r"[A-Za-z_]\w*", re.ASCII)
 _SKIP_BLOCK = {
     "screen", "style", "transform", "image", "python", "init", "translate", "layeredimage",
@@ -174,6 +199,26 @@ def lex(text: str) -> tuple[dict[int, list[Lexeme]], Counter[str]]:
     return lines, excluded
 
 
+def _translation_argument(statement: list[Lexeme], index: int) -> bool:
+    """Whether literal ``index`` is an argument of ``_``/``__``/``_p`` the engine scans.
+
+    Mirrors scanstrings.STRING_RE: one or more literals, each with an optional ``u``/``U``
+    prefix, directly inside the call parentheses. A literal it misses stays a counted
+    coverage gap rather than ignored evidence.
+    """
+    j = index - 1
+    while j >= 0:
+        token = statement[j]
+        if token.kind in ("string", "opaque") or (
+            token.raw in ("u", "U") and token.end == statement[j + 1].start
+            and statement[j + 1].kind in ("string", "opaque")
+        ):
+            j -= 1
+            continue
+        break
+    return j >= 1 and statement[j].raw == "(" and statement[j - 1].raw in ("_", "__", "_p")
+
+
 def say_literal(raw: str, *, custom_tags: bool = False) -> str:
     """Pinned lexer.string subset: collapse spaces before expanding fixed escapes."""
     body = re.sub(r" +", " ", raw[1:-1])
@@ -191,6 +236,28 @@ def say_literal(raw: str, *, custom_tags: bool = False) -> str:
     result = re.sub(r"\\(.)", escape, body)
     tokens(result, custom=custom_tags)
     return result
+
+
+def munge_filename(member: str) -> str:
+    """Audited lexer.munge_filename: the private-name prefix of one source file."""
+    name = member.replace("\\", "/").rsplit("/", 1)[-1]
+    if name.endswith("_ren.py"):
+        name = name[:-7]
+    name = os.path.splitext(name)[0].replace(" ", "_")
+    return "_m1_" + re.sub(r"[^a-zA-Z0-9_]", lambda m: hex(ord(m[0])), name) + "__"
+
+
+def _private_call_name(name: str, member: str) -> str:
+    """The Label name a call-from ``name`` with ``__`` gets after logical-line munging.
+
+    lexersupport.match_logical_word marks a letter-like word of three or more characters
+    beginning with ``__``; list_logical_lines prefixes it only when the rest has no other
+    ``__``. Callers pass undotted names that begin with ``_``, so the result also begins
+    with ``_`` and Restructurer changes only the alternate, never the label.
+    """
+    if len(name) >= 3 and name.startswith("__") and "__" not in name[2:]:
+        return munge_filename(member) + name[2:]
+    return name
 
 
 def _resolve_label(name: str, global_label: str) -> tuple[str, str]:
@@ -282,6 +349,7 @@ class ScriptDocument:
     members: tuple[dict[str, Any], ...]
     locations: tuple[dict[str, Any], ...]
     exclusions: dict[str, int]
+    syntax_version: str = SYNTAX_V2
 
     def snapshot(self, relative: str, source_language: str) -> SourceSnapshot:
         base = self.document.snapshot(relative, source_language)
@@ -292,7 +360,7 @@ class ScriptDocument:
         )
         metadata = {
             **base.metadata, "logical_id": logical, "parser_version": PARSER_VERSION,
-            "syntax_version": SYNTAX_VERSION, "native_id_allocation": NATIVE_ID_ALLOCATION,
+            "syntax_version": self.syntax_version, "native_id_allocation": NATIVE_ID_ALLOCATION,
             "input_kind": "original_source", "original_members": list(self.members),
             "locations": list(self.locations), "exclusions": self.exclusions,
         }
@@ -308,12 +376,16 @@ def parse_scripts(
     reserved_attributes: frozenset[str] = frozenset(),
     python_dialect: str | None = None,
     custom_tags: bool = False,
+    say_syntax: str = SCRIPT_SYNTAX,
 ) -> ScriptDocument:
     """Read a complete selected container's plain dialogue and explicit string keys.
 
     ``custom_tags`` accepts balanced custom tags (renpy-text-v3); every statement that
-    the base rule reads keeps its record and native ID.
+    the base rule reads keeps its record and native ID. ``say_syntax`` selects the fixed
+    symbolic-say grammar; renpy-symbolic-say-v2 reproduces the earlier reading exactly,
+    and v3 keeps every v2 record and native ID while reading more statements.
     """
+    v3 = valid_syntax(say_syntax) != SYNTAX_V2
     records: list[TemplateRecord] = []
     originals = []
     locations: list[dict[str, Any]] = []
@@ -405,7 +477,11 @@ def parse_scripts(
         lexical_total += sum(len(statement) for statement in statements.values())
         if lexical_total > MAX_TOTAL_LEXEMES:
             raise ValueError("Ren'Py source total lexical token limit exceeded.")
+        if v3:
+            # Opaque literals are classified by scope below, once per lexeme.
+            skipped.pop("multiline_or_backtick_literal", None)
         exclusions.update(skipped)
+        python_indent: int | None = None
         label, global_label, alternate = "", "", ""
         blocked_indent: int | None = None
         menus: list[MenuContext] = []
@@ -477,6 +553,23 @@ def parse_scripts(
                 scopes.append([indent, scopes[-1][1]])
             global_label = scopes[-1][1]
             head = statement[0].raw
+            if v3:
+                if python_indent is not None and indent <= python_indent:
+                    python_indent = None
+                in_python = python_indent is not None or head == "$"
+                for i, token in enumerate(statement):
+                    if token.kind != "opaque":
+                        continue
+                    exclusions["python_opaque_literal"
+                               if in_python and not _translation_argument(statement, i)
+                               else "multiline_or_backtick_literal"] += 1
+                if python_indent is None and statement[-1].raw == ":" and (
+                    head == "python" or (head in _PYTHON_HEADS and any(
+                        item.kind == "identifier" and item.raw == "python"
+                        for item in statement
+                    ))
+                ):
+                    python_indent = indent
             for i, token in enumerate(statement):
                 if token.raw != "_" or (i and statement[i - 1].raw == "."):
                     continue
@@ -505,7 +598,7 @@ def parse_scripts(
                 pending_translatable = False
                 continue
             if head == "label":
-                match = _LABEL.fullmatch(statement_text)
+                match = (_LABEL_V3 if v3 else _LABEL).fullmatch(statement_text)
                 if match is None:
                     label, global_label, alternate = "", "", ""
                     exclusions["unsupported_label"] += 1
@@ -522,13 +615,20 @@ def parse_scripts(
                 pending_translatable = False
                 continue
             if head == "call":
-                match = _CALL_FROM.search(statement_text)
+                match = (_CALL_FROM_V3 if v3 else _CALL_FROM).search(statement_text)
                 if match:
-                    if "__" in match[1]:
+                    name = match[1]
+                    if "__" in name and v3 and name.startswith("_") and "." not in name:
+                        # Munging changes only the alternate; the label stays.
+                        label, alternate = _label_context(
+                            _private_call_name(name, member), label, alternate, exclusions,
+                        )
+                        pending_translatable = False
+                        continue
+                    if "__" in name:
                         label, alternate = "", ""
                         exclusions["private_name_munging"] += 1
                         continue
-                    name = match[1]
                     if name.startswith("."):
                         name = global_label + name if global_label else ""
                     label, alternate = _label_context(name, label, alternate, exclusions)
@@ -634,13 +734,25 @@ def parse_scripts(
                 if alternate:
                     ids.add(unique(alternate.replace(".", "_") + "_" + extend_digest))
                 continue
+            if v3 and literal_index == 1 and statement[0].raw == "r" and (
+                statement[0].end == literal_token.start
+            ):
+                # lexer.string reads a glued lowercase r as a raw narration literal.
+                exclusions["raw_say_literal"] += 1
+                suspect()
+                pending_translatable = False
+                continue
             try:
-                if literal_index and text[statement[literal_index].start - 1] != " ":
+                if literal_index and text[statement[literal_index].start - 1] != " " and not (
+                    v3 and glued_speaker(
+                        text[statement[0].start:literal_token.start], say_syntax,
+                    )
+                ):
                     raise ValueError("Missing say separator.")
                 prefix = "" if literal_index == 0 else text[
                     statement[0].start:statement[literal_index].start
                 ].strip()
-                shape = symbolic_prefix(re.sub(r"\s+", " ", prefix))
+                shape = symbolic_prefix(re.sub(r"\s+", " ", prefix), say_syntax)
                 if any(name.lstrip("-") in reserved_attributes for name in (
                     *shape.attributes, *shape.temporary_attributes,
                 )):
@@ -768,4 +880,5 @@ def parse_scripts(
     )
     return ScriptDocument(
         document, fingerprint, tuple(originals), tuple(locations), dict(exclusions),
+        say_syntax,
     )

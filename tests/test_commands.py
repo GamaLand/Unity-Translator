@@ -26,6 +26,10 @@ LEGACY_COMMANDS = {
     "translation_memory_preview", "translation_memory_apply",
     # Added with the optional local reviewer pass (T4).
     "local_review_preview", "local_review_run", "local_review_cancel",
+    # Added with the repeated-record plan of bulk jobs (Q1).
+    "bulk_job_preview",
+    # Added with the fixed control marker policy (B3).
+    "set_control_markers", "control_marker_candidates",
 }
 NO_PROJECT = {
     "cancel_preparation", "cancel_extract", "open", "models", "connection_test", "run_job",
@@ -55,6 +59,7 @@ EXPECTED_IDENTITY = {
     **dict.fromkeys(("local_review_preview", "local_review_run"),
                     "Local review request project identity does not match."),
     "runtime_export": "Trial request project identity does not match.",
+    "bulk_job_preview": "Bulk job request project identity does not match.",
     "shareable_export": "Distribution request project identity does not match.",
 }
 EXPECTED_IDLE = {
@@ -79,6 +84,13 @@ EXPECTED_IDLE = {
     **dict.fromkeys(("local_review_preview", "local_review_run"),
                     (WORK, "Wait for extraction or translation to finish before the local "
                      "review.")),
+    "bulk_job_preview": (WORK, "Translation cannot start before extraction finishes."),
+    "set_control_markers": (
+        WORK, "Wait for extraction or translation to finish before changing control markers.",
+    ),
+    "control_marker_candidates": (
+        "extraction", "Wait for extraction to finish before detecting control markers.",
+    ),
     **dict.fromkeys(("import_preview", "import_apply", "import_restore"),
                     (WORK, "Stop the running extraction or translation job before importing.")),
 }

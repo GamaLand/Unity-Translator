@@ -16,7 +16,7 @@ from unitytranslator.filesystem import checked_path
 from unitytranslator.renpy_archive import ArchiveIndex, read_index
 from unitytranslator.renpy_dialects import inspect_source_dialect
 from unitytranslator.renpy_python import source_order
-from unitytranslator.renpy_say import SYNTAX_VERSION
+from unitytranslator.renpy_say import SCRIPT_SYNTAX, SYNTAX_V2, valid_syntax
 from unitytranslator.renpy_scripts import (
     ADAPTER_ID,
     MAX_FILE_BYTES,
@@ -32,8 +32,9 @@ from unitytranslator.source_contracts import validate_relative_source
 def probe(
     game: Path, relative: str, source_language: str, *,
     cancelled: Callable[[], bool] = lambda: False, timeout: float = 120,
-    anchor: str | None = None, custom_tags: bool = False,
+    anchor: str | None = None, custom_tags: bool = False, say_syntax: str = SCRIPT_SYNTAX,
 ) -> dict[str, Any]:
+    valid_syntax(say_syntax)
     deadline = time.monotonic() + timeout
 
     def interrupted() -> bool:
@@ -224,6 +225,7 @@ def probe(
             members(), fingerprints[relative], cancelled=interrupted,
             reserved_attributes=frozenset(dialect["reserved_attributes"]),
             python_dialect=dialect["python_source"], custom_tags=custom_tags,
+            say_syntax=say_syntax,
         )
     except ValueError as exc:
         raise Diagnostic("Source member {p0}: {p1}", p0=current_member, p1=exc) from exc
@@ -247,7 +249,7 @@ def probe(
         "format_version": 2, "adapter_id": ADAPTER_ID, "adapter_version": "1",
         "engine_report": {"format_version": 1, "engine": "renpy", "selection": "source"},
         "parser_version": PARSER_VERSION, "template_language": SOURCE_NAMESPACE,
-        "syntax_version": SYNTAX_VERSION,
+        "syntax_version": say_syntax,
         "dialect_evidence": dialect,
         "version_evidence": discovered["version_evidence"],
         "complete_source_set": True, "extraction": "supported", "application": "unsupported",
@@ -262,7 +264,10 @@ def probe(
         "paired_source_evidence": pairs,
         "source_resolution": "disjoint-basename-union-v1" if mixed else "single-source-scope-v1",
         "outside_scope": [
-            "Verified symbolic dialogue, attributes, nointeract and literal UI/menu keys.",
+            "Verified symbolic dialogue, attributes, nointeract and literal UI/menu keys."
+            if say_syntax == SYNTAX_V2 else
+            "Verified symbolic dialogue (dotted and indexed speakers), attributes, "
+            "nointeract and literal UI/menu keys.",
             "Multiline/backtick literals, extend continuations, other suffixes and voice/nvl "
             "groups are excluded and counted.",
             "Images, compiled-only scripts and arbitrary Python literals are not text inputs.",
@@ -307,6 +312,9 @@ def main() -> int:
         # A fixed flag before the mode selects renpy-text-v3 reading.
         custom_tags = args[-1:] == ["--custom-tags"]
         args = args[:-1] if custom_tags else args
+        # A fixed flag before it keeps the recorded renpy-symbolic-say-v2 grammar.
+        legacy_say = args[-1:] == ["--symbolic-say-v2"]
+        args = args[:-1] if legacy_say else args
         anchor = None
         if len(args) == 5 and args[3] == "--anchor":
             anchor = args[4]
@@ -314,6 +322,7 @@ def main() -> int:
         game, relative, language = args
         report = probe(
             Path(game), relative, language, anchor=anchor, custom_tags=custom_tags,
+            say_syntax=SYNTAX_V2 if legacy_say else SCRIPT_SYNTAX,
         )
         if mode == "--digest-report":
             print(json.dumps(digest_summary(report), ensure_ascii=True))

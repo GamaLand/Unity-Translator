@@ -113,6 +113,20 @@ public static class RenpyCopyFormat {
     if(tags.Count!=0) throw new IOException("Native tags must close explicitly");
     return result;
   }
+  // renpy-symbolic-say-v2 speakers are one ASCII name. v3 also accepts .name and [integer]
+  // trailers without whitespace (at most 8, 256 characters); the first segment is no
+  // statement keyword and no segment is a Python keyword. Same sets as renpy_say.py.
+  const string Statements="None python init style define default jump call return show scene hide with image menu screen translate old new pass extend label transform pause play stop voice nvl window camera layeredimage rpy nointeract id IF if queue testcase while as in";
+  const string PythonKeywords="False None True and as assert async await break class continue def del elif else except finally for from global if import in is lambda nonlocal not or pass raise return try while with yield";
+  public const string SpeakerV3="[A-Za-z_][A-Za-z_0-9]*(?:\\.[A-Za-z_][A-Za-z_0-9]*|\\[(?:0|[1-9][0-9]{0,8})\\]){0,8}";
+  public static bool Speaker(string value,bool v3) {
+    if(!v3) return Match(value,"[A-Za-z_][A-Za-z_0-9]*") && !In(value,"python init style define default jump call return show scene hide with image menu screen translate old new pass extend");
+    if(value.Length>256 || !Match(value,SpeakerV3)) return false;
+    var names=System.Text.RegularExpressions.Regex.Matches(value,"[A-Za-z_][A-Za-z_0-9]*");
+    if(In(names[0].Value,Statements)) return false;
+    foreach(System.Text.RegularExpressions.Match name in names) if(In(name.Value,PythonKeywords)) return false;
+    return true;
+  }
   public static void Compare(string source,string target) { Compare(source,target,false,false); }
   public static void Compare(string source,string target,bool printf) { Compare(source,target,printf,false); }
   static int Stray(string text,System.Collections.Generic.List<string> tokens) {
@@ -168,7 +182,8 @@ function CheckNative([string]$Path) {
     $literal = '"(?:[^"\\\x00-\x1f]|\\(?:[\\"nr]|u000d))*"'
     $sayLiteral = '"(?:[^"\\\x00-\x1f]|\\(?:[\\"nr ]|u000d))*"'
     $name = '[A-Za-z_][A-Za-z_0-9]*'
-    $say = '^(?:(?<speaker>'+$name+')(?<attributes>(?: -?'+$name+')*)(?<temporary> @ -?'+$name+'(?: -?'+$name+')*)? )?(?<literal>'+$sayLiteral+')(?<suffix> nointeract)?$'
+    $speakerPattern = if ($script:sayV3) { [RenpyCopyFormat]::SpeakerV3 } else { $name }
+    $say = '^(?:(?<speaker>'+$speakerPattern+')(?<attributes>(?: -?'+$name+')*)(?<temporary> @ -?'+$name+'(?: -?'+$name+')*)? )?(?<literal>'+$sayLiteral+')(?<suffix> nointeract)?$'
     $header = '^translate '+[regex]::Escape($package.language)+' ([A-Za-z_][A-Za-z_0-9]*):$'
     $block = ''; $pending = $null; $speaker = ''; $blockRecords = 0; $records = 0
     $blocks = $script:nativeBlocks
@@ -209,7 +224,7 @@ function CheckNative([string]$Path) {
             $targetSay = [regex]::Match($line.Substring(4),$say)
             $targetShape = $targetSay.Groups['speaker'].Value+'|'+$targetSay.Groups['attributes'].Value+'|'+$targetSay.Groups['temporary'].Value+'|'+$targetSay.Groups['suffix'].Value
             if (-not $targetSay.Success -or $null -eq $pending -or $targetShape -cne $shape) { throw 'Only matching quoted native say statements are accepted.' }
-            if ($speaker -cin @('python','init','style','define','default','jump','call','return','show','scene','hide','with','image','menu','screen','translate','old','new','pass','extend')) { throw 'Unsupported native speaker.' }
+            if ($speaker -and -not [RenpyCopyFormat]::Speaker($speaker,$script:sayV3)) { throw 'Unsupported native speaker.' }
             $translation = [RenpyCopyFormat]::Literal($targetSay.Groups['literal'].Value,$true)
         }
         if (-not $translation.Trim()) { throw 'Native translation is empty.' }
@@ -232,6 +247,10 @@ $rulesProperty = $package.PSObject.Properties['format_rules']
 if ($null -ne $rulesProperty -and ($rulesProperty.Value -isnot [string] -or $rulesProperty.Value -cnotin @('renpy-text-v2','renpy-text-v3'))) { throw 'Unsupported native text rules.' }
 $script:printfRules = $null -ne $rulesProperty
 $script:customTags = $null -ne $rulesProperty -and $rulesProperty.Value -ceq 'renpy-text-v3'
+# Absent means renpy-symbolic-say-v2; v3 also accepts dotted and indexed speakers. Other values fail.
+$syntaxProperty = $package.PSObject.Properties['syntax_version']
+if ($null -ne $syntaxProperty -and ($syntaxProperty.Value -isnot [string] -or $syntaxProperty.Value -cnotin @('renpy-symbolic-say-v2','renpy-symbolic-say-v3'))) { throw 'Unsupported native say grammar.' }
+$script:sayV3 = $null -ne $syntaxProperty -and $syntaxProperty.Value -ceq 'renpy-symbolic-say-v3'
 if ($package.format_version -eq 3 -and $package.purpose -ceq 'unitytranslator-renpy-additive') {
     $addonPath = Confined $packageRoot 'renpy-additive.ps1'
     if ((Digest $PSCommandPath) -cne $package.installer_sha256 -or (Digest $addonPath) -cne $package.addon_sha256) { throw 'Bundled installer hash mismatch.' }

@@ -19,7 +19,14 @@ from unitytranslator.providers import LocalProvider
 from unitytranslator.repository import ProjectRepository, is_memory_metadata
 from unitytranslator.runtime_export import export_selected_runtime
 from unitytranslator.source_contracts import SourceDescriptor
-from unitytranslator.translation_memory import apply, dialogue_digest, preview
+from unitytranslator.translation_memory import (
+    MEMORY_VERSION,
+    STATEMENT_MEMORY_VERSION,
+    apply,
+    dialogue_digest,
+    preview,
+    representative_plan,
+)
 
 
 def unit(
@@ -611,6 +618,10 @@ def test_renpy_windows_join_the_key_and_block_contexts_stay_separate(repo):
     approve(repo, hello[0], "Merhaba.")
     # Ren'Py dialogue context names its block, so equal lines in other blocks never match.
     assert preview(repo)["matches"] == 0
+    # The opt-in statement key matches them by speaker, ignoring block and neighbours.
+    result = preview(repo, statement_keys=True)
+    assert result["matches"] == result["statement_matches"] == 1
+    assert [a["unit_id"] for a in result["actions"]] == [hello[1]]
 
 
 def test_failure_inside_apply_rolls_back_every_candidate(repo, monkeypatch):
@@ -631,3 +642,308 @@ def test_failure_inside_apply_rolls_back_every_candidate(repo, monkeypatch):
     with pytest.raises(RuntimeError, match="injected"):
         apply(repo, result, user_action=True)
     assert snapshot(repo) == state
+
+
+# --- Ren'Py statement keys and bulk representatives --------------------------------------
+
+STATEMENTS = (
+    'define a = Character("A")\n'
+    'define b = Character("B")\n'
+    'label one:\n    a "Hello."\n    b "Hello."\n    "Hello."\n    return\n'
+    'label two:\n    a "Hello."\n    a "Bye."\n    return\n'
+    'label three:\n    a "Hello."\n    a "Bye."\n    $ x = _("Hello.")\n    return\n'
+)
+
+
+def ingest_statements(repo, source=STATEMENTS):
+    from unitytranslator.renpy_scripts import parse_scripts
+    from unitytranslator.source_contracts import ReaderResult
+
+    reader = parse_scripts([("s.rpy", source.encode())], "a" * 64).snapshot("game/s.rpy", "en")
+    repo.ingest_reader_result(
+        ReaderResult(
+            (reader,), True, {"complete_source_set": True, "adapter_id": "renpy-scripts"},
+        )
+    )
+    return reader.units
+
+
+def speaker_units(units, text, speaker):
+    return [
+        u.unit_id for u in units
+        if u.source_text == text and f"; speaker={speaker};" in u.context
+        and u.category == "dialogue"
+    ]
+
+
+def test_statement_keys_use_text_rules_category_and_speaker_never_block(repo):
+    units = ingest_statements(repo)
+    a_hello = speaker_units(units, "Hello.", "a")
+    assert len(a_hello) == 3
+    approve(repo, a_hello[0], "Merhaba.")
+    assert preview(repo)["matches"] == 0
+    result = preview(repo, statement_keys=True)
+    # Other speakers, the narrator and the interface string keep their own keys.
+    assert sorted(a["unit_id"] for a in result["actions"]) == sorted(a_hello[1:])
+    assert result["statement_keys"] is True and result["statement_matches"] == 1
+    metadata = result["actions"][0]["metadata"]
+    assert metadata["memory_version"] == STATEMENT_MEMORY_VERSION
+    assert metadata["human_approved"] is False and metadata["donor_unit"] == a_hello[0]
+    assert apply(repo, result, user_action=True) == 2
+    for unit_id in a_hello[1:]:
+        target = row(repo, unit_id)
+        assert target["status"] == "translated" and target["translation"] == "Merhaba."
+        assert target["translation_origin"] == "translation_memory"
+    # Re-applying adds nothing; an approval of one candidate never reaches the others.
+    again = preview(repo, statement_keys=True, include_translated=True)
+    assert again["candidates"] == 0 and again["skipped"]["same_text"] == 2
+    approve(repo, a_hello[1], "Merhaba.")
+    assert row(repo, a_hello[2])["status"] == "translated"
+
+
+def test_statement_keys_leave_other_sources_on_the_strict_key(repo):
+    repo.ingest([unit("U/donor"), unit("U/target")], {})
+    approve(repo, "U/donor", "Başla")
+    strict = preview(repo)
+    opted = preview(repo, statement_keys=True)
+    assert [a["metadata"] for a in strict["actions"]] == [a["metadata"] for a in opted["actions"]]
+    assert strict["actions"][0]["metadata"]["memory_version"] == MEMORY_VERSION
+    assert opted["statement_matches"] == 0
+    # The option is part of the preview token.
+    assert strict["token"] != opted["token"]
+
+
+def test_representative_plan_keeps_one_record_per_key_in_order(repo):
+    units = ingest_statements(repo)
+    pending = JobStore(repo).bulk_units()
+    plan = representative_plan(repo, pending)
+    a_hello = speaker_units(units, "Hello.", "a")
+    a_bye = speaker_units(units, "Bye.", "a")
+    assert plan["records"] == len(pending) == 8
+    assert plan["groups"] == plan["statement_groups"] == 2
+    assert plan["deferred"] == 3 and plan["representatives"] == 5
+    kept = set(plan["units"])
+    assert len(kept & set(a_hello)) == 1 and len(kept & set(a_bye)) == 1
+    assert plan["units"] == [u for u in pending if u in kept]
+    assert representative_plan(repo, pending)["token"] == plan["token"]
+    approve(repo, a_bye[0], "Hoşça kal.")
+    assert representative_plan(repo, JobStore(repo).bulk_units())["token"] != plan["token"]
+
+
+def run_representatives(repo, monkeypatch, translations):
+    monkeypatch.setattr(JobStore, "pilot_reviewed", lambda *args, **kwargs: True)
+    plan = representative_plan(repo, JobStore(repo).bulk_units())
+    job = JobStore(repo).create(plan["units"], PROFILE, "bulk", memory_deferred=plan["deferred"])
+    requests = []
+
+    def handler(request):
+        user = json.loads(json.loads(request.content)["messages"][1]["content"])
+        requests.append(user["source"])
+        content = json.dumps(
+            {"translations": [{"id": user["id"], "text": translations[user["source"]]}]}
+        )
+        return httpx.Response(200, json={"choices": [{"message": {"content": content}}]})
+
+    provider = LocalProvider("lm-studio", "http://localhost:1234", httpx.MockTransport(handler))
+    result = asyncio.run(TranslationJobService(repo, lambda _: provider).run(job))
+    return plan, job, result, requests
+
+
+def test_bulk_job_sends_one_record_per_key_and_offers_unapproved_candidates(repo, monkeypatch):
+    units = ingest_statements(repo)
+    plan, job, result, requests = run_representatives(
+        repo, monkeypatch, {"Hello.": "Merhaba.", "Bye.": "Hoşça kal."},
+    )
+    assert len(requests) == plan["representatives"] == 5
+    assert result["status"] == "completed" and result["total"] == 5
+    assert result["memory_offer"] == {
+        "version": STATEMENT_MEMORY_VERSION, "deferred": 3, "offered": 3,
+    }
+    for unit_id in speaker_units(units, "Hello.", "a") + speaker_units(units, "Bye.", "a"):
+        assert row(repo, unit_id)["status"] == "translated"
+        assert repo.db.execute(
+            "SELECT approved_translation FROM work_items WHERE unit_id=?", (unit_id,)
+        ).fetchone()[0] is None
+    offered = memory_revisions(repo)
+    assert len(offered) == 3
+    for revision in offered:
+        metadata = json.loads(revision["metadata_json"])
+        assert metadata["donor_kind"] == "model" and metadata["human_approved"] is False
+        assert metadata["memory_version"] == STATEMENT_MEMORY_VERSION
+    # Model output counts stay the job's own; the report carries the offer.
+    assert (
+        repo.db.execute("SELECT count(*) FROM translation_revisions WHERE origin='model'")
+        .fetchone()[0] == 5
+    )
+    assert JobStore(repo).progress(job)["memory_offer"]["offered"] == 3
+
+
+def test_representative_with_warnings_offers_nothing_and_followers_stay_pending(
+    repo, monkeypatch,
+):
+    units = ingest_statements(repo)
+    # An untranslated reply is flagged, so it is no donor.
+    plan, job, result, _ = run_representatives(
+        repo, monkeypatch, {"Hello.": "Hello.", "Bye.": "Hoşça kal."},
+    )
+    assert result["memory_offer"]["offered"] == 1
+    followers = [u for u in speaker_units(units, "Hello.", "a") if u not in plan["units"]]
+    assert followers and all(row(repo, u)["status"] == "pending" for u in followers)
+    assert set(followers) <= set(JobStore(repo).bulk_units())
+
+
+def test_paused_bulk_job_offers_after_resume_only(repo, monkeypatch):
+    ingest_statements(repo)
+    monkeypatch.setattr(JobStore, "pilot_reviewed", lambda *args, **kwargs: True)
+    plan = representative_plan(repo, JobStore(repo).bulk_units())
+    store = JobStore(repo)
+    job = store.create(plan["units"], PROFILE, "bulk", memory_deferred=plan["deferred"])
+    provider = fake_provider({"Hello.": "Merhaba.", "Bye.": "Hoşça kal."})
+    service = TranslationJobService(repo, lambda _: provider)
+
+    class Pausing:
+        async def translate_record(self, *args, **kwargs):
+            service.pause()
+            return await provider.translate_record(*args, **kwargs)
+
+    service.provider_factory = lambda _: Pausing()
+    paused = asyncio.run(service.run(job))
+    assert paused["status"] == "paused"
+    assert paused["memory_offer"]["offered"] is None and not memory_revisions(repo)
+    service.provider_factory = lambda _: provider
+    result = asyncio.run(service.run(job))
+    assert result["status"] == "completed" and result["memory_offer"]["offered"] == 3
+
+
+def held_back_job(repo, monkeypatch):
+    monkeypatch.setattr(JobStore, "pilot_reviewed", lambda *args, **kwargs: True)
+    plan = representative_plan(repo, JobStore(repo).bulk_units())
+    job = JobStore(repo).create(plan["units"], PROFILE, "bulk", memory_deferred=plan["deferred"])
+    provider = fake_provider({"Hello.": "Merhaba.", "Bye.": "Hoşça kal."})
+    return plan, job, provider, TranslationJobService(repo, lambda _: provider)
+
+
+def test_representative_approved_during_the_job_still_reaches_its_repeats(repo, monkeypatch):
+    units = ingest_statements(repo)
+    plan, job, provider, service = held_back_job(repo, monkeypatch)
+    hello = speaker_units(units, "Hello.", "a")
+    representative = next(u for u in hello if u in plan["units"])
+    followers = [u for u in hello if u != representative]
+
+    class Pausing:
+        async def translate_record(self, *args, **kwargs):
+            service.pause()
+            return await provider.translate_record(*args, **kwargs)
+
+    service.provider_factory = lambda _: Pausing()
+    for _ in range(len(plan["units"])):
+        if asyncio.run(service.run(job))["status"] != "paused" or (
+            row(repo, representative)["status"] == "translated"
+        ):
+            break
+    assert row(repo, representative)["status"] == "translated"
+    # The user approves the representative between pause and resume.
+    repo.approve(representative, row(repo, representative)["version"])
+    service.provider_factory = lambda _: provider
+    result = asyncio.run(service.run(job))
+    assert result["status"] == "completed"
+    assert result["memory_offer"]["offered"] == 3
+    offered = {r["id"]: json.loads(r["metadata_json"]) for r in memory_revisions(repo)}
+    for unit_id in followers:
+        assert row(repo, unit_id)["status"] == "translated"
+        revision = repo.db.execute(
+            "SELECT translation_revision FROM work_items WHERE unit_id=?", (unit_id,)
+        ).fetchone()[0]
+        assert offered[revision]["donor_kind"] == "approved"
+    assert row(repo, representative)["status"] == "approved"
+
+
+def test_cancelled_held_back_job_says_its_repeats_got_no_candidates(repo, monkeypatch):
+    ingest_statements(repo)
+    _, job, provider, service = held_back_job(repo, monkeypatch)
+
+    class Cancelling:
+        async def translate_record(self, *args, **kwargs):
+            service.cancel()
+            return await provider.translate_record(*args, **kwargs)
+
+    service.provider_factory = lambda _: Cancelling()
+    result = asyncio.run(service.run(job))
+    assert result["status"] == "cancelled"
+    assert result["memory_offer"]["offered"] is None and not memory_revisions(repo)
+    pytest.importorskip("PySide6")
+    from unitytranslator.ui.i18n import tr
+    from unitytranslator.ui.translation_memory import memory_offer_text
+
+    # Compare with catalog text: an earlier UI test may have switched the UI language.
+    cancelled = "\n" + tr(
+        "Repeated records left to translation memory: {p0}; the job was cancelled, so "
+        "they received no candidates. Offer them with Reuse translation memory… or "
+        "translate them in a new job.",
+        p0="3",
+    )
+    pending = "\n" + tr(
+        "Repeated records left to translation memory: {p0}; they receive candidates "
+        "when the job finishes.",
+        p0="3",
+    )
+    assert memory_offer_text(result["memory_offer"], result["status"]) == cancelled
+    assert memory_offer_text(result["memory_offer"], "paused") == pending
+
+
+def test_live_progress_events_carry_the_memory_offer(repo, monkeypatch):
+    ingest_statements(repo)
+    _, job, _, service = held_back_job(repo, monkeypatch)
+    monkeypatch.setattr("unitytranslator.jobs.PROGRESS_INTERVAL", 0)
+    events: list[dict] = []
+    result = asyncio.run(service.run(job, events.append))
+    live = [event for event in events if event["status"] == "running"]
+    assert live and all(
+        event["memory_offer"] == {**result["memory_offer"], "offered": None} for event in live
+    )
+    assert result["memory_offer"]["offered"] == 3
+
+
+def test_only_bulk_jobs_can_defer_repeats(repo):
+    repo.ingest([unit("J/a"), unit("J/b")], {})
+    with pytest.raises(ValueError, match="Only bulk jobs"):
+        JobStore(repo).create(["J/a"], PROFILE, "pilot", memory_deferred=1)
+    job = JobStore(repo).create(["J/a"], PROFILE, "pilot")
+    assert "memory_offer" not in JobStore(repo).progress(job)
+
+
+def test_session_bulk_plan_is_previewed_and_bound_to_creation(tmp_path, monkeypatch):
+    monkeypatch.setattr(JobStore, "pilot_reviewed", lambda *args, **kwargs: True)
+    session = ApplicationSession()
+    game = tmp_path / "game"
+    game.mkdir()
+    opened = run(session, "open", {"game": str(game), "project": str(tmp_path / "project")})
+    identity = {"project_id": opened["project_id"]}
+    profile = {
+        key: value for key, value in PROFILE.to_dict().items()
+        if key not in ("glossary_version", "style_version")
+    }
+    try:
+        ingest_statements(session.repo)
+        with pytest.raises(ValueError, match="Bulk job request project identity"):
+            run(session, "bulk_job_preview", {"project_id": "other"})
+        plan = run(session, "bulk_job_preview", {**identity, "request_token": 3})
+        assert "units" not in plan and plan["request_token"] == 3
+        assert (plan["records"], plan["deferred"], plan["representatives"]) == (8, 3, 5)
+        bulk = {"kind": "bulk", "profile": profile, "memory_representatives": True}
+        with pytest.raises(ValueError, match="Pending records changed"):
+            run(session, "create_job", {**bulk, "plan_token": "x"})
+        # The failed attempt consumed the preview.
+        with pytest.raises(ValueError, match="Pending records changed"):
+            run(session, "create_job", {**bulk, "plan_token": plan["token"]})
+        plan = run(session, "bulk_job_preview", identity)
+        created = run(session, "create_job", {**bulk, "plan_token": plan["token"]})
+        assert created["count"] == 5
+        assert JobStore(session.repo).memory_offer(created["job_id"])["deferred"] == 3
+        JobStore(session.repo).cancel(created["job_id"])
+        # Without the choice a bulk job queues every pending record, as before.
+        legacy = run(session, "create_job", {"kind": "bulk", "profile": profile})
+        assert legacy["count"] == 8
+        assert JobStore(session.repo).memory_offer(legacy["job_id"]) is None
+    finally:
+        asyncio.run(session.close())

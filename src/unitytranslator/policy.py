@@ -10,8 +10,20 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from unitytranslator.control_markers import (
+    ControlMarker,
+    contains_marker,
+    policy_document,
+    validated,
+)
 from unitytranslator.glossary_match import fold, term_pattern
-from unitytranslator.repository import ProjectRepository, canonical, now
+from unitytranslator.repository import (
+    CONTROL_MARKERS_SETTING,
+    ProjectRepository,
+    canonical,
+    descriptor_format_rules,
+    now,
+)
 from unitytranslator.validation import PROTECTED_FORMAT_VERSION, unprotected_text
 
 
@@ -268,6 +280,56 @@ class PolicyStore:
                         "style_version=excluded.style_version,reason=excluded.reason,"
                         "created_at=excluded.created_at",
                         (row["unit_id"], identifier, now()),
+                    )
+        return identifier
+
+    def set_control_markers(
+        self, markers: list[ControlMarker] | list[dict[str, object]],
+    ) -> str | None:
+        """Save the fixed control marker policy; an empty list switches it off.
+
+        Versions are content-addressed and immutable. Records whose source contains an
+        added, removed or re-roled marker are marked for policy review; translations,
+        drafts and approvals are kept. Returns the active version, or None.
+        """
+        selected = validated(markers)
+        old = self.repository.control_markers()
+        changed = set(old) ^ set(selected)
+        identifier = None
+        encoded = canonical(policy_document(selected))
+        if selected:
+            identifier = sha256(encoded.encode("utf-8")).hexdigest()
+        with self.repository.transaction() as db:
+            if identifier is None:
+                db.execute("DELETE FROM project_settings WHERE key=?", (CONTROL_MARKERS_SETTING,))
+            else:
+                db.execute(
+                    "INSERT OR IGNORE INTO project_settings(key,value) VALUES(?,?)",
+                    (CONTROL_MARKERS_SETTING + ":" + identifier, encoded),
+                )
+                db.execute(
+                    "INSERT INTO project_settings VALUES(?,?) ON CONFLICT(key) "
+                    "DO UPDATE SET value=excluded.value",
+                    (CONTROL_MARKERS_SETTING, identifier),
+                )
+            if not changed:
+                return identifier
+            affected = tuple(changed)
+            for row in db.execute(
+                "SELECT u.unit_id,u.original_key,s.source_text,d.descriptor_json "
+                "FROM text_units u JOIN source_revisions s ON s.id=u.source_revision "
+                "LEFT JOIN source_descriptors d ON d.id=u.logical_source_id WHERE u.active=1"
+            ).fetchall():
+                self.repository.check_cancelled()
+                if not any(marker.literal in row["source_text"] for marker in affected):
+                    continue
+                rules = descriptor_format_rules(row["descriptor_json"], row["original_key"])
+                if contains_marker(row["source_text"], rules, affected):
+                    db.execute(
+                        "INSERT INTO policy_impacts(unit_id,reason,created_at) "
+                        "VALUES(?,'control_markers_changed',?) ON CONFLICT(unit_id) DO UPDATE "
+                        "SET reason=excluded.reason,created_at=excluded.created_at",
+                        (row["unit_id"], now()),
                     )
         return identifier
 

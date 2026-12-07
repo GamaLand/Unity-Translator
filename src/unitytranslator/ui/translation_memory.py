@@ -59,6 +59,13 @@ class TranslationMemoryOptionsDialog(QDialog):
             )
         )
         layout.addWidget(self.model_donors)
+        self.statement_keys = QCheckBox(
+            tr(
+                "Match equal Ren'Py lines across statements by speaker (block and dialogue "
+                "neighbours are ignored)"
+            )
+        )
+        layout.addWidget(self.statement_keys)
         buttons = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
         )
@@ -70,8 +77,14 @@ class TranslationMemoryOptionsDialog(QDialog):
 def summary_text(result: dict[str, Any]) -> str:
     """Preview counts shown before the explicit confirmation."""
     skipped = result["skipped"]
+    statement = (
+        [tr("Ren'Py lines matched by speaker: {p0} keys.", p0=str(result["statement_matches"]))]
+        if result.get("statement_keys")
+        else []
+    )
     return "\n".join(
-        [
+        statement
+        + [
             tr(
                 "New candidates: {p0} ({p1} as the current unapproved translation, {p2} in "
                 "history only).",
@@ -145,3 +158,80 @@ def revision_note(row: dict[str, Any], approved_revision: str | None = None) -> 
     metadata = metadata if "donor_key" in metadata else metadata.get("original_metadata", {})
     approved = approved_revision is not None and row["id"] == approved_revision
     return memory_note(str(metadata.get("donor_key", "")), approved)
+
+
+class RepresentativeJobDialog(QDialog):
+    """Choose whether a bulk job sends repeated records to the model; nothing is written."""
+
+    def __init__(self, plan: dict[str, Any], parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle(tr("Start bulk translation"))
+        layout = QVBoxLayout(self)
+        counts = QLabel(
+            tr(
+                "{p0} pending records. {p1} of them repeat the source text of another pending "
+                "record with the same translation memory key ({p2} keys, {p3} of them Ren'Py "
+                "lines matched by speaker).",
+                p0=str(plan["records"]),
+                p1=str(plan["deferred"]),
+                p2=str(plan["groups"]),
+                p3=str(plan["statement_groups"]),
+            )
+        )
+        counts.setTextFormat(Qt.TextFormat.PlainText)
+        counts.setWordWrap(True)
+        layout.addWidget(counts)
+        self.representatives = QCheckBox(
+            tr(
+                "Send one record per key to the model ({p0} requests instead of {p1})",
+                p0=str(plan["representatives"]),
+                p1=str(plan["records"]),
+            )
+        )
+        layout.addWidget(self.representatives)
+        note = QLabel(
+            tr(
+                "When every queued record has finished, the other records of a key receive "
+                "its translation as an unapproved translation memory candidate, if it has no "
+                "warnings and the model settings and glossary/style are unchanged. Records "
+                "without a candidate stay pending for a later job. Nothing is approved; "
+                "review each candidate."
+            )
+        )
+        note.setTextFormat(Qt.TextFormat.PlainText)
+        note.setWordWrap(True)
+        layout.addWidget(note)
+        buttons = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
+        )
+        buttons.accepted.connect(self.accept)
+        buttons.rejected.connect(self.reject)
+        layout.addWidget(buttons)
+
+
+def memory_offer_text(offer: dict[str, Any] | None, status: str | None = None) -> str:
+    """Job status line for repeated records a bulk job left to translation memory.
+
+    A cancelled job never finishes, so its repeats are never offered.
+    """
+    if not offer:
+        return ""
+    if offer.get("offered") is None and status == "cancelled":
+        return "\n" + tr(
+            "Repeated records left to translation memory: {p0}; the job was cancelled, so "
+            "they received no candidates. Offer them with Reuse translation memory… or "
+            "translate them in a new job.",
+            p0=str(offer["deferred"]),
+        )
+    if offer.get("offered") is None:
+        return "\n" + tr(
+            "Repeated records left to translation memory: {p0}; they receive candidates "
+            "when the job finishes.",
+            p0=str(offer["deferred"]),
+        )
+    return "\n" + tr(
+        "Repeated records left to translation memory: {p0}; unapproved candidates "
+        "offered: {p1}.",
+        p0=str(offer["deferred"]),
+        p1=str(offer["offered"]),
+    )

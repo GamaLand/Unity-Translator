@@ -1,0 +1,576 @@
+{
+ "contract": "renpy-symbolic-say-v3",
+ "note": "Synthetic sources only. Expected IDs restate the audited 8.1.2-8.3.7 lexer.say_expression/simple_expression, Say.get_code, encode_say_string and Restructurer create_translate/unique_identifier rules. v2_dialogue lists the block indexes renpy-symbolic-say-v2 reads with the same IDs (null: v2 refuses the set). Speaker vectors run against renpy_say.py and the recipient validator.",
+ "speakers": [
+  {
+   "speaker": "e",
+   "v2": true,
+   "v3": true,
+   "glued": true
+  },
+  {
+   "speaker": "mc.name",
+   "v2": false,
+   "v3": true,
+   "glued": true
+  },
+  {
+   "speaker": "girls[0]",
+   "v2": false,
+   "v3": true,
+   "glued": true
+  },
+  {
+   "speaker": "mc[0][1]",
+   "v2": false,
+   "v3": true,
+   "glued": true
+  },
+  {
+   "speaker": "a.b[12].c",
+   "v2": false,
+   "v3": true,
+   "glued": true
+  },
+  {
+   "speaker": "_m.x",
+   "v2": false,
+   "v3": true,
+   "glued": true
+  },
+  {
+   "speaker": "mc.jump",
+   "v2": false,
+   "v3": true,
+   "glued": true
+  },
+  {
+   "speaker": "a.b.c.d.e.f.g.h.i",
+   "v2": false,
+   "v3": true,
+   "glued": true
+  },
+  {
+   "speaker": "a.b.c.d.e.f.g.h.i.j",
+   "v2": false,
+   "v3": false,
+   "glued": false
+  },
+  {
+   "speaker": "mc . name",
+   "v2": false,
+   "v3": false,
+   "glued": false
+  },
+  {
+   "speaker": "mc.",
+   "v2": false,
+   "v3": false,
+   "glued": false
+  },
+  {
+   "speaker": "mc..name",
+   "v2": false,
+   "v3": false,
+   "glued": false
+  },
+  {
+   "speaker": "jump.x",
+   "v2": false,
+   "v3": false,
+   "glued": false
+  },
+  {
+   "speaker": "queue.x",
+   "v2": false,
+   "v3": false,
+   "glued": false
+  },
+  {
+   "speaker": "IF.x",
+   "v2": false,
+   "v3": false,
+   "glued": false
+  },
+  {
+   "speaker": "testcase.x",
+   "v2": false,
+   "v3": false,
+   "glued": false
+  },
+  {
+   "speaker": "extend.x",
+   "v2": false,
+   "v3": false,
+   "glued": false
+  },
+  {
+   "speaker": "id.x",
+   "v2": false,
+   "v3": false,
+   "glued": false
+  },
+  {
+   "speaker": "mc.if",
+   "v2": false,
+   "v3": false,
+   "glued": false
+  },
+  {
+   "speaker": "mc.None",
+   "v2": false,
+   "v3": false,
+   "glued": false
+  },
+  {
+   "speaker": "None.x",
+   "v2": false,
+   "v3": false,
+   "glued": false
+  },
+  {
+   "speaker": "mc[01]",
+   "v2": false,
+   "v3": false,
+   "glued": false
+  },
+  {
+   "speaker": "mc[-1]",
+   "v2": false,
+   "v3": false,
+   "glued": false
+  },
+  {
+   "speaker": "mc[ 0]",
+   "v2": false,
+   "v3": false,
+   "glued": false
+  },
+  {
+   "speaker": "mc(1)",
+   "v2": false,
+   "v3": false,
+   "glued": false
+  },
+  {
+   "speaker": "mc.name(1)",
+   "v2": false,
+   "v3": false,
+   "glued": false
+  },
+  {
+   "speaker": "ç.x",
+   "v2": false,
+   "v3": false,
+   "glued": false
+  },
+  {
+   "speaker": "rf",
+   "v2": true,
+   "v3": true,
+   "glued": false
+  },
+  {
+   "speaker": "Ru",
+   "v2": true,
+   "v3": true,
+   "glued": false
+  },
+  {
+   "speaker": "r",
+   "v2": true,
+   "v3": true,
+   "glued": false
+  },
+  {
+   "speaker": "rx",
+   "v2": true,
+   "v3": true,
+   "glued": true
+  },
+  {
+   "speaker": "python",
+   "v2": false,
+   "v3": false,
+   "glued": false
+  }
+ ],
+ "cases": [
+  {
+   "name": "dotted_and_indexed_speakers",
+   "note": "say_expression keeps the speaker verbatim; get_code joins it with one space.",
+   "source": [
+    "label start:",
+    "    mc.name \"Hello.\"",
+    "    mc.name happy \"Hi.\" nointeract",
+    "    girls[0] \"Yo.\"",
+    "    a.b[1].c \"Deep.\"",
+    "    e \"Plain.\""
+   ],
+   "blocks": [
+    {
+     "label": "start",
+     "say": {
+      "who": "mc.name",
+      "what": "Hello."
+     },
+     "id": "start_463e1319",
+     "code": "mc.name \"Hello.\""
+    },
+    {
+     "label": "start",
+     "say": {
+      "who": "mc.name",
+      "what": "Hi.",
+      "attributes": [
+       "happy"
+      ],
+      "interact": false
+     },
+     "id": "start_5e1d904f",
+     "code": "mc.name happy \"Hi.\" nointeract"
+    },
+    {
+     "label": "start",
+     "say": {
+      "who": "girls[0]",
+      "what": "Yo."
+     },
+     "id": "start_1822ab95",
+     "code": "girls[0] \"Yo.\""
+    },
+    {
+     "label": "start",
+     "say": {
+      "who": "a.b[1].c",
+      "what": "Deep."
+     },
+     "id": "start_5e6adef4",
+     "code": "a.b[1].c \"Deep.\""
+    },
+    {
+     "label": "start",
+     "say": {
+      "who": "e",
+      "what": "Plain."
+     },
+     "id": "start_734020b8",
+     "code": "e \"Plain.\""
+    }
+   ],
+   "v3_exclusions": {},
+   "v2_exclusions": {
+    "unsupported_say_prefix": 4
+   },
+   "v2_dialogue": [
+    4
+   ]
+  },
+  {
+   "name": "glued_speaker_shares_the_spaced_code",
+   "note": "simple_expression stops before the quote; v2 excludes the glued form and its possible equal code refuses the set as ambiguous.",
+   "source": [
+    "label start:",
+    "    e\"Glued.\"",
+    "    e \"Glued.\"",
+    "    mc.name\"Dotted glued.\""
+   ],
+   "blocks": [
+    {
+     "label": "start",
+     "say": {
+      "who": "e",
+      "what": "Glued."
+     },
+     "id": "start_fd1b9dc6",
+     "code": "e \"Glued.\""
+    },
+    {
+     "label": "start",
+     "say": {
+      "who": "e",
+      "what": "Glued."
+     },
+     "id": "start_fd1b9dc6_1",
+     "code": "e \"Glued.\""
+    },
+    {
+     "label": "start",
+     "say": {
+      "who": "mc.name",
+      "what": "Dotted glued."
+     },
+     "id": "start_16c40849",
+     "code": "mc.name \"Dotted glued.\""
+    }
+   ],
+   "v3_exclusions": {},
+   "v2_exclusions": null,
+   "v2_dialogue": null
+  },
+  {
+   "name": "rejected_speaker_forms_are_counted",
+   "note": "Whitespace inside a speaker, statement first words, Python keywords, other subscripts and calls, string-prefix letters and raw literals stay excluded.",
+   "source": [
+    "label start:",
+    "    mc . name \"Spaced dot.\"",
+    "    mc .name \"Leading dot.\"",
+    "    IF.x \"Statement word.\"",
+    "    mc.if \"Keyword.\"",
+    "    mc[01] \"Zero pad.\"",
+    "    mc(1) \"Call.\"",
+    "    R\"Prefix letters.\"",
+    "    r\"Raw.\"",
+    "    e \"Kept.\""
+   ],
+   "blocks": [
+    {
+     "label": "start",
+     "say": {
+      "who": "e",
+      "what": "Kept."
+     },
+     "id": "start_5d57986d",
+     "code": "e \"Kept.\""
+    }
+   ],
+   "v3_exclusions": {
+    "unsupported_say_prefix": 7,
+    "raw_say_literal": 1
+   },
+   "v2_exclusions": {
+    "unsupported_say_prefix": 8
+   },
+   "v2_dialogue": [
+    0
+   ]
+  },
+  {
+   "name": "call_from_whitespace_and_continuation",
+   "note": "Lexer.keyword skips whitespace and continuations after from; the underscore name changes only the alternate.",
+   "source": [
+    "label start:",
+    "    e \"Before.\"",
+    "    call sub from  _call_sub",
+    "    e \"After spaces.\"",
+    "    call sub from \\",
+    "        _call_sub_1",
+    "    e \"After continuation.\"",
+    "label sub:",
+    "    return"
+   ],
+   "blocks": [
+    {
+     "label": "start",
+     "say": {
+      "who": "e",
+      "what": "Before."
+     },
+     "id": "start_5515b415",
+     "code": "e \"Before.\""
+    },
+    {
+     "label": "start",
+     "say": {
+      "who": "e",
+      "what": "After spaces."
+     },
+     "id": "start_cab2e4be",
+     "code": "e \"After spaces.\""
+    },
+    {
+     "label": "start",
+     "say": {
+      "who": "e",
+      "what": "After continuation."
+     },
+     "id": "start_b99db345",
+     "code": "e \"After continuation.\""
+    }
+   ],
+   "v3_exclusions": {},
+   "v2_exclusions": {
+    "unsupported_call_from_label": 2,
+    "say_without_label": 2
+   },
+   "v2_dialogue": [
+    0
+   ]
+  },
+  {
+   "name": "label_parameters_after_whitespace",
+   "note": "parse_parameters, keyword('hide') and require(':') skip whitespace; a hidden label keeps the preceding translation label.",
+   "source": [
+    "label start:",
+    "    e \"First.\"",
+    "label chapter (count=1):",
+    "    e \"Inside.\"",
+    "label other(a) hide :",
+    "    e \"Hidden.\""
+   ],
+   "blocks": [
+    {
+     "label": "start",
+     "say": {
+      "who": "e",
+      "what": "First."
+     },
+     "id": "start_efc3ea2d",
+     "code": "e \"First.\""
+    },
+    {
+     "label": "chapter",
+     "say": {
+      "who": "e",
+      "what": "Inside."
+     },
+     "id": "chapter_a21b36b7",
+     "code": "e \"Inside.\""
+    },
+    {
+     "label": "chapter",
+     "say": {
+      "who": "e",
+      "what": "Hidden."
+     },
+     "id": "chapter_aa479c12",
+     "code": "e \"Hidden.\""
+    }
+   ],
+   "v3_exclusions": {},
+   "v2_exclusions": {
+    "unsupported_label": 2,
+    "say_without_label": 2
+   },
+   "v2_dialogue": [
+    0
+   ]
+  },
+  {
+   "name": "private_call_from_names_keep_the_label",
+   "note": "match_logical_word munges only a word-initial __ (to _m1_<file>__...); names beginning with _ set only the alternate. Other names stay excluded.",
+   "source": [
+    "label start:",
+    "    e \"First.\"",
+    "    call sub from __private_call",
+    "    e \"Munged alternate.\"",
+    "    call sub from _inner__name",
+    "    e \"Inner alternate.\"",
+    "    call sub from plain__name",
+    "    e \"Excluded.\"",
+    "label sub:",
+    "    return"
+   ],
+   "blocks": [
+    {
+     "label": "start",
+     "say": {
+      "who": "e",
+      "what": "First."
+     },
+     "id": "start_efc3ea2d",
+     "code": "e \"First.\""
+    },
+    {
+     "label": "start",
+     "say": {
+      "who": "e",
+      "what": "Munged alternate."
+     },
+     "id": "start_b77b3a97",
+     "code": "e \"Munged alternate.\""
+    },
+    {
+     "label": "start",
+     "say": {
+      "who": "e",
+      "what": "Inner alternate."
+     },
+     "id": "start_fd431994",
+     "code": "e \"Inner alternate.\""
+    }
+   ],
+   "v3_exclusions": {
+    "private_name_munging": 1,
+    "say_without_label": 1
+   },
+   "v2_exclusions": {
+    "private_name_munging": 3,
+    "say_without_label": 3
+   },
+   "v2_dialogue": [
+    0
+   ]
+  },
+  {
+   "name": "python_block_docstrings_are_ignored_evidence",
+   "note": "Opaque literals in Python blocks are not reader scope; an opaque _() argument remains missing coverage.",
+   "source": [
+    "init python:",
+    "    def helper():",
+    "        \"\"\"Docstring.\"\"\"",
+    "        return 1",
+    "    key = _(\"\"\"Opaque key.\"\"\")",
+    "label start:",
+    "    e \"Hi.\""
+   ],
+   "blocks": [
+    {
+     "label": "start",
+     "say": {
+      "who": "e",
+      "what": "Hi."
+     },
+     "id": "start_bd01b74b",
+     "code": "e \"Hi.\""
+    }
+   ],
+   "v3_exclusions": {
+    "python_opaque_literal": 1,
+    "multiline_or_backtick_literal": 1
+   },
+   "v2_exclusions": {
+    "multiline_or_backtick_literal": 2
+   },
+   "v2_dialogue": [
+    0
+   ]
+  },
+  {
+   "name": "engine_scanned_translation_calls_stay_coverage_gaps",
+   "note": "scanstrings.STRING_RE also scans __(), _p(), u-prefixed and concatenated literals; opaque literals there stay missing coverage, other opaque literals in Python are ignored evidence.",
+   "source": [
+    "init python:",
+    "    a = __(\"\"\"Shown text.\"\"\")",
+    "    b = _p(\"\"\"Para text.\"\"\")",
+    "    c = _(u\"\"\"U text.\"\"\")",
+    "    d = _(\"Plain \" \"\"\"two.\"\"\")",
+    "    f = helper(\"\"\"Not scanned.\"\"\")",
+    "label start:",
+    "    $ g = _p(\"\"\"Inline.\"\"\")",
+    "    e \"Hi.\""
+   ],
+   "blocks": [
+    {
+     "label": "start",
+     "say": {
+      "who": "e",
+      "what": "Hi."
+     },
+     "id": "start_bd01b74b",
+     "code": "e \"Hi.\""
+    }
+   ],
+   "v3_exclusions": {
+    "python_opaque_literal": 1,
+    "multiline_or_backtick_literal": 5
+   },
+   "v2_exclusions": {
+    "multiline_or_backtick_literal": 6
+   },
+   "v2_dialogue": [
+    0
+   ]
+  }
+ ]
+}

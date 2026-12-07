@@ -233,6 +233,28 @@ custom tags; every base unit ID and source hash is kept. The loose-source 8.3.7 
 and the readable SDK sample template folders gain none; their remaining text
 exclusions are other unsupported syntax.
 
+On 7 December 2026, read-only probes compared the original-source reader before and
+after the 250,000-record bounds and `renpy-symbolic-say-v3`; nothing was launched and
+the game folders' inventories were unchanged. Every earlier unit ID and source hash
+was kept for LR2 (93,938 base, 94,374 `renpy-text-v3`), the loose-source 8.3.7 game
+(4,165) and the archived 8.2.1 game (13,615 and 13,627). LR2 gains 19,524 records
+(113,462 base, 113,898 under `renpy-text-v3`, 111,179 dialogue IDs); its unsupported
+say prefixes fall from 19,150 to 0, says without a label from 377 to 0, call-from and
+label exclusions from 48 to 0 and private-name forms from 8 to 1; 248 Python-block
+docstrings become ignored evidence, leaving one multiline literal, 262 say suffixes and
+80 unsupported say literals. The 8.3.7 game gains 2 records (its two prefixes) and the
+8.2.1 game none; 56 of its 58 multiline literals are Python docstrings. One LR2 probe
+took about 45 s with a parent peak of about 0.33 GiB (before: 48 s, 0.29 GiB). A
+throwaway LR2 project with marker candidates approved through the approve-all path
+staged 29 native shards (27.4 MB; 19,115 dotted and 26 indexed speakers) that reparse
+with no exclusions and that the recipient validator accepted in 3.3 s; extraction,
+approval and staging took 75, 118 and 91 s. Its staged manifest is 36.8 MB; the
+additive ZIP, whose manifest is capped at 32 MiB, was refused at the pinned 8.1.2
+build gate, so package size at this scale is unmeasured. A later re-run, after
+opaque literals in `__()`, `_p()` and `u`-prefixed `_()` calls became counted
+exclusions again, kept every unit ID, source hash and exclusion count above for all
+three games (no such literals there).
+
 Ren'Py discovery reports engine hints, input/container kind and bounded static version
 evidence separately from extraction, translation, export and installation support.
 Mixed-engine auto detection requires an explicit inspection selection; this grants
@@ -334,6 +356,35 @@ project was activated. Reported omissions include 249 multiline/backtick literal
 prefixes, 377 says without a usable label, eight private-name forms and unsupported
 call/label mappings. These counts describe excluded syntax occurrences, not unique
 missing translations or a full-game coverage percentage.
+
+On 7 December 2026, a copy of an extraction-only LR2 project (94,374 records,
+`renpy-text-v3`) measured translation memory reuse without a model; nothing was
+launched and the game folder was not written. Exact source text repeats in 12,150
+groups (22,754 repeats); the default key matched 0 keys. The statement key, which
+adds the recorded speaker, groups 12,080 keys of 34,504 records with 50 distinct
+speakers, so a bulk job with one record per key sends 71,950 requests instead of
+94,374 (22,424 fewer). A synthetic job (fixed non-model replies) for the 12,080
+representatives offered 17,960 unapproved candidates; the other 4,464 records stayed
+pending because their representative's synthetic reply had warnings. No record was
+approved. Planning took 2.7 s and the strict preview 1.9 s; the synthetic job with its
+offer took 41.5 s.
+
+On 7 December 2026, a throwaway LR2 project (113,898 records, `renpy-text-v3`) checked
+fixed control markers; nothing was launched, approved or written under the game folder.
+The detector read all 877 hash-verified snapshot members in 5.1 s and proposed 10
+literals; the two the game's menu code tests ranked second and third: a
+disabled-choice suffix (8 code uses with `in` and `replace`, 355 records, 348 ending
+with it, suggested role suffix) and a tooltip separator (12 uses including `split`, 21
+records, suggested role separator). The other 8 proposals were plain words; the detector now proposes only
+literals with a symbol. With those two markers saved, the 376 marker records were
+translated through a reviewed 200-record pilot and a 176-record bulk job on the user's
+llama.cpp server (12 parallel requests, adaptive reasoning, no glossary or style;
+259 s and 215 s). 370 were accepted and none of them altered a marker (independent
+count, suffix and order check); 22 attempts were refused as `control_marker_error` and
+retried, 5 as `protected_content_error`. Six records whose markers end the string
+failed all three attempts and stayed untranslated: a replay showed the model moving the
+Turkish final verb after the masked suffix. Without the policy an earlier pilot had
+translated the marker in 19 of 19 menu choices.
 
 An earlier Ren'Py expansion regression run passed Ruff, mypy, 880 Python tests (one skipped)
 and the relevant synthetic C# suites. The eight guides and public document links

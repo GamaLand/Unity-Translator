@@ -146,6 +146,11 @@ class PolicyPayload(TypedDict):
     styles: dict[str, Any]
 
 
+class ControlMarkerPayload(TypedDict, total=False):
+    markers: Required[list[dict[str, Any]]]
+    request_token: Any
+
+
 class EditPayload(TypedDict):
     unit_id: str
     version: int
@@ -179,6 +184,8 @@ class TranslationMemoryPayload(Identified, total=False):
     include_translated: bool
     # The selected generation profile; model translations count as donors only with it.
     profile: dict[str, Any] | None
+    # Key Ren'Py statements by kind and speaker instead of their block context.
+    statement_keys: bool
     token: str
     user_action: bool
 
@@ -235,6 +242,9 @@ class JobPayload(TypedDict, total=False):
     approved_candidates: bool
     records: list[dict[str, Any]]
     project_id: str
+    # Bulk only: send one record per memory key (the plan of bulk_job_preview).
+    memory_representatives: bool
+    plan_token: str
 
 
 class RunPayload(TypedDict, total=False):

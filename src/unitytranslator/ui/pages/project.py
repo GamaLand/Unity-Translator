@@ -45,6 +45,7 @@ class ProjectController(PageController):
         window.approve_all_token = None
         window.approve_all_button.setEnabled(True)
         window.bulk_readiness_token = None
+        window.bulk_plan_token = None
         window.matching_review_token = None
         window.translation_memory_token = None
         window.bulk_review_button.setEnabled(True)

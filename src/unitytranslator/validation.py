@@ -9,6 +9,14 @@ from uuid import uuid4
 
 from pydantic import BaseModel, ConfigDict, StrictStr
 
+from unitytranslator.control_markers import (
+    CONTROL_MARKER_ISSUE,
+    ControlMarker,
+    ControlMarkerError,
+)
+from unitytranslator.control_markers import issues as control_marker_issues
+from unitytranslator.control_markers import mismatch as control_marker_mismatch
+from unitytranslator.control_markers import occurrences as control_marker_occurrences
 from unitytranslator.glossary_match import letter_fold
 from unitytranslator.json_boundary import strict_json
 from unitytranslator.language import language_fold, turkish_lower
@@ -19,7 +27,6 @@ from unitytranslator.renpy_format import (
     rule_options,
 )
 from unitytranslator.renpy_format import format_matches as renpy_format_matches
-from unitytranslator.renpy_format import tokens as renpy_tokens
 from unitytranslator.renpy_format import visible_text as renpy_visible_text
 
 PARAMETER = r"\{\[[A-Za-z_0-9]+\]\}|\{[0-9]+:[fF][0-9]{1,2}\}|\{[A-Za-z_0-9]+\}"
@@ -341,6 +348,9 @@ ISSUE_LABELS = {
     "plural_content_review": "Çoğul dallarını ve 0/1/2 değerlerini inceleyin",
     "plural_structure_mismatch": "Çoğul dalları veya dal sırası eşleşmiyor",
     "length_ratio_review": "Çeviri, kategorisine göre kaynaktan çok uzun olabilir: inceleyin",
+    CONTROL_MARKER_ISSUE: "A fixed control marker was changed, moved, removed or added",
+    "control_marker_error": "Model response changed, moved, removed or added a fixed control "
+    "marker",
 }
 
 
@@ -587,13 +597,21 @@ class MaskedText:
     text: str
     replacements: dict[str, str]
     rules: str = PROTECTED_FORMAT_VERSION
+    # Fixed control markers of the project policy and the protection markers masking them.
+    markers: tuple[ControlMarker, ...] = ()
+    control: frozenset[str] = frozenset()
 
     def restore(self, translated: str) -> str:
         if self.rules not in (PROTECTED_FORMAT_VERSION, LITERAL_LINE_FORMAT, *RENPY_FORMATS):
             raise ValueError("Unknown source format rules.")
         if self.rules in RENPY_FORMATS:
             options = rule_options(self.rules)
-            if Counter(MARKER.findall(translated)) != Counter(self.replacements.keys()):
+            found = Counter(MARKER.findall(translated))
+            if found != Counter(self.replacements.keys()):
+                if any(found[marker] != 1 for marker in self.control):
+                    raise ControlMarkerError(
+                        "A fixed control marker was changed, moved, removed or added."
+                    )
                 raise ValueError("Missing, duplicate or damaged Ren'Py protection marker.")
             for marker, original in self.replacements.items():
                 translated = translated.replace(marker, original)
@@ -602,6 +620,12 @@ class MaskedText:
                 source = source.replace(marker, original)
             if not renpy_format_matches(source, translated, **options):
                 raise ValueError("Ren'Py interpolation, tag, escape or format tokens changed.")
+            if self.markers and control_marker_mismatch(
+                source, translated, self.rules, self.markers,
+            ):
+                raise ControlMarkerError(
+                    "A fixed control marker was changed, moved, removed or added."
+                )
             return translated
         if self.rules == LITERAL_LINE_FORMAT:
             if not literal_line_valid(translated) or "__UT_" in translated:
@@ -622,19 +646,34 @@ class MaskedText:
         return translated
 
 
-def mask(text: str, *, rules: str = PROTECTED_FORMAT_VERSION) -> MaskedText:
+def mask(
+    text: str, *, rules: str = PROTECTED_FORMAT_VERSION,
+    markers: tuple[ControlMarker, ...] = (),
+) -> MaskedText:
+    """Mask protected tokens; Ren'Py rules also mask the policy's fixed control markers."""
     if rules in RENPY_FORMATS:
         prefix = uuid4().hex[:8]
         renpy_replacements: dict[str, str] = {}
+        control: set[str] = set()
         output: list[str] = []
         cursor = 0
-        for token in renpy_tokens(text, **rule_options(rules)):
+        found, tokens = control_marker_occurrences(text, rules, markers)
+        spans = sorted(
+            [(token.start, token.end, token.text, False) for token in tokens]
+            + [(item.start, item.end, item.literal, True) for item in found]
+        )
+        for start, end, value, is_control in spans:
             marker = f"__UT_{prefix}_{len(renpy_replacements)}__"
-            renpy_replacements[marker] = token.text
-            output.extend((text[cursor:token.start], marker))
-            cursor = token.end
+            renpy_replacements[marker] = value
+            if is_control:
+                control.add(marker)
+            output.extend((text[cursor:start], marker))
+            cursor = end
         output.append(text[cursor:])
-        return MaskedText("".join(output), renpy_replacements, rules)
+        return MaskedText(
+            "".join(output), renpy_replacements, rules,
+            markers, frozenset(control),
+        )
     if rules == LITERAL_LINE_FORMAT:
         if not literal_line_valid(text) or "__UT_" in text:
             raise ValueError("Unsupported literal source line.")
@@ -744,15 +783,20 @@ def review_issues(
 
 
 def format_issues(
-    source: str, translated: str, *, rules: str = PROTECTED_FORMAT_VERSION
+    source: str, translated: str, *, rules: str = PROTECTED_FORMAT_VERSION,
+    markers: tuple[ControlMarker, ...] = (),
 ) -> list[str]:
+    """Hard format issues; ``markers`` adds the project's fixed control markers.
+
+    Control markers apply to Ren'Py rules only; without markers the result is unchanged.
+    """
     if rules in RENPY_FORMATS:
         try:
-            return [] if renpy_format_matches(
-                source, translated, **rule_options(rules)
-            ) else ["protected_content_mismatch"]
+            if not renpy_format_matches(source, translated, **rule_options(rules)):
+                return ["protected_content_mismatch"]
         except ValueError:
             return ["unsupported_or_unbalanced_format"]
+        return control_marker_issues(source, translated, rules, markers)
     if rules == LITERAL_LINE_FORMAT:
         return [] if literal_line_valid(source) and literal_line_valid(translated) else [
             "literal_line_structure_mismatch"

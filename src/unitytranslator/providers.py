@@ -13,6 +13,7 @@ from urllib.parse import urlsplit
 
 import httpx
 
+from unitytranslator.control_markers import CONTROL_MARKER_ERROR, ControlMarker, ControlMarkerError
 from unitytranslator.diagnostics import Diagnostic
 from unitytranslator.renpy_format import RENPY_FORMATS
 from unitytranslator.validation import (
@@ -408,7 +409,12 @@ class LocalProvider:
         format_rules: str = PROTECTED_FORMAT_VERSION,
         reasoning_effort: str = "default",
         dialogue_context: dict[str, Any] | None = None,
+        control_markers: tuple[ControlMarker, ...] = (),
     ) -> dict[str, Any]:
+        """Translate one record; ``control_markers`` are masked and verified exactly.
+
+        Fixed control markers apply to Ren'Py rules only (see control_markers).
+        """
         if prompt_version not in ("sample-v1", "translate-v1"):
             raise ProviderError("unsupported_option", "The prompt version is not supported.")
         if reasoning_effort not in REASONING_MODES or not reasoning_supported(
@@ -422,7 +428,11 @@ class LocalProvider:
             if format_rules == "literal-lines-v1" or format_rules in RENPY_FORMATS
             else plural_branches(text)
         )
-        protected = {form: mask(branch, rules=format_rules) for form, branch in branches.items()}
+        markers = control_markers if format_rules in RENPY_FORMATS else ()
+        protected = {
+            form: mask(branch, rules=format_rules, markers=markers)
+            for form, branch in branches.items()
+        }
         ids = {
             form: request_id if len(branches) == 1 else request_id + ":" + form for form in branches
         }
@@ -647,6 +657,12 @@ class LocalProvider:
             translated = join_plural_branches(
                 {form: item.restore(candidates[ids[form]]) for form, item in protected.items()}
             )
+        except ControlMarkerError as exc:
+            raise ProviderError(
+                CONTROL_MARKER_ERROR,
+                "The model response changed, moved, removed or added a fixed control marker.",
+                diagnostics,
+            ) from exc
         except ValueError as exc:
             raise ProviderError(
                 "protected_content_error",

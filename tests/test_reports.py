@@ -19,12 +19,15 @@ def test_estimate_does_not_extrapolate_unmeasured_strata(tmp_path: Path) -> None
         repo.ingest([draft(), replace(draft("Other/key"), category="Other")], {})
         job = JobStore(repo).create(["UI/start"], profile())
         asyncio.run(TranslationJobService(repo, lambda _: FakeProvider()).run(job))
+        repo.db.execute("UPDATE translation_runs SET elapsed_seconds=2.0 WHERE job_id=?", (job,))
         report = job_report(repo, job)
         estimate = report["project_time_estimate"]
         assert estimate["covered_records"] == 1
         assert estimate["unmeasured_records"] == 1
         assert estimate["complete_project_estimate"] is False
         assert estimate["human_review_seconds"] is None
+        # Every active record (10 characters) at the job's 5 characters per 2 s.
+        assert estimate["wall_clock_seconds"] == 4
 
 
 def test_new_quality_audit_does_not_rewrite_legacy_candidate_or_human_approval(

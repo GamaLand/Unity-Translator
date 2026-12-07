@@ -13,12 +13,19 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
+from unitytranslator.control_markers import (
+    CONTROL_MARKER_ISSUE,
+    ControlMarker,
+    mismatch,
+    parse_policy,
+)
 from unitytranslator.domain import OperationCancelled, TextUnitDraft
 from unitytranslator.filesystem import ProjectPaths, checked_path
 from unitytranslator.language import normalize_language, turkish_lower
 from unitytranslator.renpy_format import (
     RENPY_DESCRIPTOR_FORMATS,
     RENPY_FORMAT,
+    RENPY_FORMATS,
     RENPY_STRING_FORMAT,
     RENPY_TAG_FORMAT,
     unit_rules,
@@ -41,6 +48,9 @@ MIGRATIONS = tuple((version, version + 1) for version in range(1, LATEST_SCHEMA)
 
 # Translation memory candidates are stored with origin 'import' and this origin detail.
 MEMORY_ORIGIN_DETAIL = "translation_memory"
+# project_settings key of the active fixed control marker policy version; each version's
+# immutable document is stored under CONTROL_MARKERS_SETTING + ":" + version.
+CONTROL_MARKERS_SETTING = "control_markers"
 
 
 def is_memory_metadata(metadata: Any) -> bool:
@@ -132,6 +142,7 @@ class ProjectRepository:
     ):
         self.paths = paths
         self.operation_cancelled: Callable[[], bool] = lambda: False
+        self._control_markers: tuple[str, tuple[ControlMarker, ...]] | None = None
         self.lock = ProjectLock(paths)
         self.connection: sqlite3.Connection | None = None
         try:
@@ -669,7 +680,13 @@ class ProjectRepository:
         result = [
             {**dict(row), "format_rules": self.format_rules(row["unit_id"])} for row in rows
         ]
+        markers = self.control_markers()
         for item in result:
+            if markers and item["translation"] and mismatch(
+                item["source_text"], item["translation"], item["format_rules"], markers,
+            ):
+                # Stored issues predate the policy; review shows and skips this row.
+                item["control_marker_mismatch"] = True
             if item["translation_origin"] == "import":
                 metadata = json.loads(self.db.execute(
                     "SELECT metadata_json FROM translation_revisions WHERE id=?",
@@ -693,6 +710,30 @@ class ProjectRepository:
         if row is None:
             return PROTECTED_FORMAT_VERSION
         return descriptor_format_rules(row[0], str(row[1]))
+
+    def control_marker_version(self) -> str | None:
+        """The active fixed control marker policy version; None keeps legacy behaviour."""
+        row = self.db.execute(
+            "SELECT value FROM project_settings WHERE key=?", (CONTROL_MARKERS_SETTING,)
+        ).fetchone()
+        return str(row[0]) if row is not None else None
+
+    def control_markers(self, version: str | None = None) -> tuple[ControlMarker, ...]:
+        """Markers of ``version`` (default: the active one); empty without a policy."""
+        version = version if version is not None else self.control_marker_version()
+        if version is None:
+            return ()
+        if self._control_markers is not None and self._control_markers[0] == version:
+            return self._control_markers[1]
+        row = self.db.execute(
+            "SELECT value FROM project_settings WHERE key=?",
+            (CONTROL_MARKERS_SETTING + ":" + version,),
+        ).fetchone()
+        if row is None:
+            raise ValueError("The pinned control marker version was not found.")
+        markers = parse_policy(json.loads(row[0]))
+        self._control_markers = (version, markers)
+        return markers
 
     def renpy_format_rules(self) -> str | None:
         """The single text rule of this project's Ren'Py sources, if any exist."""
@@ -743,7 +784,15 @@ class ProjectRepository:
             source = db.execute(
                 "SELECT source_text FROM source_revisions WHERE id=?", (row["source_revision"],)
             ).fetchone()[0]
-            if not text.strip() or format_issues(source, text, rules=self.format_rules(unit_id)):
+            hard = format_issues(
+                source, text, rules=self.format_rules(unit_id), markers=self.control_markers(),
+            ) if text.strip() else ["empty"]
+            if hard == [CONTROL_MARKER_ISSUE]:
+                raise ValueError(
+                    "The edit changes a fixed control marker; keep each marker exactly as in "
+                    "the source. The existing translation was preserved."
+                )
+            if hard:
                 raise ValueError(
                     "The edit failed the protected format check; the existing translation was "
                     "preserved."
@@ -760,11 +809,16 @@ class ProjectRepository:
         metadata: dict[str, Any],
     ) -> tuple[str, dict[str, Any]]:
         """Return the content-addressed translation revision ID and its stored metadata."""
+        rules = self.format_rules(unit_id)
         metadata = {
             **metadata,
             "review_checks_version": REVIEW_CHECKS_VERSION,
-            "protected_format_version": self.format_rules(unit_id),
+            "protected_format_version": rules,
         }
+        markers = self.control_marker_version()
+        if markers is not None and rules in RENPY_FORMATS:
+            # Only projects with a control marker policy record it; others are unchanged.
+            metadata["control_markers_version"] = markers
         identity = {
             "source_revision": source_revision,
             "language": self.target_language,
@@ -839,7 +893,9 @@ class ProjectRepository:
     ) -> tuple[list[str], list[str]]:
         """Return the protected-format issues and every stored issue of one candidate."""
         rules = self.format_rules(unit_id)
-        hard_issues = format_issues(source_text, text, rules=rules)
+        hard_issues = format_issues(
+            source_text, text, rules=rules, markers=self.control_markers(),
+        )
         return hard_issues, sorted(set(
             issues + hard_issues + review_issues(
                 source_text, text, source_language=source_language,
@@ -908,7 +964,16 @@ class ProjectRepository:
                 "WHERE s.id=? AND t.id=?", (row["source_revision"], row["translation_revision"]),
             ).fetchone()
             # A rule upgrade can make an older candidate invalid; never approve it.
-            if format_issues(texts[0], texts[1], rules=self.format_rules(unit_id)):
+            hard = format_issues(
+                texts[0], texts[1], rules=self.format_rules(unit_id),
+                markers=self.control_markers(),
+            )
+            if hard == [CONTROL_MARKER_ISSUE]:
+                raise ValueError(
+                    "The current translation changes a fixed control marker and cannot be "
+                    "approved."
+                )
+            if hard:
                 raise ValueError("The current translation fails its protected format rules.")
             impact = db.execute(
                 "SELECT 1 FROM policy_impacts WHERE unit_id=?", (unit_id,)
@@ -930,6 +995,9 @@ class ProjectRepository:
                                 "translation_revision": row["translation_revision"],
                                 "glossary_version": policies.get("glossary"),
                                 "style_version": policies.get("style"),
+                                **({"control_markers_version": policies[
+                                    CONTROL_MARKERS_SETTING
+                                ]} if CONTROL_MARKERS_SETTING in policies else {}),
                             }
                         ),
                     ),
@@ -996,7 +1064,8 @@ class ProjectRepository:
                     "Replacing approved text requires an explicit candidate selection."
                 )
             if not candidate["text"].strip() or format_issues(
-                candidate["source_text"], candidate["text"], rules=self.format_rules(unit_id)
+                candidate["source_text"], candidate["text"], rules=self.format_rules(unit_id),
+                markers=self.control_markers(),
             ):
                 raise ValueError(
                     "The candidate failed the protected format check; the existing text was "

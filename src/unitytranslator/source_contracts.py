@@ -91,6 +91,9 @@ class ReaderContext:
     cancelled: Callable[[], bool] = field(default=lambda: False, repr=False, compare=False)
     # The project's Ren'Py text rule; renpy-text-v3 makes readers accept custom tags.
     text_rules: str = ""
+    # The symbolic-say grammar an original-source reader applies. Empty selects the
+    # current grammar (new extractions); export passes the grammar its snapshot recorded.
+    say_syntax: str = ""
 
 
 @dataclass(frozen=True)

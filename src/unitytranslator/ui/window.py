@@ -94,9 +94,11 @@ from unitytranslator.ui.pages import STOP, CompletionRegistry, Page
 from unitytranslator.ui.text_editor import DataTextEdit
 from unitytranslator.ui.theme import apply_theme
 from unitytranslator.ui.translation_memory import (
+    RepresentativeJobDialog,
     TranslationMemoryOptionsDialog,
     details_text,
     memory_note,
+    memory_offer_text,
     memory_scope_note,
     revision_note,
     revision_origin,
@@ -126,6 +128,18 @@ JOB_STATUS = {
     "cancelled": tr("Cancelled"),
     "failed": tr("Failed"),
 }
+
+
+def control_marker_evidence(value: dict[str, Any]) -> str:
+    """One line of detector evidence; markers loaded from the project have none."""
+    if "records" not in value:
+        return tr("Saved marker")
+    uses = ", ".join(f"{name} {count}" for name, count in value.get("uses", {}).items())
+    return tr(
+        '"{p0}" · {p1} records ({p2} at the end) · code: {p3}',
+        p0=value["literal"], p1=f"{value['records']}", p2=f"{value['suffix_records']}",
+        p3=uses,
+    )
 
 
 class ReviewModel(QAbstractTableModel):
@@ -163,9 +177,14 @@ class ReviewModel(QAbstractTableModel):
                 return STATUS.get(value, value)
             if key == "issues_json":
                 # Local reviewer codes of the current revision follow the automated checks.
+                row = self.rows[index.row()]
                 return "; ".join(
                     [issue_label(code) for code in json.loads(value or "[]")]
-                    + code_labels(self.rows[index.row()].get("local_reviews") or [])
+                    + (
+                        [issue_label("control_marker_mismatch")]
+                        if row.get("control_marker_mismatch") else []
+                    )
+                    + code_labels(row.get("local_reviews") or [])
                 )
             return str(value)[:180].replace("\n", " ↵ ")
         return None
@@ -741,6 +760,7 @@ class MainWindow(QMainWindow):
         self.bulk_readiness_token = None
         self.reviewed_pilot_id = None
         self.pilot_profile_token = None
+        self.bulk_plan_token: str | None = None
         self.page_token = None
         self.editor_loading = False
         self.draft_deferred = None
@@ -1134,6 +1154,7 @@ class MainWindow(QMainWindow):
         row.addWidget(add)
         row.addWidget(remove)
         terms.addLayout(row)
+        page_layout = layout
         layout = self.section(layout, tr("Style and policy"))
         layout.addWidget(
             QLabel(tr("Category style (the default rule applies to other categories)"))
@@ -1177,6 +1198,102 @@ class MainWindow(QMainWindow):
             lambda: self.submit_translation("create_affected_job", {"profile": self.profile()})
         )
         layout.addWidget(self.affected_job_button)
+        self.control_marker_section(page_layout)
+
+    def control_marker_section(self, page_layout):
+        layout = self.section(page_layout, tr("Fixed control markers"))
+        note = QLabel(tr(
+            "Some games test displayed text for a fixed literal, for example a menu choice "
+            "that ends with ' (disabled)'. Listed markers are kept exactly: the model sees "
+            "them as protected tokens, translations that change, move, remove or add one are "
+            "refused, and the text around a separator stays translatable. Applies to Ren'Py "
+            "records. Saving changes the pilot identity: a new reviewed pilot is needed."
+        ))
+        note.setWordWrap(True)
+        layout.addWidget(note)
+        self.control_marker_table = QTableWidget(0, 3)
+        self.control_marker_table.setHorizontalHeaderLabels(
+            [tr("Exact marker text"), tr("Role"), tr("Static evidence")]
+        )
+        self.control_marker_table.horizontalHeader().setSectionResizeMode(
+            QHeaderView.ResizeMode.Stretch
+        )
+        self.control_marker_table.setMinimumHeight(120)
+        layout.addWidget(self.control_marker_table)
+        row = QHBoxLayout()
+        detect = QPushButton(tr("Find candidates in verified sources"))
+        detect.setToolTip(tr(
+            "Reads the stored, hash-verified script snapshot without running it and lists "
+            "literals the game's code tests with in, split, replace and similar methods "
+            "that also occur in translatable records. Nothing is saved until you save."
+        ))
+        detect.clicked.connect(lambda: self.bridge.submit("control_marker_candidates", {}))
+        add = QPushButton(tr("Add marker"))
+        add.clicked.connect(lambda: self.add_control_marker())
+        remove = QPushButton(tr("Remove selected marker"))
+        remove.clicked.connect(
+            lambda: (
+                self.control_marker_table.removeRow(self.control_marker_table.currentRow())
+                if self.control_marker_table.currentRow() >= 0
+                else None
+            )
+        )
+        save = QPushButton(tr("Save control markers"))
+        save.clicked.connect(self.save_control_markers)
+        for button in (detect, add, remove, save):
+            row.addWidget(button)
+        layout.addLayout(row)
+        self.control_marker_state = QLabel(tr("No control markers are active."))
+        self.control_marker_state.setWordWrap(True)
+        layout.addWidget(self.control_marker_state)
+
+    def add_control_marker(self, value: dict[str, Any] | None = None) -> None:
+        value = value or {}
+        row = self.control_marker_table.rowCount()
+        self.control_marker_table.insertRow(row)
+        self.control_marker_table.setItem(row, 0, QTableWidgetItem(value.get("literal") or ""))
+        combo = QComboBox()
+        combo.addItem(tr("Suffix: kept at the end where the source ends with it"), "suffix")
+        combo.addItem(tr("Separator: text on both sides stays translatable"), "separator")
+        combo.setCurrentIndex(1 if value.get("role") == "separator" else 0)
+        self.control_marker_table.setCellWidget(row, 1, combo)
+        evidence = QTableWidgetItem(control_marker_evidence(value))
+        evidence.setFlags(evidence.flags() & ~Qt.ItemFlag.ItemIsEditable)
+        evidence.setToolTip("\n".join(
+            f"{item['file']}:{item['line']} ({item['use']})"
+            for item in value.get("evidence") or []
+        ))
+        self.control_marker_table.setItem(row, 2, evidence)
+
+    def control_marker_rows(self) -> list[dict[str, Any]]:
+        markers = []
+        for row in range(self.control_marker_table.rowCount()):
+            role = cast(QComboBox, self.control_marker_table.cellWidget(row, 1))
+            literal = table_item(self.control_marker_table, row, 0).text()
+            if literal:
+                markers.append({"literal": literal, "role": role.currentData()})
+        return markers
+
+    def save_control_markers(self) -> None:
+        self.bridge.submit("set_control_markers", {"markers": self.control_marker_rows()})
+
+    def show_control_marker_candidates(self, result: dict[str, Any]) -> None:
+        present = {item["literal"] for item in self.control_marker_rows()}
+        added = 0
+        for candidate in result["candidates"]:
+            if candidate["literal"] not in present:
+                self.add_control_marker(candidate)
+                added += 1
+        QMessageBox.information(
+            self,
+            tr("Fixed control markers"),
+            tr(
+                "{p0} candidates found in {p1} verified script files; {p2} were added to the "
+                "table. Check the evidence and records of each row, remove rows that are not "
+                "control markers, then save. Nothing has been saved yet.",
+                p0=f"{len(result['candidates'])}", p1=f"{result['members']}", p2=f"{added}",
+            ),
+        )
 
     def translation_tab(self):
         layout = self.tab(tr("5 · Translate"))
@@ -1269,11 +1386,7 @@ class MainWindow(QMainWindow):
         layout.addWidget(report)
         self.bulk_button = QPushButton(tr("Start bulk translation of pending records"))
         self.bulk_button.setEnabled(False)
-        self.bulk_button.clicked.connect(
-            lambda: self.submit_translation(
-                "create_job", {"kind": "bulk", "profile": self.profile()},
-            )
-        )
+        self.bulk_button.clicked.connect(self.preview_bulk_job)
         layout.addWidget(self.bulk_button)
         layout.addStretch()
 
@@ -2002,6 +2115,29 @@ class MainWindow(QMainWindow):
             ))
             self.job_status.setText(tr("Preparing representative records; no model request yet."))
 
+    def preview_bulk_job(self) -> None:
+        """Count repeated pending records before a bulk job; nothing is written."""
+        if self.job_preparing or self.closing or not self.project_open:
+            return
+        self.bulk_button.setEnabled(False)
+        self.bulk_plan_token = uuid4().hex
+        self.bridge.submit("bulk_job_preview", {
+            "project_id": self.current_project_id, "request_token": self.bulk_plan_token,
+        })
+
+    def confirm_bulk_job(self, plan: dict[str, Any]) -> None:
+        """Create the bulk job, sending repeated records only if the user chooses so."""
+        self.bulk_plan_token = None
+        data: dict[str, Any] = {"kind": "bulk", "profile": self.profile()}
+        if plan["deferred"]:
+            dialog = RepresentativeJobDialog(plan, self)
+            if not dialog.exec():
+                self.schedule_bulk_readiness()
+                return
+            if dialog.representatives.isChecked():
+                data |= {"memory_representatives": True, "plan_token": plan["token"]}
+        self.submit_translation("create_job", data)
+
     def submit_translation(self, command, data):
         if self.job_preparing or self.closing:
             return
@@ -2401,6 +2537,7 @@ class MainWindow(QMainWindow):
             "request_token": self.translation_memory_token,
             "include_translated": dialog.include_translated.isChecked(),
             "profile": self.profile() if dialog.model_donors.isChecked() else None,
+            "statement_keys": dialog.statement_keys.isChecked(),
         })
 
     def confirm_translation_memory(self, result: dict[str, Any]) -> None:
@@ -2508,6 +2645,7 @@ class MainWindow(QMainWindow):
                 row["status"] not in ("translated", "needs_review")
                 or not row["translation"]
                 or row.get("editor_draft")
+                or row.get("control_marker_mismatch")
                 or (draft and (draft["revision"] or self.drafts.dirty(draft)))
                 or format_issues(
                     row["source_text"], row["translation"],
@@ -2738,9 +2876,10 @@ class MainWindow(QMainWindow):
             + " · "
             + remaining
             + tr(
-                "\nMeasurements are single-request equivalents; actual time "
-                "differs with parallel requests."
+                "\nSpeed and remaining time use wall-clock time while requests ran; "
+                "parallel requests count once and paused time is not counted."
             )
+            + memory_offer_text(result.get("memory_offer"), result.get("status"))
         )
         reason = result.get("pause_reason")
         if reason and reason != "user":
@@ -2792,6 +2931,9 @@ class MainWindow(QMainWindow):
         if command in ("translation_memory_preview", "translation_memory_apply"):
             self.bulk_review_button.setEnabled(True)
             self.translation_memory_token = None
+        if command == "bulk_job_preview":
+            self.bulk_plan_token = None
+            self.schedule_bulk_readiness()
         if command in ("local_review_preview", "local_review_run"):
             self.set_local_review_running(False)
             self.local_review_token = None

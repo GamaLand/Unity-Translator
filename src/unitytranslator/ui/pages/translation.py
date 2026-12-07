@@ -13,6 +13,7 @@ class TranslationController(PageController):
 
     COMMANDS = {
         "bulk_readiness": "bulk_readiness",
+        "bulk_job_preview": "bulk_plan",
         "use_pilot_profile": "pilot_profile_used",
         "create_job": "job_created",
         "create_affected_job": "job_created",
@@ -56,7 +57,22 @@ class TranslationController(PageController):
             window.bulk_note.setText(tr(
                 "Bulk job unavailable: source records changed after pilot review."
             ))
+        elif result.get("reason") == "control_markers_changed":
+            window.bulk_note.setText(tr(
+                "Bulk job unavailable: fixed control markers changed after pilot review; "
+                "run and review a new pilot."
+            ))
         return None
+
+    def bulk_plan(self, command: str, result: Any) -> Completion:
+        window = self.window
+        if (
+            result["project_id"] != window.current_project_id
+            or result["request_token"] != window.bulk_plan_token
+        ):
+            return STOP
+        window.confirm_bulk_job(result)
+        return STOP
 
     def pilot_profile_used(self, command: str, result: Any) -> Completion:
         window = self.window

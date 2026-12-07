@@ -8,10 +8,11 @@ from typing import Any
 from uuid import uuid4
 from weakref import WeakKeyDictionary
 
+from unitytranslator.control_markers import ControlMarker
 from unitytranslator.filesystem import checked_path, hash_file
 from unitytranslator.reader_adapters import BUILTIN_READERS, result_from_report
 from unitytranslator.renpy_format import RENPY_FORMATS, reads_custom_tags, unit_rules
-from unitytranslator.renpy_say import SYNTAX_VERSION, SayShape
+from unitytranslator.renpy_say import SYNTAX_V2, SYNTAX_VERSION, SayShape, valid_syntax
 from unitytranslator.renpy_templates import (
     MAX_FILE_BYTES,
     MAX_RECORDS,
@@ -77,6 +78,27 @@ def _snapshot_metadata(repo: ProjectRepository, source: SourceDescriptor) -> dic
     return metadata
 
 
+def _stored_syntax(repo: ProjectRepository, source: SourceDescriptor) -> str:
+    """The symbolic-say grammar the current local snapshot was read with.
+
+    Templates and snapshots without the key keep renpy-symbolic-say-v2, so an existing
+    project rereads with its recorded grammar until an explicit re-extraction.
+    """
+    if source.adapter_id != "renpy-scripts":
+        return SYNTAX_V2
+    row = repo.db.execute(
+        "SELECT json_extract(ss.metadata_json,'$.syntax_version'),s.descriptor_json "
+        "FROM snapshot_sources s JOIN source_snapshots ss ON ss.id=s.snapshot_id "
+        "WHERE s.source_id=? ORDER BY ss.created_at DESC,ss.rowid DESC LIMIT 1",
+        (source.logical_id,),
+    ).fetchone()
+    if row is None or row[1] != canonical(asdict(source)):
+        raise ValueError("Native source snapshots are missing or stale; extract locally again.")
+    if row[0] is not None and not isinstance(row[0], str):
+        raise ValueError("Unknown Ren'Py symbolic say grammar version.")
+    return valid_syntax(row[0] or SYNTAX_VERSION)
+
+
 def _with_say_defaults(metadata: dict[str, Any]) -> dict[str, Any]:
     """Compare legacy plain snapshots without rewriting history or granting approvals."""
     return {
@@ -111,7 +133,8 @@ def template_candidate(repo: ProjectRepository, unit_id: str) -> dict[str, Any] 
                 "speaker": entry["speaker"], "slot": entry["slot"], "line": entry["line"],
                 "trusted": False, "target_language_verified": False,
                 "issues": format_issues(
-                    row[1], entry["candidate"], rules=repo.format_rules(unit_id)
+                    row[1], entry["candidate"], rules=repo.format_rules(unit_id),
+                    markers=repo.control_markers(),
                 ),
             }
     return None
@@ -178,6 +201,7 @@ def add_review_context(repo: ProjectRepository, rows: list[dict[str, Any]]) -> N
 def _emit(
     document: TemplateDocument, snapshot: SourceSnapshot, language: str,
     selection: dict[str, dict[str, Any]], global_strings: dict[str, str], emitted: set[str],
+    syntax: str = SYNTAX_V2, markers: tuple[ControlMarker, ...] = (),
 ) -> tuple[list[bytes], dict[str, int]]:
     blocks: dict[str, list[tuple[TemplateRecord, str]]] = {}
     strings = []
@@ -201,11 +225,13 @@ def _emit(
         nonlocal lines, expected, size, string_header
         if expected:
             raw = ("\n".join(lines) + "\n").encode("utf-8")
-            output = parse_template(raw, language, custom_tags=reads_custom_tags(rules))
+            output = parse_template(
+                raw, language, custom_tags=reads_custom_tags(rules), syntax=syntax,
+            )
             actual = [(r.kind, r.block, r.say_shape(), r.source, r.candidate)
                       for r in output.records]
             if output.exclusions or actual != expected or any(
-                format_issues(old, new, rules=unit_rules(rules, kind + "/"))
+                format_issues(old, new, rules=unit_rules(rules, kind + "/"), markers=markers)
                 for kind, _, _, old, new in actual
             ):
                 raise ValueError("Generated native file failed its fixed-grammar round trip.")
@@ -293,11 +319,14 @@ def export_native(
         input_language, _, _ = template_files(repo.paths.game, first.source_file)
     if language.casefold() == input_language.casefold():
         raise ValueError("Export requires a different language namespace from the input templates.")
+    # Speakers come only from the snapshot's verified records, read with the grammar
+    # that snapshot recorded; model output supplies quoted literal text only.
+    syntax = _stored_syntax(repo, first)
     # No database transaction is held while the isolated reader runs.
     report = BUILTIN_READERS.select((first.adapter_id,)).probe(
         ReaderContext(
             repo.paths.game, repo.paths.project, repo.source_language,
-            text_rules=first.format_rules,
+            text_rules=first.format_rules, say_syntax=syntax,
         ), first.source_file,
     ).report
     if len({source.format_rules for source in sources}) != 1:
@@ -346,6 +375,7 @@ def export_native(
         ) or len({record["unit_id"] for record in records}) != len(records):
             raise ValueError("Select current approved native translations without duplicates.")
         selection = {}
+        markers = repo.control_markers()
         for frozen in records:
             selected = current.get(frozen["unit_id"])
             if (
@@ -359,6 +389,15 @@ def export_native(
                 )
             ):
                 raise ValueError("Native export approval, revision or protected format changed.")
+            if format_issues(
+                selected["source_text"], selected["translation"],
+                rules=repo.format_rules(selected["unit_id"]), markers=markers,
+            ):
+                # An approval made before the policy cannot carry a broken marker out.
+                raise ValueError(
+                    "An approved translation changes a fixed control marker; review it again "
+                    "before export."
+                )
             selection[selected["unit_id"]] = selected
         documents = []
         global_strings: dict[str, str] = {}
@@ -410,7 +449,8 @@ def export_native(
         total = 0
         for source, snapshot, document in documents:
             payloads, counts = _emit(
-                document, snapshot, language, selection, global_strings, emitted
+                document, snapshot, language, selection, global_strings, emitted, syntax,
+                markers,
             )
             item = {"source": asdict(source), **counts,
                     "approved_records": sum(u.unit_id in selection for u in snapshot.units),
@@ -470,7 +510,7 @@ def export_native(
             "kind": "staged-renpy-native-files",
             "project_id": repo.project_id, "adapter_id": first.adapter_id,
             "parser_version": first.schema_version, "format_rules": first.format_rules,
-            "syntax_version": SYNTAX_VERSION,
+            "syntax_version": syntax,
             "source_language": repo.source_language, "target_language": repo.target_language,
             "language_mapping": {repo.target_language: language},
             "input_template_language": input_language,

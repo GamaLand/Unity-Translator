@@ -29,7 +29,8 @@ def all_approval_preview(repo: ProjectRepository) -> dict[str, Any]:
         "WHERE u.active=1 AND w.status IN ('translated','needs_review') ORDER BY u.unit_id"
     ):
         if not row["text"] or row["has_draft"] or format_issues(
-            row["source_text"], row["text"], rules=repo.format_rules(row["unit_id"])
+            row["source_text"], row["text"], rules=repo.format_rules(row["unit_id"]),
+            markers=repo.control_markers(),
         ):
             excluded += 1
             continue
@@ -82,7 +83,8 @@ def _approve_records(repo: ProjectRepository, records: list[dict[str, Any]]) -> 
                 )
                 or row["text"] is None
                 or format_issues(
-                    row["source_text"], row["text"], rules=repo.format_rules(frozen["unit_id"])
+                    row["source_text"], row["text"], rules=repo.format_rules(frozen["unit_id"]),
+                    markers=repo.control_markers(),
                 )
                 or db.execute(
                     "SELECT 1 FROM editor_drafts WHERE unit_id=?", (frozen["unit_id"],)
@@ -150,6 +152,7 @@ def matching_review_preview(
                 row["translated_source"] == row["source_revision"]
             ) and not format_issues(
                 row["source_text"], text, rules=repo.format_rules(row["unit_id"]),
+                markers=repo.control_markers(),
             )
         else:
             eligible = eligible and row["status"] in (
