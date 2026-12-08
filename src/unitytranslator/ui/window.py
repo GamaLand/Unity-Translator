@@ -113,6 +113,13 @@ from unitytranslator.validation import (
     plural_branches,
 )
 
+# Completed commands that change Ren'Py package route inputs other than the project,
+# language and approval state: native editor drafts, extracted sources and the game build.
+ROUTE_INPUT_COMMANDS = frozenset({
+    "extract", "editor_draft_put", "editor_draft_commit", "editor_draft_discard",
+    "import_apply", "import_restore",
+})
+
 STATUS = {
     "pending": tr("Pending"),
     "processing": tr("Processing"),
@@ -1922,6 +1929,8 @@ class MainWindow(QMainWindow):
         ))
         delivery.addWidget(self.textasset_export_button)
         self.renpy_available = False
+        # The route check parses engine files; it reruns only when its inputs change.
+        self.renpy_route_key: tuple[Any, ...] | None = None
         self.renpy_export_group = QGroupBox(tr("Ren'Py native-file export"))
         native_layout = QVBoxLayout(self.renpy_export_group)
         native_layout.addWidget(QLabel(tr("Ren'Py target language identifier")))
@@ -1930,10 +1939,17 @@ class MainWindow(QMainWindow):
         native_note = QLabel(tr(
             "Enter the Ren'Py identifier for the project's target language, for example turkish. "
             "A language code is not mapped automatically. Native files stay in the project. "
-            "The installation ZIP prepares a separate translated copy."
+            "The installation ZIP adds only approved translation files to the selected game."
         ))
         native_note.setWordWrap(True)
         native_layout.addWidget(native_note)
+        self.renpy_route_label = QLabel()
+        self.renpy_route_label.setWordWrap(True)
+        native_layout.addWidget(self.renpy_route_label)
+        self.renpy_route_timer = QTimer(self)
+        self.renpy_route_timer.setSingleShot(True)
+        self.renpy_route_timer.setInterval(400)
+        self.renpy_route_timer.timeout.connect(self.request_renpy_route)
         self.renpy_export_button = QPushButton(tr("Export approved Ren'Py files"))
         self.renpy_export_button.setEnabled(False)
         self.renpy_export_button.clicked.connect(self.prepare_renpy_export)
@@ -3095,9 +3111,33 @@ class MainWindow(QMainWindow):
         )
 
     def update_renpy_actions(self) -> None:
-        enabled = self.renpy_available and bool(self.renpy_language.text().strip())
+        language = self.renpy_language.text().strip()
+        enabled = self.renpy_available and bool(language)
         self.renpy_export_button.setEnabled(enabled)
         self.renpy_package_button.setEnabled(enabled)
+        # Page loads call this after every edit or approval; the route depends on the
+        # project, the language and whether any approval exists, so repeat loads keep it.
+        # Commands that change other route inputs, and a failed check, clear the key.
+        key = (self.current_project_id, language,
+               (self.project_totals or {}).get("approved", 0) > 0) if enabled else None
+        if key == self.renpy_route_key:
+            return
+        self.renpy_route_key = key
+        self.renpy_route_label.clear()
+        if enabled:
+            self.renpy_route_timer.start()
+        else:
+            self.renpy_route_timer.stop()
+
+    def request_renpy_route(self) -> None:
+        """Ask which package format, runtime family and evidence status the ZIP would use."""
+        language = self.renpy_language.text().strip()
+        if not self.project_open or not self.renpy_available or not language:
+            return
+        self.renpy_route_label.setText(tr("Checking the Ren'Py runtime family…"))
+        self.bridge.submit("renpy_package_route", {
+            "project_id": self.current_project_id, "language": language,
+        })
 
     def prepare_renpy_export(self, checked=False, *, package=False):
         if not self.project_open or self.draft_deferred or not self.renpy_available:
@@ -3145,6 +3185,10 @@ class MainWindow(QMainWindow):
         )
 
     def completed(self, command, result):
+        if command in ROUTE_INPUT_COMMANDS:
+            # These change route inputs outside the route key (drafts, extracted sources,
+            # game build); the next page load checks the route again.
+            self.renpy_route_key = None
         handler = self.page_controllers.handler(command)
         if handler is not None and handler(command, result) is STOP:
             return
@@ -3175,6 +3219,19 @@ class MainWindow(QMainWindow):
         if result.get("kind") == "deployment":
             if result["project_id"] == self.current_project_id:
                 self.installation_state.setText(diagnostic(result["message"]))
+            return
+        if result.get("kind") == "renpy_package":
+            if result["project_id"] == self.current_project_id:
+                stages = {
+                    "approvals": tr("Checking approvals…"),
+                    "engine": tr("Checking the Ren'Py runtime family…"),
+                    "namespace": tr("Checking game scripts and the target language namespace…"),
+                    "native": tr("Preparing approved translation files…"),
+                    "inputs": tr("Binding game scripts and engine files…"),
+                    "zip": tr("Writing the installation ZIP…"),
+                    "verify": tr("Verifying the installation ZIP…"),
+                }
+                self.export_status.setPlainText(stages.get(result["stage"], ""))
             return
         if result.get("kind") == "local_review":
             if result["project_id"] == self.current_project_id:
@@ -3302,6 +3359,17 @@ class MainWindow(QMainWindow):
             self.pilot_profile_token = None
             self.schedule_bulk_readiness()
         message = localize(message)
+        if command == "renpy_package_route":
+            # Background check started by page loads, never by the user: no dialog. A
+            # failed check (for example during extraction) runs again on the next load.
+            self.renpy_route_key = None
+            self.renpy_route_label.setText(
+                tr("Installation ZIP unavailable: {p0}", p0=message)
+            )
+            return
+        if command == "renpy_package":
+            # Replace the last progress stage, which would otherwise read as still running.
+            self.export_status.setPlainText(tr("Installation ZIP unavailable: {p0}", p0=message))
         if command in ("approve_all_preview", "approve_all"):
             self.approve_all_button.setEnabled(True)
             self.approve_all_token = None

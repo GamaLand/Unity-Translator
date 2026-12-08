@@ -2,7 +2,7 @@
 
 from typing import Any
 
-from unitytranslator.ui.i18n import tr
+from unitytranslator.ui.i18n import diagnostic, tr
 from unitytranslator.ui.pages.base import STOP, Completion, PageController
 
 
@@ -15,6 +15,7 @@ class ExportController(PageController):
         "export": "exported",
         "renpy_export": "renpy_exported",
         "renpy_package": "renpy_packaged",
+        "renpy_package_route": "renpy_routed",
         "textasset_export": "textassets_exported",
         "shareable_export": "shareable_exported",
         "runtime_export": "runtime_exported",
@@ -69,12 +70,70 @@ class ExportController(PageController):
         window = self.window
         if result.get("project_id") != window.current_project_id:
             return STOP
-        window.export_status.setPlainText(tr(
-            "Created a Ren'Py ZIP with {records} approved translations. "
-            "Install.cmd adds the patch to the selected game without copying it. ZIP: {path}",
-            records=str(result["records"]), path=result["path"],
-        ))
+        if result.get("package_format") != 4:
+            window.export_status.setPlainText(tr(
+                "Created a Ren'Py ZIP with {records} approved translations. "
+                "Install.cmd adds the patch to the selected game without copying it. ZIP: {path}",
+                records=str(result["records"]), path=result["path"],
+            ))
+            return None
+        text = tr(
+            "Created a format-4 Ren'Py ZIP with {records} approved translations for runtime "
+            "family {family}. ZIP: {path}",
+            records=str(result["records"]), family=result["runtime_family"],
+            path=result["path"],
+        )
+        if result.get("runtime_family_status") == "static":
+            text += "\n" + tr(
+                "Static engine evidence only: installing is a pilot on a full copy of the "
+                "game folder. Review with Install.cmd -ReviewOnly, then install into the copy "
+                "with Install-Pilot.cmd and type PILOT."
+            )
+        if result.get("engine_overrides"):
+            text += "\n" + tr(
+                "Game scripts change {p0} language or string settings; the package records "
+                "them for review.",
+                p0=str(result["engine_overrides"]),
+            )
+        unscanned = result.get("verified_inputs", {}).get("unscanned_compiled_scripts")
+        if unscanned:
+            text += "\n" + tr(
+                "{p0} compiled scripts have no text source; they are bound by hash but could "
+                "not be checked for existing translations or language overrides.",
+                p0=str(unscanned),
+            )
+        window.export_status.setPlainText(text)
         return None
+
+    def renpy_routed(self, command: str, result: Any) -> Completion:
+        window = self.window
+        if (
+            result.get("project_id") != window.current_project_id
+            or result.get("language") != window.renpy_language.text().strip()
+        ):
+            return STOP
+        if not result["available"]:
+            window.renpy_route_label.setText(
+                tr("Installation ZIP unavailable: {p0}", p0=diagnostic(result["reason"]))
+            )
+        elif result["format"] == 3:
+            window.renpy_route_label.setText(tr(
+                "Installation ZIP: format 3 for the pinned Ren'Py 8.1.2 build."
+            ))
+        elif result["evidence_status"] == "static":
+            window.renpy_route_label.setText(tr(
+                "Installation ZIP: format 4, runtime family {family}, static engine evidence. "
+                "Installing is a pilot on a full copy of the game folder; keep the original "
+                "untouched.",
+                family=result["family"],
+            ))
+        else:
+            window.renpy_route_label.setText(tr(
+                "Installation ZIP: format 4, runtime family {family}, recorded runtime "
+                "evidence.",
+                family=result["family"],
+            ))
+        return STOP
 
     def textassets_exported(self, command: str, result: Any) -> Completion:
         window = self.window

@@ -928,10 +928,33 @@ class ApplicationSession:
     async def command_renpy_package(self, data: LanguagePayload) -> dict[str, Any]:
         from unitytranslator.renpy_package import export_install_package
 
+        project_id = self.repo.project_id
+
+        def progress(stage: str) -> None:
+            if self.progress:
+                self.progress({"kind": "renpy_package", "project_id": project_id,
+                               "stage": stage})
+
         return {
-            **export_install_package(self.repo, data["language"]),
-            "project_id": self.repo.project_id,
+            **export_install_package(self.repo, data["language"], progress),
+            "project_id": project_id,
         }
+
+    @command("renpy_package_route", identity=EXPORT_STATE, idle=("extraction", EXPORT_STATE))
+    async def command_renpy_package_route(self, data: LanguagePayload) -> dict[str, Any]:
+        """Read-only: the package format, runtime family and evidence status, or a reason."""
+        from unitytranslator.renpy_package import install_route
+
+        result: dict[str, Any] = {"project_id": self.repo.project_id,
+                                  "language": data["language"]}
+        try:
+            route = install_route(self.repo, data["language"])
+        except (ValueError, OSError) as exc:
+            return {**result, "available": False, "reason": str(exc)}
+        return {**result, "available": True, **{key: route.get(key) for key in (
+            "format", "family", "evidence_status", "installation_route", "approvals",
+            "version_evidence",
+        )}}
 
     @command("export")
     async def command_export(self, data: Mapping[str, Any]) -> str:

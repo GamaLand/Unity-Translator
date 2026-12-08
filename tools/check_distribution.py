@@ -43,8 +43,11 @@ def audit(archive: Path) -> list[str]:
         raise ValueError(f"{archive.name} contains private or binary data: {forbidden[:5]}")
     if not any(name.endswith("/resources/renpy-source-NOTICE.txt") for name in names):
         raise ValueError("Missing Ren'Py source-behavior notice.")
-    if not any(name.endswith("/resources/renpy-additive.ps1") for name in names):
-        raise ValueError("Missing bundled Ren'Py additive installer.")
+    for resource in ("renpy-additive.ps1", "renpy-additive-v4.ps1"):
+        if not any(name.endswith("/resources/" + resource) for name in names):
+            raise ValueError("Missing bundled Ren'Py additive installer.")
+    if not any(name.endswith("/resources/renpy-runtime-families-v1.json") for name in names):
+        raise ValueError("Missing bundled Ren'Py runtime family table.")
     if not any(name.endswith("/resources/recipient-core.ps1") for name in names):
         raise ValueError("Missing bundled recipient installer core.")
     if not any(name.endswith("/locales/legacy-messages.json") for name in names):

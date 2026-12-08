@@ -21,6 +21,7 @@ class ProjectController(PageController):
         window = self.window
         window.renpy_language.clear()
         window.renpy_available = False
+        window.renpy_route_key = None
         window.renpy_export_group.setVisible(False)
         window.current_item = None
         window.current_project_id = result["project_id"]

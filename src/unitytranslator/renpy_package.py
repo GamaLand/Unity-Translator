@@ -10,6 +10,7 @@ import json
 import os
 import re
 import zipfile
+from collections.abc import Callable
 from hashlib import sha256
 from importlib.resources import files
 from pathlib import Path
@@ -21,6 +22,7 @@ from unitytranslator.engines import engine_evidence, renpy_inputs
 from unitytranslator.filesystem import checked_path, hash_file
 from unitytranslator.recipient_scripts import installer_bytes
 from unitytranslator.renpy_archive import read_index
+from unitytranslator.renpy_dialects import _CONTRACTS as _DIALECT_CONTRACTS
 from unitytranslator.renpy_export import (
     MAX_OUTPUT_FILES,
     MAX_TOTAL_BYTES,
@@ -28,9 +30,25 @@ from unitytranslator.renpy_export import (
     _sources,
     export_native,
 )
-from unitytranslator.repository import ProjectRepository
+from unitytranslator.renpy_runtime_family import ROOT_LAUNCHER, match_runtime_family
+from unitytranslator.renpy_script_inputs import POLICY as INPUT_POLICY
+from unitytranslator.renpy_script_inputs import (
+    launch_executable,
+    launch_root_refusals,
+    script_inventory,
+)
+from unitytranslator.renpy_templates import language_identifier
+from unitytranslator.repository import ProjectRepository, canonical
 from unitytranslator.source_contracts import validate_relative_source
 
+ADDON_V4 = "renpy-additive-v4.ps1"
+APPROVALS = "evidence/approvals.json"
+PILOT_NOTICE = (
+    "Static engine-source evidence only. Install only into a full copy of the game folder "
+    "and keep the original untouched. After one translated launch, normal launches also "
+    "use the patch until it is removed. Source inputs are bound; engine and script "
+    "bytecode caches are not."
+)
 INSTALLER = "renpy-copy.ps1"
 METADATA = ".unitytranslator/renpy-copy"
 LAUNCHER = "Play-Translated.cmd"
@@ -347,6 +365,445 @@ def export_copy_package(repo: ProjectRepository, language: str) -> dict[str, Any
     return _export_package(repo, language, additive=False)
 
 
-def export_install_package(repo: ProjectRepository, language: str) -> dict[str, Any]:
+def _approved_count(repo: ProjectRepository) -> tuple[int, bool]:
+    row = repo.db.execute(
+        "SELECT COUNT(*),EXISTS(SELECT 1 FROM editor_drafts e JOIN text_units t "
+        "ON t.unit_id=e.unit_id JOIN source_descriptors s ON s.id=t.logical_source_id "
+        "WHERE t.active=1 AND s.active=1 AND s.adapter_id IN ('renpy-templates','renpy-scripts')) "
+        "FROM text_units u JOIN work_items w USING(unit_id) "
+        "JOIN source_descriptors d ON d.id=u.logical_source_id WHERE u.active=1 "
+        "AND d.active=1 AND d.adapter_id IN ('renpy-templates','renpy-scripts') "
+        "AND w.status='approved'"
+    ).fetchone()
+    return int(row[0]), bool(row[1])
+
+
+def _launch_root(game: Path, executable: Path) -> None:
+    refused = launch_root_refusals(game, executable.name)
+    if refused:
+        raise Diagnostic(
+            "The game folder can redirect the Ren'Py launch away from the verified game "
+            "files: {p0}", p0=refused[0],
+        )
+
+
+def _snapshot_sources(repo: ProjectRepository) -> list[str]:
+    """Game-relative paths the extractor read, from the stored source snapshots."""
+    paths: set[str] = set()
+    for (raw,) in repo.db.execute(
+        "SELECT json_extract(ss.metadata_json,'$.fingerprints') FROM source_descriptors d "
+        "JOIN snapshot_sources s ON s.source_id=d.id JOIN source_snapshots ss "
+        "ON ss.id=s.snapshot_id WHERE d.active=1 AND d.adapter_id='renpy-scripts' "
+        "AND ss.id=(SELECT s2.snapshot_id FROM snapshot_sources s2 JOIN source_snapshots x "
+        "ON x.id=s2.snapshot_id WHERE s2.source_id=d.id "
+        "ORDER BY x.created_at DESC,x.rowid DESC LIMIT 1)"
+    ):
+        value = json.loads(raw) if isinstance(raw, str) else None
+        if isinstance(value, dict):
+            paths.update(key for key in value if isinstance(key, str))
+    return sorted(paths)
+
+
+def install_route(repo: ProjectRepository, language: str) -> dict[str, Any]:
+    """Fast preflight: the package format this project and game can use, or a refusal.
+
+    Runs before any native staging or long source re-read. The exact pinned 8.1.2
+    build keeps format 3 unchanged; a build matching one runtime family uses format 4.
+    """
+    language_identifier(language)
+    records, drafts = _approved_count(repo)
+    if not records:
+        raise ValueError("No current approved Ren'Py translations to package.")
+    if drafts:
+        raise ValueError("Finish or discard native source editor drafts before exporting.")
+    game = checked_path(repo.paths.game)
+    if engine_evidence(game)["engine"] != "renpy":
+        raise ValueError("Translated-copy installation requires unambiguous Ren'Py evidence.")
+    version = checked_path(game / "renpy/vc_version.py")
+    if version.is_file() and version.stat().st_size <= 8192 and _VERSION.search(
+        version.read_bytes()
+    ):
+        return {"format": 3, "family": None, "evidence_status": None,
+                "executable": None, "approvals": records,
+                "version_evidence": "8.1.2.23090503", "installation_route": "install"}
+    family = match_runtime_family(game)
+    adapters = {row[0] for row in repo.db.execute(
+        "SELECT DISTINCT d.adapter_id FROM text_units u "
+        "JOIN source_descriptors d ON d.id=u.logical_source_id WHERE u.active=1"
+    )}
+    kinds = {row[0] for row in repo.db.execute(
+        "SELECT json_extract(ss.metadata_json,'$.dialect_evidence.evidence_kind') "
+        "FROM source_descriptors d JOIN snapshot_sources s ON s.source_id=d.id "
+        "JOIN source_snapshots ss ON ss.id=s.snapshot_id WHERE d.active=1 "
+        "AND d.adapter_id='renpy-scripts' AND ss.id=(SELECT s2.snapshot_id "
+        "FROM snapshot_sources s2 JOIN source_snapshots x ON x.id=s2.snapshot_id "
+        "WHERE s2.source_id=d.id ORDER BY x.created_at DESC,x.rowid DESC LIMIT 1)"
+    )}
+    if adapters != {"renpy-scripts"} or kinds != {"audited_source_contracts"}:
+        raise ValueError(
+            "Format 4 packages require original-source extraction; template input remains "
+            "limited to the pinned 8.1.2 build."
+        )
+    # The family match chose the executable whose root launcher script it verified.
+    executable = checked_path(game / family["executable"])
+    _launch_root(game, executable)
+    for relative in _snapshot_sources(repo):
+        _visible_source(relative)
+    return {
+        "format": 4, "family": family["id"], "evidence_status": family["evidence_status"],
+        "executable": executable.name, "approvals": records,
+        "version_evidence": family["version_evidence"],
+        "installation_route": "pilot-on-copy" if family["evidence_status"] == "static"
+        else "install",
+        "runtime_family": family,
+    }
+
+
+def export_install_package(
+    repo: ProjectRepository, language: str, progress: Callable[[str], None] | None = None,
+) -> dict[str, Any]:
     """Default ZIP route: add only reviewed translations and fixed helpers to the game."""
-    return _export_package(repo, language, additive=True)
+    report = progress or (lambda stage: None)
+    report("approvals")
+    report("engine")
+    route = install_route(repo, language)
+    if route["format"] == 3:
+        return _export_package(repo, language, additive=True)
+    return _export_package_v4(repo, language, route, report)
+
+
+def _cmd_v4(action: str) -> bytes:
+    # Format 4 forwards its arguments, for example -GameFolder "..." -ReviewOnly.
+    return (
+        '@echo off\r\nsetlocal\r\npowershell.exe -NoProfile -ExecutionPolicy Bypass '
+        f'-File "%~dp0{INSTALLER}" -Action {action} %*\r\n'
+        'if errorlevel 1 pause\r\n'
+    ).encode("ascii")
+
+
+def _engine_files(
+    game: Path, family: dict[str, Any], executable: Path,
+) -> list[dict[str, Any]]:
+    """Engine files bound by bytes: family contracts, dialect contracts, version, launcher."""
+    roles: dict[str, tuple[str, list[str]]] = {}
+    for name, contracts in family["contract_files"].items():
+        if name != ROOT_LAUNCHER:
+            roles[name] = ("runtime-family", list(contracts))
+    for name, contracts in _DIALECT_CONTRACTS.items():
+        relative = "renpy/" + name
+        if relative not in roles:
+            roles[relative] = ("source-dialect", sorted(contracts))
+    if checked_path(game / "renpy/vc_version.py").is_file():
+        roles["renpy/vc_version.py"] = ("version", [])
+    roles[executable.stem + ".py"] = (
+        "root-launcher", list(family["contract_files"].get(ROOT_LAUNCHER, [])),
+    )
+    entries = []
+    for relative, (role, contracts) in sorted(roles.items()):
+        path = checked_path(game / relative)
+        if not path.is_file() or path.stat().st_nlink != 1:
+            raise Diagnostic(
+                "Missing or oversized Ren'Py runtime contract file: {p0}", p0=relative,
+            )
+        entries.append({"path": relative, "sha256": hash_file(path),
+                        "bytes": path.stat().st_size, "role": role, "contracts": contracts})
+    return entries
+
+
+def approval_evidence(native: dict[str, Any]) -> bytes:
+    """The frozen approval selection, bound into package.json by size and digest only."""
+    return (canonical({
+        "format": "unitytranslator-approval-selection", "format_version": 1,
+        "language_mapping": native["language_mapping"], "records": native["selection"],
+    }) + "\n").encode()
+
+
+def manifest_v4(
+    *, identity: str, language: str, executable: dict[str, Any],
+    inputs: list[dict[str, Any]], archives: list[dict[str, Any]],
+    family: dict[str, Any], engine: list[dict[str, Any]], overrides: list[dict[str, Any]],
+    unscanned: int, payloads: dict[str, bytes], evidence: bytes, records: int, installer: bytes,
+    addon: bytes, launcher: bytes, native: dict[str, Any], source_language: str,
+    target_language: str,
+) -> bytes:
+    """Serialize a format-4 package.json; approvals stay in their evidence file."""
+    package: dict[str, Any] = {
+        "format_version": 4, "purpose": "unitytranslator-renpy-additive",
+        "package_id": identity, "language": language,
+        "metadata_folder": ".unitytranslator/renpy-additive/" + identity,
+        "launcher": LAUNCHER, "game_executable": executable["path"],
+        "executable": executable, "input_policy": INPUT_POLICY,
+        "script_inputs": inputs, "archives": archives,
+        "runtime_family": {
+            "id": family["id"], "table_version": family["table_version"],
+            "evidence_status": family["evidence_status"],
+            "version_evidence": family["version_evidence"],
+            "contracts_sha256": family["contracts_sha256"],
+            "runtime_line": family["runtime_line"], "engine_files": engine,
+        },
+        "engine_overrides": overrides,
+        # Compiled scripts without a text source are bound by hash but cannot be scanned.
+        "static_evidence_gaps": {"unscanned_compiled_scripts": unscanned},
+        "payloads": [{"path": name, "sha256": sha256(raw).hexdigest(), "bytes": len(raw)}
+                     for name, raw in sorted(payloads.items())],
+        "approvals": {"file": APPROVALS, "format_version": 1, "records": records,
+                      "bytes": len(evidence), "sha256": sha256(evidence).hexdigest()},
+        "records": records,
+        "installer_sha256": sha256(installer).hexdigest(),
+        "addon_sha256": sha256(addon).hexdigest(),
+        "launcher_sha256": sha256(launcher).hexdigest(),
+        "native_format_version": native["format_version"],
+        "syntax_version": native["syntax_version"],
+        "source_language": source_language, "target_language": target_language,
+        "dialect_evidence": native["dialect_evidence"],
+        "source_resolution": native["source_resolution"],
+        "save_policy": "Use the game's normal saves; never restore or delete user progress.",
+        "runtime_write_scope": "Normal game saves, logs, caches and compiled sidecars may "
+        "change when the user launches the game. Installation never overwrites an existing "
+        "file.",
+    }
+    if native.get("format_rules", "renpy-text-v1") != "renpy-text-v1":
+        package["format_rules"] = native["format_rules"]
+    if family["evidence_status"] == "static":
+        package["installation_notice"] = PILOT_NOTICE
+    encoded = (json.dumps(package, ensure_ascii=False, separators=(",", ":")) + "\n").encode()
+    if len(encoded) > 32 * 1024 * 1024:
+        raise ValueError("Translated-copy manifest size limit exceeded.")
+    return encoded
+
+
+def _readme_v4(family: dict[str, Any]) -> bytes:
+    static = family["evidence_status"] == "static"
+    lines = [
+        "UnityTranslator Ren'Py additive language patch (format 4)",
+        "",
+        f"Runtime family: {family['id']} "
+        + ("(static engine-source evidence only)." if static else "(recorded runtime evidence)."),
+    ]
+    if static:
+        lines += [
+            "Installing this patch is a PILOT. Use it only on a FULL COPY of the game folder",
+            "and keep the original game untouched.",
+            "",
+            "1. Close the game. Copy the whole game folder. Extract this ZIP outside both.",
+            "2. Review: Install.cmd -GameFolder \"<copy>\" -ReviewOnly (nothing is written).",
+            "3. Install: run Install-Pilot.cmd, select the COPY, review the plan, type PILOT.",
+        ]
+    else:
+        lines += [
+            "",
+            "1. Close the game. Extract this ZIP outside the game folder.",
+            "2. Run Install.cmd, select the game folder, review the plan and type INSTALL.",
+        ]
+    lines += [
+        "4. Run Play-Translated.cmd in the game folder to start the translated language.",
+        "",
+        "Only approved game/tl/<language>/*.rpy files, a launcher and small installer and",
+        "ownership records are added. Original files are never replaced or overwritten.",
+        "The installer verifies the reviewed game scripts, archives, executable and the",
+        "Ren'Py engine files of this runtime family; a changed build is refused.",
+        "Play-Translated.cmd repeats these checks before each translated launch.",
+        "After one translated launch Ren'Py remembers the language, so normal launches",
+        "also use the patch until it is removed. Those launches are not checked.",
+        "Source inputs are bound; engine and script bytecode caches are not.",
+        "One additive language patch per game folder is supported.",
+        "",
+        "To uninstall: close the game, run Remove.cmd, review the plan and type REMOVE.",
+        "Only unchanged receipt-owned additions are removed. Ren'Py creates compiled .rpyc",
+        "files beside the translations at launch; they are not claimed as owned, so",
+        "removal stops BEFORE deleting translations while they exist. Review and remove",
+        "only those sidecars manually, then rerun Remove.cmd.",
+        "Remove.cmd keeps this package's .unitytranslator metadata folder as an audit",
+        "record, so installing again into the same game folder needs a newly exported ZIP.",
+        "",
+        "Recipients need Windows PowerShell, not Python, a model or UnityTranslator.",
+        "Coverage is limited to the reviewed source subset of the matching build.",
+    ]
+    return ("\n".join(lines) + "\n").encode("ascii")
+
+
+def _visible_source(relative: str) -> None:
+    # The extractor reads dot folders; renpy.loader.walkdir never loads them.
+    if any(part.startswith(".") for part in relative.split("/")):
+        raise Diagnostic(
+            "A Ren'Py source in a hidden folder is not loaded by the engine: {p0}", p0=relative,
+        )
+
+
+def _export_package_v4(
+    repo: ProjectRepository, language: str, route: dict[str, Any],
+    report: Callable[[str], None],
+) -> dict[str, Any]:
+    """Format 4: bind verified script inputs, the EXE and runtime-family engine files."""
+    game = checked_path(repo.paths.game)
+    family = route["runtime_family"]
+    executable_path = launch_executable(game)
+    if executable_path.name != family["executable"]:
+        raise ValueError("Ren'Py engine files changed during packaging.")
+    report("namespace")
+    covered = family["common_spans"]
+    inventory = script_inventory(
+        game, language, covered=covered, contract_files=family["contract_files"],
+    )
+    engine = _engine_files(game, family, executable_path)
+    report("native")
+    staged = export_native(repo, language)
+    native_root = checked_path(Path(staged["folder"]))
+    native = json.loads(checked_path(Path(staged["manifest"])).read_bytes())
+    report("inputs")
+    rows, sources = _rows(repo), _sources(repo)
+    selected = [{key: row[key] for key in (
+        "unit_id", "source_revision", "translation_revision", "version",
+    )} for row in rows if row["status"] == "approved"]
+    if selected != native["selection"] or any(row["has_draft"] for row in rows):
+        raise ValueError("Native approvals or drafts changed before package preparation.")
+    if {source.logical_id: source.fingerprint for source in sources} != {
+        item["source"]["logical_id"]: item["source"]["fingerprint"]
+        for item in native["coverage"]
+    }:
+        raise ValueError("Native source ownership changed before package preparation.")
+    if native.get("input_kind") != "original_source" or native.get(
+        "dialect_evidence", {},
+    ).get("evidence_kind") != "audited_source_contracts":
+        raise ValueError(
+            "Format 4 packages require original-source extraction; template input remains "
+            "limited to the pinned 8.1.2 build."
+        )
+    for relative in native["fingerprints"]:
+        _visible_source(relative)
+    if script_inventory(
+        game, language, covered=covered, contract_files=family["contract_files"],
+    ) != inventory:
+        raise ValueError("Game script inputs changed during packaging.")
+    if match_runtime_family(game) != family or _engine_files(
+        game, family, executable_path,
+    ) != engine:
+        raise ValueError("Ren'Py engine files changed during packaging.")
+    _launch_root(game, executable_path)
+    engine_paths = {entry["path"]: entry for entry in engine}
+    inputs = {path: dict(entry) for path, entry in inventory["inputs"].items()
+              if path not in engine_paths}
+    archives = {entry["path"]: entry for entry in inventory["archives"]}
+    for relative, digest in native["fingerprints"].items():
+        if relative in inputs and inputs[relative]["sha256"] == digest:
+            inputs[relative]["role"] = "source"
+        elif relative in archives and archives[relative].get("sha256") == digest:
+            continue
+        elif relative in engine_paths and engine_paths[relative]["sha256"] == digest:
+            continue
+        else:
+            raise ValueError("Game script inputs changed during packaging.")
+    if not inputs:
+        raise ValueError("Game script inputs changed during packaging.")
+    executable = {"path": executable_path.name, "sha256": hash_file(executable_path),
+                  "bytes": executable_path.stat().st_size}
+    identity = uuid4().hex
+    metadata = ".unitytranslator/renpy-additive/" + identity
+    installer = installer_bytes(INSTALLER)
+    addon = installer_bytes(ADDON_V4)
+    launcher = (
+        '@echo off\r\nsetlocal\r\npowershell.exe -NoProfile -ExecutionPolicy Bypass '
+        f'-File "%~dp0{metadata.replace('/', chr(92))}\\{INSTALLER}" -Action Launch\r\n'
+        'if errorlevel 1 pause\r\n'
+    ).encode("ascii")
+    payloads: dict[str, bytes] = {}
+    for item in native["coverage"]:
+        for output in item.get("files", [item] if "file" in item else []):
+            raw = checked_path(native_root / output["file"]).read_bytes()
+            if sha256(raw).hexdigest() != output["sha256"] or output["file"] in payloads:
+                raise ValueError("Staged native payload changed before packaging.")
+            payloads[output["file"]] = raw
+    if len(payloads) > MAX_OUTPUT_FILES or sum(map(len, payloads.values())) > MAX_TOTAL_BYTES:
+        raise ValueError("Translated-copy payload bounds exceeded.")
+    if not payloads:
+        raise ValueError("No approved native payloads are available for packaging.")
+    evidence = approval_evidence(native)
+    report("zip")
+    encoded = manifest_v4(
+        identity=identity, language=language, executable=executable,
+        inputs=[inputs[key] for key in sorted(inputs)],
+        archives=[archives[key] for key in sorted(archives)], family=family, engine=engine,
+        overrides=inventory["overrides"], unscanned=inventory["unscanned_compiled"],
+        payloads=payloads, evidence=evidence,
+        records=len(selected), installer=installer, addon=addon, launcher=launcher,
+        native=native, source_language=repo.source_language,
+        target_language=repo.target_language,
+    )
+    staged_evidence = {key: native[key] for key in (
+        "format_version", "parser_version", "syntax_version", "format_rules", "source_language",
+        "target_language", "language_mapping", "fingerprints", "coverage", "outside_scope",
+        "exclusion_counts", "dialect_evidence", "version_evidence", "source_resolution",
+    )}
+    staged_evidence["approvals"] = {"file": APPROVALS, "records": len(selected),
+                                    "sha256": sha256(evidence).hexdigest()}
+    contents = {
+        "package.json": encoded, INSTALLER: installer, ADDON_V4: addon,
+        "Install.cmd": _cmd_v4("Install"), "Remove.cmd": _cmd_v4("Remove"),
+        "Play-Translated.cmd": launcher, "README.txt": _readme_v4(family),
+        "LICENSE.txt": files("unitytranslator.resources").joinpath(
+            "renpy-copy-LICENSE.txt"
+        ).read_bytes(),
+        "support/renpy-source-NOTICE.txt": files("unitytranslator.resources").joinpath(
+            "renpy-source-NOTICE.txt"
+        ).read_bytes(),
+        "native-manifest.json": (
+            json.dumps(staged_evidence, ensure_ascii=False, indent=2) + "\n"
+        ).encode(),
+        APPROVALS: evidence,
+        **{"payload/" + name: raw for name, raw in payloads.items()},
+    }
+    if family["evidence_status"] == "static":
+        contents["Install-Pilot.cmd"] = (
+            '@echo off\r\nsetlocal\r\npowershell.exe -NoProfile -ExecutionPolicy Bypass '
+            f'-File "%~dp0{INSTALLER}" -Action Install -Pilot %*\r\n'
+            'if errorlevel 1 pause\r\n'
+        ).encode("ascii")
+    pending = repo.paths.output("exports/.pending-renpy-copy-" + identity + ".zip")
+    pending.parent.mkdir(parents=True, exist_ok=True)
+    with (
+        pending.open("xb") as output,
+        zipfile.ZipFile(output, "w", zipfile.ZIP_DEFLATED) as archive,
+    ):
+        for name, raw in sorted(contents.items()):
+            archive.writestr(name, raw)
+    report("verify")
+    with zipfile.ZipFile(pending) as archive:
+        if archive.testzip() is not None or set(archive.namelist()) != set(contents):
+            raise ValueError("Translated-copy ZIP verification failed.")
+        if any(archive.read(name) != raw for name, raw in contents.items()):
+            raise ValueError("Translated-copy ZIP content changed before publication.")
+    if _rows(repo) != rows or _sources(repo) != sources:
+        raise ValueError("Native source, approval or draft changed during packaging.")
+    if script_inventory(
+        game, language, covered=covered, contract_files=family["contract_files"],
+    ) != inventory:
+        raise ValueError("Game script inputs changed during packaging.")
+    if match_runtime_family(game) != family or _engine_files(
+        game, family, executable_path,
+    ) != engine or hash_file(executable_path) != executable["sha256"]:
+        raise ValueError("Ren'Py engine files changed during packaging.")
+    _launch_root(game, executable_path)
+    destination = repo.paths.output("exports/renpy-copy-" + identity + ".zip")
+    if destination.exists():
+        raise ValueError("Translated-copy ZIP destination exists; no file was replaced.")
+    pending.rename(destination)
+    counts = {"scripts": sum(e["role"] != "compiled_only" for e in inputs.values()),
+              "compiled_only": sum(e["role"] == "compiled_only" for e in inputs.values()),
+              "archives": len(archives), "engine_files": len(engine),
+              "unscanned_compiled_scripts": inventory["unscanned_compiled"]}
+    return {
+        "path": str(destination), "sha256": hash_file(destination), "records": len(selected),
+        "package_format": 4, "runtime_family": family["id"],
+        "runtime_family_status": family["evidence_status"],
+        "installation_route": route["installation_route"],
+        "verified_inputs": counts, "payloads": len(payloads),
+        "payload_bytes": sum(map(len, payloads.values())),
+        "approvals_sha256": sha256(evidence).hexdigest(),
+        "engine_overrides": len(inventory["overrides"]),
+        "copy_files": 0, "copy_bytes": 0,
+        "verified_build_files": len(inputs) + len(archives) + len(engine) + 1,
+        "copy_omissions": {}, "requires_unitytranslator": False,
+        "installation_mode": "original-additions",
+        "original_game_modified": False, "adds_files_to_original": True,
+        "native_export": staged,
+    }

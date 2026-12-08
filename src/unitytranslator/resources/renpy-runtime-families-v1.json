@@ -1,0 +1,1106 @@
+{
+  "format": "unitytranslator-renpy-runtime-families",
+  "format_version": 1,
+  "normalization": {
+    "python": "python-ast-v1",
+    "python-module-globals": "python-module-globals-v1",
+    "rpy-python-block": "rpy-python-block-v1",
+    "rpy-file": "rpy-file-v1"
+  },
+  "families": [
+    {
+      "id": "renpy-8.3-tl-v1",
+      "evidence_status": "static",
+      "contracts": [
+        {
+          "file": "renpy/translation/__init__.py",
+          "kind": "python",
+          "name": "ScriptTranslator.__init__",
+          "sha256": "1a070aa3489bec72e804f23d90bef829ac301b5438a35d68b0f17f5a6cf21814"
+        },
+        {
+          "file": "renpy/translation/__init__.py",
+          "kind": "python",
+          "name": "ScriptTranslator.take_translates",
+          "sha256": "c670a0db24a6ba85b4b24eb1fc0451faec33fcdf33bb2e9b5321aff03247a1b1"
+        },
+        {
+          "file": "renpy/translation/__init__.py",
+          "kind": "python",
+          "name": "ScriptTranslator.chain_translates",
+          "sha256": "f2183a8033f4bb710543555f1610ecd0c18ebef17094dcb2d816b2f9b5e2ac17"
+        },
+        {
+          "file": "renpy/translation/__init__.py",
+          "kind": "python",
+          "name": "ScriptTranslator.lookup_translate",
+          "sha256": "fcfe147e3991739e483d9185cefd008b3c8e6cf9fb6358158edaf81f90910a7a"
+        },
+        {
+          "file": "renpy/translation/__init__.py",
+          "kind": "python",
+          "name": "StringTranslator.add",
+          "sha256": "8c8501c8a309932837678ab0eb10eb8288ef8176420734d27240c9ace5666ef6"
+        },
+        {
+          "file": "renpy/translation/__init__.py",
+          "kind": "python",
+          "name": "StringTranslator.translate",
+          "sha256": "7b462deb60fbe478760dabc835e2f1229ab290fcf7163d208f02310bd873b6fd"
+        },
+        {
+          "file": "renpy/translation/__init__.py",
+          "kind": "python",
+          "name": "add_string_translation",
+          "sha256": "b432332863ea5c8fa70cb231eb6a2ed9378298c7055cf1ab9fb82c42197e3328"
+        },
+        {
+          "file": "renpy/translation/__init__.py",
+          "kind": "python",
+          "name": "translate_string",
+          "sha256": "efd1fa6079ecc98449268fe010902363bcc970f04c4fbf9e5a1bd3e44b388cbc"
+        },
+        {
+          "file": "renpy/translation/__init__.py",
+          "kind": "python",
+          "name": "load_rpt",
+          "sha256": "d040ff941003aca601d8128a984f5adcda85cb506ddf0ec83fc1f259996e3ca5"
+        },
+        {
+          "file": "renpy/translation/__init__.py",
+          "kind": "python",
+          "name": "load_all_rpts",
+          "sha256": "c4a9e1c34dc14d549e95f419495be52f09b1bc575827d12d44911b2269b461b9"
+        },
+        {
+          "file": "renpy/translation/__init__.py",
+          "kind": "python",
+          "name": "init_translation",
+          "sha256": "fe9c62a45124d3f84eb4d0302df150948d8303c05293845daf90db96b528c19c"
+        },
+        {
+          "file": "renpy/translation/__init__.py",
+          "kind": "python",
+          "name": "clean_data",
+          "sha256": "ead0cf4a9d6f2b560db14873b722d95505b93a8da0da11e9d7766022a83428d7"
+        },
+        {
+          "file": "renpy/translation/__init__.py",
+          "kind": "python",
+          "name": "change_language",
+          "sha256": "26f71b4fcc60e329fc92b9d34f0f6fa9018f0126a24525bb1ae9fe5de5de8367"
+        },
+        {
+          "file": "renpy/translation/__init__.py",
+          "kind": "python",
+          "name": "new_change_language",
+          "sha256": "fa8f956379fe41db736f663c270d52f8a6de257538644290759d30841caa842e"
+        },
+        {
+          "file": "renpy/translation/__init__.py",
+          "kind": "python",
+          "name": "old_change_language",
+          "sha256": "fba1b4fe507af04dc8d3035b3a865680bc544e8c806e7fca3df203d8ab260bf0"
+        },
+        {
+          "file": "renpy/translation/__init__.py",
+          "kind": "python",
+          "name": "check_language",
+          "sha256": "c12cd70c004fb1e7fae829a23e3a56b26d482c1233ae8bfd4c4cde82bea99ab6"
+        },
+        {
+          "file": "renpy/translation/__init__.py",
+          "kind": "python",
+          "name": "known_languages",
+          "sha256": "6a426c9c98541ac11439f74aba5386d619925c551024abddf4f19e866dbcca27"
+        },
+        {
+          "file": "renpy/translation/__init__.py",
+          "kind": "python-module-globals",
+          "name": "module",
+          "sha256": "6e59fb4e2dd8b3eb56fa2596c59f5dd4156a42a33f95a0a07269ffeafc1ac3e0"
+        },
+        {
+          "file": "renpy/exports/__init__.py",
+          "kind": "python-module-globals",
+          "name": "module",
+          "sha256": "64331e43e9b90164e3caa92ba976e1b85939409b045b053b40fd55bbcdda5012",
+          "note": "Binds renpy.change_language and renpy.known_languages from renpy.translation."
+        },
+        {
+          "file": "renpy/bootstrap.py",
+          "kind": "python",
+          "name": "bootstrap",
+          "sha256": "81360a605784be431d31cf4c0ebc698b4a01cc2b989d066026bf25755e0a70c4",
+          "note": "Reads environment.txt and selects the base and game directories; fail-closed."
+        },
+        {
+          "file": "renpy/bootstrap.py",
+          "kind": "python",
+          "name": "get_alternate_base",
+          "sha256": "14ee6be7bf4286f77438ef962ef50d72a2944e9fa00c046baceaa4d005a1758c",
+          "note": "Alternate base directory selection."
+        },
+        {
+          "file": "renpy/bootstrap.py",
+          "kind": "python-module-globals",
+          "name": "module",
+          "sha256": "f7d25eab42e9465a84969fddeeb5c43c9346cf15e8bb2e2a63d330ad7078ba8c"
+        },
+        {
+          "file": "renpy/ast.py",
+          "kind": "python",
+          "name": "Translate",
+          "sha256": "fe7cd073b483276e115e0afb14c4750a3823da16cb302e9ddfaac3f65eb1b7b7"
+        },
+        {
+          "file": "renpy/ast.py",
+          "kind": "python",
+          "name": "TranslateSay",
+          "sha256": "ced36f82631d6bc875bdceaf9d115de28da598277baae012166b802847cbf750"
+        },
+        {
+          "file": "renpy/ast.py",
+          "kind": "python",
+          "name": "EndTranslate",
+          "sha256": "adf4c9ff31ee6f64de4530a6290482ff4c7bf9e49387d6a6438e9721d16f30d4"
+        },
+        {
+          "file": "renpy/ast.py",
+          "kind": "python",
+          "name": "TranslateString",
+          "sha256": "73a7888c081ac1952ef6d987c9dc3024a1fedd3ec0be9c3a4c1d7df429310d2a"
+        },
+        {
+          "file": "renpy/ast.py",
+          "kind": "python",
+          "name": "chain_block",
+          "sha256": "e02dc71035a2b026fe632f7c203d877f23b1a86162a80f6a975541097c96e984"
+        },
+        {
+          "file": "renpy/ast.py",
+          "kind": "python-module-globals",
+          "name": "module",
+          "sha256": "72bbe8d2431200383f2b8e02b673823abc073d471db63424dccc310505223cdf"
+        },
+        {
+          "file": "renpy/parser.py",
+          "kind": "python",
+          "name": "translate_statement",
+          "sha256": "308694275efc2d15dec316ea8e29f954694c1412d03bb00c8bbc41e0b2ef5a67"
+        },
+        {
+          "file": "renpy/parser.py",
+          "kind": "python",
+          "name": "translate_strings",
+          "sha256": "7313ceb92b0615a69523999fadcb94ea735d2be3f3e029df0b62495067677dbe"
+        },
+        {
+          "file": "renpy/parser.py",
+          "kind": "python-module-globals",
+          "name": "module",
+          "sha256": "c73e298730f8911bf8c080cc24862835fd5649224b36b93ba68d1836d626804b"
+        },
+        {
+          "file": "renpy/script.py",
+          "kind": "python",
+          "name": "Script.__init__",
+          "sha256": "60ddd679b9182d911d1092dd0ab6bd0c7011f1c2c93fcddd2a2ae5468e7c649b"
+        },
+        {
+          "file": "renpy/script.py",
+          "kind": "python",
+          "name": "Script.scan_script_files",
+          "sha256": "3e77dd3fb56a2192c185efe705fb13507a5d654bb36e59cd5f621ed12677800f"
+        },
+        {
+          "file": "renpy/script.py",
+          "kind": "python",
+          "name": "Script.script_filter",
+          "sha256": "316d99e438a9d3615e6aa82dfb4a40a4aa4d10aee38feb51da62ceb037111ace"
+        },
+        {
+          "file": "renpy/script.py",
+          "kind": "python",
+          "name": "Script.load_script",
+          "sha256": "9de02a20580785d1caf41274c87743f3e506538091f9f524d6970ba09c4659b1"
+        },
+        {
+          "file": "renpy/script.py",
+          "kind": "python",
+          "name": "Script.load_appropriate_file",
+          "sha256": "bae6e72256f8cfeba5277a56ebaa6605cdd5d4eb97405b59be94984089b4bbf6"
+        },
+        {
+          "file": "renpy/script.py",
+          "kind": "python",
+          "name": "Script.load_file",
+          "sha256": "641034f56294fed63c615378cfe04ea68694695d0d544665aac1d243902c5792"
+        },
+        {
+          "file": "renpy/script.py",
+          "kind": "python",
+          "name": "Script.finish_load",
+          "sha256": "abeca30f6fa0f35f4a65f933d6c0b91732f01a143ba5eb2b129ddfacc4a1f988"
+        },
+        {
+          "file": "renpy/script.py",
+          "kind": "python",
+          "name": "Script.write_rpyc_header",
+          "sha256": "a7a5e655cfb8f6f95dc9caf20c973371b7a2c5ca48fb9221e4f908611ed915d3",
+          "note": "Sidecar-format evidence for removal blockers."
+        },
+        {
+          "file": "renpy/script.py",
+          "kind": "python",
+          "name": "Script.write_rpyc_data",
+          "sha256": "92d7b37ac5bf9ae57a5c72dd2292278fa492e6911cdd539a449ca8d33b160cb2",
+          "note": "Sidecar-format evidence for removal blockers."
+        },
+        {
+          "file": "renpy/script.py",
+          "kind": "python",
+          "name": "Script.write_rpyc_md5",
+          "sha256": "e57dafa4b8bd912e8607063b7ec9858a60d50cf409d2ea832e2461d68c570797"
+        },
+        {
+          "file": "renpy/script.py",
+          "kind": "python",
+          "name": "Script.read_rpyc_data",
+          "sha256": "4b91a0e44b1523f47d6c78763b19cad12dcc0d4aaa271133cc97ce766cad728a",
+          "note": "Sidecar-format evidence for removal blockers."
+        },
+        {
+          "file": "renpy/script.py",
+          "kind": "python-module-globals",
+          "name": "module",
+          "sha256": "cb29bd65ab1fa1f6858f4ac432c0671d281e264e891ef0311e3fafe8f75d6bf8"
+        },
+        {
+          "file": "renpy/exports/scriptexports.py",
+          "kind": "python",
+          "name": "load_language",
+          "sha256": "3ef2fc611636c44293de70c5345eccb8bc33e7a86f6ab713aa885878c052f88e"
+        },
+        {
+          "file": "renpy/exports/scriptexports.py",
+          "kind": "python-module-globals",
+          "name": "module",
+          "sha256": "9f216100ebaff945170a81932f3268358a55e98bc5e6c36e89b7a72d7d63f25f"
+        },
+        {
+          "file": "renpy/exports/loaderexports.py",
+          "kind": "python",
+          "name": "list_files",
+          "sha256": "fb6e597ed2eeb92d5258b4ba6ff65b7d8d18ab8ae588f0cbab92b7e7fda1db5f"
+        },
+        {
+          "file": "renpy/exports/loaderexports.py",
+          "kind": "python-module-globals",
+          "name": "module",
+          "sha256": "2ad4f2011da5bcada4c09eba094b6279359fa5cd7816029484832b48b5c1ccf6"
+        },
+        {
+          "file": "renpy/exports/menuexports.py",
+          "kind": "python",
+          "name": "menu",
+          "sha256": "8dc21080acb2cfcf5b210b0ce12b125e489d67d18c419d96c95fc4d7a9ff9cd7"
+        },
+        {
+          "file": "renpy/exports/menuexports.py",
+          "kind": "python-module-globals",
+          "name": "module",
+          "sha256": "5bc0a9867e3def7517651c825cfe003d0d8941ec23c93483750d1e64c4134c64"
+        },
+        {
+          "file": "renpy/loader.py",
+          "kind": "python",
+          "name": "walkdir",
+          "sha256": "a40ca7c32adfc5c36880f2d3f4ac2b1c367b86ad77949bddf9c09c5dfeaff9c7"
+        },
+        {
+          "file": "renpy/loader.py",
+          "kind": "python",
+          "name": "scandirfiles",
+          "sha256": "daa160fc0971ce8b012dbe1e5fad50218a28785f358afae6dc3611372c57ed82"
+        },
+        {
+          "file": "renpy/loader.py",
+          "kind": "python",
+          "name": "listdirfiles",
+          "sha256": "d24d249ede4ac4a0b9ceafe87dcacc4f6fa6c824035286f1aba50fff1611899d"
+        },
+        {
+          "file": "renpy/loader.py",
+          "kind": "python-module-globals",
+          "name": "module",
+          "sha256": "078d40f1eacb2a6e1ee37c5d26370c5289c45d5168d629f36d226399a88ea31d"
+        },
+        {
+          "file": "renpy/main.py",
+          "kind": "python",
+          "name": "run",
+          "sha256": "5e90a8cc3b218ee89a442472c2d293ed9fb9d83fa8fd0e8a865dc3882b300392",
+          "note": "Call-site contract: broad startup function, fail-closed."
+        },
+        {
+          "file": "renpy/main.py",
+          "kind": "python",
+          "name": "main",
+          "sha256": "713ac33366d842d984ea5a5b38e20f571cf5bd0642cc9064730f50de58e58938",
+          "note": "Archive and extension discovery scans; broad, fail-closed."
+        },
+        {
+          "file": "renpy/main.py",
+          "kind": "python-module-globals",
+          "name": "module",
+          "sha256": "1993403e957c145849f41c043998309adf39cc76fefd013497d7e7753468a733"
+        },
+        {
+          "file": "renpy/substitutions.py",
+          "kind": "python",
+          "name": "substitute",
+          "sha256": "3ab5d09d3c2d0f0328199e0d9277cb67df692fdd1bcd6bcfd345f2d48ab0e441"
+        },
+        {
+          "file": "renpy/substitutions.py",
+          "kind": "python",
+          "name": "convert",
+          "sha256": "1701e78b10db87522d9ae2c85eeacf3bf2c704a0d74d75bf054cdacf2df99977"
+        },
+        {
+          "file": "renpy/substitutions.py",
+          "kind": "python-module-globals",
+          "name": "module",
+          "sha256": "59763256fa840e34e7848ea9d8c9a564bc05dccbae7ab8de6e1fb84d28fb8119"
+        },
+        {
+          "file": "root-launcher.py",
+          "kind": "python",
+          "name": "path_to_gamedir",
+          "sha256": "8b43e1055e12d1e9e157e902f643616fb30f87181e4882da6a9cffff6eb049b1",
+          "note": "Root launcher: distributor-customizable game folder selection."
+        },
+        {
+          "file": "root-launcher.py",
+          "kind": "python",
+          "name": "path_to_common",
+          "sha256": "dbaf9d8c320de9bcc18a32fa9c25b18bf15db2bf0153d3726a337c3bae6b9361",
+          "note": "Root launcher: renpy/common location."
+        },
+        {
+          "file": "root-launcher.py",
+          "kind": "python",
+          "name": "path_to_renpy_base",
+          "sha256": "aaa314fac3da6935999ccebdcee9241f5788e4728b4973f113b920382b937c0c",
+          "note": "Root launcher: Ren'Py base directory."
+        },
+        {
+          "file": "root-launcher.py",
+          "kind": "python",
+          "name": "predefined_searchpath",
+          "sha256": "58e7c2d84aaf19a6c85afc5686b79ada1c7fb07d3991a8669ac3105714d003e2",
+          "note": "Root launcher: engine search path."
+        },
+        {
+          "file": "root-launcher.py",
+          "kind": "python",
+          "name": "main",
+          "sha256": "0aee89b607326ab9b6651c4908da971e4c4897e47d8dbbba4abe3722d0e2f362",
+          "note": "Root launcher: starts renpy.bootstrap."
+        },
+        {
+          "file": "root-launcher.py",
+          "kind": "python-module-globals",
+          "name": "module",
+          "sha256": "c8e65586967f8682fa88e5c206d2c89c198d10ccb6ea50a1ab69b55af5be084a",
+          "note": "Root launcher module statements."
+        },
+        {
+          "file": "renpy/common/00start.rpy",
+          "kind": "rpy-python-block",
+          "name": "_init_language",
+          "sha256": "b61e5b8d05672d0a16f4cb439146c39d407fefd9a1596dc600641c26624a9311"
+        },
+        {
+          "file": "renpy/common/00action_other.rpy",
+          "kind": "rpy-python-block",
+          "name": "Language",
+          "sha256": "642f4cf04e9aee367b2a04b7bde562095f1cdcaa53781045b42aa9430acc7edf"
+        },
+        {
+          "file": "renpy/common/00compat.rpy",
+          "kind": "rpy-python-block",
+          "name": "_set_script_version",
+          "sha256": "44074a6a8f689c18a5fd244a2dc94a0ebb9abd15d46d05a193cd064413a360e7"
+        },
+        {
+          "file": "renpy/common/00start.rpy",
+          "kind": "rpy-file",
+          "name": "file",
+          "sha256": "f5ac31bf09a6d5c29cd6baba805772c468f199f03004ad0c6d1b99ea395c3e86",
+          "note": "Startup labels that re-apply the selected language (label-level script)."
+        }
+      ],
+      "provenance": [
+        {
+          "kind": "bundled-engine-source",
+          "version_evidence": "8.3.6.25022803",
+          "official_flag": true,
+          "agrees": true,
+          "file_sha256": {
+            "renpy/ast.py": "6cb18c852c334a32161cff170e87aca3bf925a8883136cd25046506b7868b9bf",
+            "renpy/bootstrap.py": "09a946492aeb3d4845c0ed60f4f3aca7d43fdb46922119a95a78bd814c300e95",
+            "renpy/common/00action_other.rpy": "92858b217ea1e97f993a6751b17ef52db8614bd2e19baa9fce238f848caae2f4",
+            "renpy/common/00compat.rpy": "75b853767eceefb6a4ad5bf5b103a3a9531f4123e7f210315e017c865250df54",
+            "renpy/common/00start.rpy": "d1616afd18f4287ee448087d5a9c8182dec7098c974130ad0cf8e9cb6a5bf126",
+            "renpy/exports/__init__.py": "f77b5f612e47ae2cf6f7a1fb11b3ee26bd5734a816d82c2dbe294ee7a2846d72",
+            "renpy/exports/loaderexports.py": "b44611368e3ff0e88ee49f56d4b90e6f4b8d290296bd9d4fedeee77bb970f606",
+            "renpy/exports/menuexports.py": "0ef8c83409eb1571c4d617a4179ebfea1966087612a22b37f07bd0cc84e25c41",
+            "renpy/exports/scriptexports.py": "7295f9af28082cb27aa8e526a9aa7482330229300a7dd806d943956bad2b7a68",
+            "renpy/loader.py": "c1e425e2870d16b7fa1c706581d96f054b5f18e2e1c84749e450a7f7d8309815",
+            "renpy/main.py": "68d5ab9251115c21c7aa3a11673574c257b15109caa7ba22f7d90adfcdab4968",
+            "renpy/parser.py": "ff19a15a5fbd6bf4f6dc29463b0feaea3b8dcb516557150a3819958e1aef452a",
+            "renpy/script.py": "f4e6cf08aed1e642d884b980ed189a597c736ba2f6b0a75ccece9a6de48c639e",
+            "renpy/substitutions.py": "7425f8bb107586cc6979b03549dbf2b1561ca278edf7b9c415b7a4ed23cfd9d0",
+            "renpy/translation/__init__.py": "ec9b1b5861e52c3d44dc5165a55f402e963fd433410a66dd9d70c7b48e0f7287",
+            "root-launcher.py": "5a2d8e648e3f4cbdcd32cbd2bb0ba48d10de32fe14042e201a8bb7088cefad79"
+          },
+          "note": "Engine source bundled with a locally inspected game build; parsed as text only; no game data recorded."
+        },
+        {
+          "kind": "official-sdk",
+          "version_evidence": "8.3.7.25031702",
+          "official_flag": true,
+          "agrees": false,
+          "differs": [
+            "renpy/translation/__init__.py:init_translation",
+            "renpy/translation/__init__.py:change_language",
+            "renpy/translation/__init__.py:check_language",
+            "renpy/common/00start.rpy:_init_language",
+            "renpy/common/00start.rpy:file"
+          ]
+        },
+        {
+          "kind": "official-sdk",
+          "version_evidence": "8.2.3.24061702",
+          "official_flag": true,
+          "agrees": false,
+          "differs": [
+            "renpy/exports/__init__.py:module",
+            "renpy/ast.py:module",
+            "renpy/exports/scriptexports.py:load_language",
+            "renpy/exports/scriptexports.py:module",
+            "renpy/exports/loaderexports.py:list_files",
+            "renpy/exports/loaderexports.py:module",
+            "renpy/exports/menuexports.py:menu",
+            "renpy/exports/menuexports.py:module",
+            "renpy/loader.py:module",
+            "renpy/main.py:run",
+            "renpy/main.py:main",
+            "renpy/substitutions.py:substitute",
+            "renpy/common/00compat.rpy:_set_script_version"
+          ]
+        },
+        {
+          "kind": "official-sdk",
+          "version_evidence": "8.1.3.23091805",
+          "official_flag": true,
+          "agrees": false,
+          "differs": [
+            "renpy/translation/__init__.py:ScriptTranslator.__init__",
+            "renpy/translation/__init__.py:ScriptTranslator.take_translates",
+            "renpy/translation/__init__.py:ScriptTranslator.chain_translates",
+            "renpy/translation/__init__.py:ScriptTranslator.lookup_translate",
+            "renpy/translation/__init__.py:change_language",
+            "renpy/translation/__init__.py:module",
+            "renpy/exports/__init__.py:module",
+            "renpy/bootstrap.py:bootstrap",
+            "renpy/bootstrap.py:get_alternate_base",
+            "renpy/ast.py:Translate",
+            "renpy/ast.py:TranslateSay",
+            "renpy/ast.py:EndTranslate",
+            "renpy/ast.py:TranslateString",
+            "renpy/ast.py:module",
+            "renpy/parser.py:module",
+            "renpy/script.py:Script.__init__",
+            "renpy/script.py:Script.script_filter",
+            "renpy/script.py:Script.load_script",
+            "renpy/script.py:Script.load_file",
+            "renpy/script.py:Script.finish_load",
+            "renpy/script.py:module",
+            "renpy/exports/scriptexports.py:load_language",
+            "renpy/exports/scriptexports.py:module",
+            "renpy/exports/loaderexports.py:list_files",
+            "renpy/exports/loaderexports.py:module",
+            "renpy/exports/menuexports.py:menu",
+            "renpy/exports/menuexports.py:module",
+            "renpy/loader.py:module",
+            "renpy/main.py:run",
+            "renpy/main.py:main",
+            "renpy/main.py:module",
+            "renpy/substitutions.py:substitute",
+            "renpy/substitutions.py:convert",
+            "renpy/substitutions.py:module",
+            "root-launcher.py:path_to_common",
+            "root-launcher.py:predefined_searchpath",
+            "renpy/common/00compat.rpy:_set_script_version",
+            "renpy/common/00start.rpy:file"
+          ]
+        }
+      ],
+      "runtime_evidence": []
+    },
+    {
+      "id": "renpy-8.3-tl-v2",
+      "evidence_status": "static",
+      "contracts": [
+        {
+          "file": "renpy/translation/__init__.py",
+          "kind": "python",
+          "name": "ScriptTranslator.__init__",
+          "sha256": "1a070aa3489bec72e804f23d90bef829ac301b5438a35d68b0f17f5a6cf21814"
+        },
+        {
+          "file": "renpy/translation/__init__.py",
+          "kind": "python",
+          "name": "ScriptTranslator.take_translates",
+          "sha256": "c670a0db24a6ba85b4b24eb1fc0451faec33fcdf33bb2e9b5321aff03247a1b1"
+        },
+        {
+          "file": "renpy/translation/__init__.py",
+          "kind": "python",
+          "name": "ScriptTranslator.chain_translates",
+          "sha256": "f2183a8033f4bb710543555f1610ecd0c18ebef17094dcb2d816b2f9b5e2ac17"
+        },
+        {
+          "file": "renpy/translation/__init__.py",
+          "kind": "python",
+          "name": "ScriptTranslator.lookup_translate",
+          "sha256": "fcfe147e3991739e483d9185cefd008b3c8e6cf9fb6358158edaf81f90910a7a"
+        },
+        {
+          "file": "renpy/translation/__init__.py",
+          "kind": "python",
+          "name": "StringTranslator.add",
+          "sha256": "8c8501c8a309932837678ab0eb10eb8288ef8176420734d27240c9ace5666ef6"
+        },
+        {
+          "file": "renpy/translation/__init__.py",
+          "kind": "python",
+          "name": "StringTranslator.translate",
+          "sha256": "7b462deb60fbe478760dabc835e2f1229ab290fcf7163d208f02310bd873b6fd"
+        },
+        {
+          "file": "renpy/translation/__init__.py",
+          "kind": "python",
+          "name": "add_string_translation",
+          "sha256": "b432332863ea5c8fa70cb231eb6a2ed9378298c7055cf1ab9fb82c42197e3328"
+        },
+        {
+          "file": "renpy/translation/__init__.py",
+          "kind": "python",
+          "name": "translate_string",
+          "sha256": "efd1fa6079ecc98449268fe010902363bcc970f04c4fbf9e5a1bd3e44b388cbc"
+        },
+        {
+          "file": "renpy/translation/__init__.py",
+          "kind": "python",
+          "name": "load_rpt",
+          "sha256": "d040ff941003aca601d8128a984f5adcda85cb506ddf0ec83fc1f259996e3ca5"
+        },
+        {
+          "file": "renpy/translation/__init__.py",
+          "kind": "python",
+          "name": "load_all_rpts",
+          "sha256": "c4a9e1c34dc14d549e95f419495be52f09b1bc575827d12d44911b2269b461b9"
+        },
+        {
+          "file": "renpy/translation/__init__.py",
+          "kind": "python",
+          "name": "init_translation",
+          "sha256": "bab02ef8655673bf5c275b9ec1d6e10c9c353e31df1d8e1a23ddbd04e93be84a"
+        },
+        {
+          "file": "renpy/translation/__init__.py",
+          "kind": "python",
+          "name": "clean_data",
+          "sha256": "ead0cf4a9d6f2b560db14873b722d95505b93a8da0da11e9d7766022a83428d7"
+        },
+        {
+          "file": "renpy/translation/__init__.py",
+          "kind": "python",
+          "name": "change_language",
+          "sha256": "6e633177508d32f348d85ca2e8f3c7e971817d78b9ef78f198034e97518a58f8"
+        },
+        {
+          "file": "renpy/translation/__init__.py",
+          "kind": "python",
+          "name": "new_change_language",
+          "sha256": "fa8f956379fe41db736f663c270d52f8a6de257538644290759d30841caa842e"
+        },
+        {
+          "file": "renpy/translation/__init__.py",
+          "kind": "python",
+          "name": "old_change_language",
+          "sha256": "fba1b4fe507af04dc8d3035b3a865680bc544e8c806e7fca3df203d8ab260bf0"
+        },
+        {
+          "file": "renpy/translation/__init__.py",
+          "kind": "python",
+          "name": "check_language",
+          "sha256": "e64b055de147e6ffdf06c4cecc1543f71d05706ccfc2322e018d2d914b9f07fa"
+        },
+        {
+          "file": "renpy/translation/__init__.py",
+          "kind": "python",
+          "name": "known_languages",
+          "sha256": "6a426c9c98541ac11439f74aba5386d619925c551024abddf4f19e866dbcca27"
+        },
+        {
+          "file": "renpy/translation/__init__.py",
+          "kind": "python-module-globals",
+          "name": "module",
+          "sha256": "6e59fb4e2dd8b3eb56fa2596c59f5dd4156a42a33f95a0a07269ffeafc1ac3e0"
+        },
+        {
+          "file": "renpy/exports/__init__.py",
+          "kind": "python-module-globals",
+          "name": "module",
+          "sha256": "64331e43e9b90164e3caa92ba976e1b85939409b045b053b40fd55bbcdda5012",
+          "note": "Binds renpy.change_language and renpy.known_languages from renpy.translation."
+        },
+        {
+          "file": "renpy/bootstrap.py",
+          "kind": "python",
+          "name": "bootstrap",
+          "sha256": "81360a605784be431d31cf4c0ebc698b4a01cc2b989d066026bf25755e0a70c4",
+          "note": "Reads environment.txt and selects the base and game directories; fail-closed."
+        },
+        {
+          "file": "renpy/bootstrap.py",
+          "kind": "python",
+          "name": "get_alternate_base",
+          "sha256": "14ee6be7bf4286f77438ef962ef50d72a2944e9fa00c046baceaa4d005a1758c",
+          "note": "Alternate base directory selection."
+        },
+        {
+          "file": "renpy/bootstrap.py",
+          "kind": "python-module-globals",
+          "name": "module",
+          "sha256": "f7d25eab42e9465a84969fddeeb5c43c9346cf15e8bb2e2a63d330ad7078ba8c"
+        },
+        {
+          "file": "renpy/ast.py",
+          "kind": "python",
+          "name": "Translate",
+          "sha256": "fe7cd073b483276e115e0afb14c4750a3823da16cb302e9ddfaac3f65eb1b7b7"
+        },
+        {
+          "file": "renpy/ast.py",
+          "kind": "python",
+          "name": "TranslateSay",
+          "sha256": "ced36f82631d6bc875bdceaf9d115de28da598277baae012166b802847cbf750"
+        },
+        {
+          "file": "renpy/ast.py",
+          "kind": "python",
+          "name": "EndTranslate",
+          "sha256": "adf4c9ff31ee6f64de4530a6290482ff4c7bf9e49387d6a6438e9721d16f30d4"
+        },
+        {
+          "file": "renpy/ast.py",
+          "kind": "python",
+          "name": "TranslateString",
+          "sha256": "73a7888c081ac1952ef6d987c9dc3024a1fedd3ec0be9c3a4c1d7df429310d2a"
+        },
+        {
+          "file": "renpy/ast.py",
+          "kind": "python",
+          "name": "chain_block",
+          "sha256": "e02dc71035a2b026fe632f7c203d877f23b1a86162a80f6a975541097c96e984"
+        },
+        {
+          "file": "renpy/ast.py",
+          "kind": "python-module-globals",
+          "name": "module",
+          "sha256": "72bbe8d2431200383f2b8e02b673823abc073d471db63424dccc310505223cdf"
+        },
+        {
+          "file": "renpy/parser.py",
+          "kind": "python",
+          "name": "translate_statement",
+          "sha256": "308694275efc2d15dec316ea8e29f954694c1412d03bb00c8bbc41e0b2ef5a67"
+        },
+        {
+          "file": "renpy/parser.py",
+          "kind": "python",
+          "name": "translate_strings",
+          "sha256": "7313ceb92b0615a69523999fadcb94ea735d2be3f3e029df0b62495067677dbe"
+        },
+        {
+          "file": "renpy/parser.py",
+          "kind": "python-module-globals",
+          "name": "module",
+          "sha256": "c73e298730f8911bf8c080cc24862835fd5649224b36b93ba68d1836d626804b"
+        },
+        {
+          "file": "renpy/script.py",
+          "kind": "python",
+          "name": "Script.__init__",
+          "sha256": "60ddd679b9182d911d1092dd0ab6bd0c7011f1c2c93fcddd2a2ae5468e7c649b"
+        },
+        {
+          "file": "renpy/script.py",
+          "kind": "python",
+          "name": "Script.scan_script_files",
+          "sha256": "3e77dd3fb56a2192c185efe705fb13507a5d654bb36e59cd5f621ed12677800f"
+        },
+        {
+          "file": "renpy/script.py",
+          "kind": "python",
+          "name": "Script.script_filter",
+          "sha256": "316d99e438a9d3615e6aa82dfb4a40a4aa4d10aee38feb51da62ceb037111ace"
+        },
+        {
+          "file": "renpy/script.py",
+          "kind": "python",
+          "name": "Script.load_script",
+          "sha256": "9de02a20580785d1caf41274c87743f3e506538091f9f524d6970ba09c4659b1"
+        },
+        {
+          "file": "renpy/script.py",
+          "kind": "python",
+          "name": "Script.load_appropriate_file",
+          "sha256": "bae6e72256f8cfeba5277a56ebaa6605cdd5d4eb97405b59be94984089b4bbf6"
+        },
+        {
+          "file": "renpy/script.py",
+          "kind": "python",
+          "name": "Script.load_file",
+          "sha256": "641034f56294fed63c615378cfe04ea68694695d0d544665aac1d243902c5792"
+        },
+        {
+          "file": "renpy/script.py",
+          "kind": "python",
+          "name": "Script.finish_load",
+          "sha256": "abeca30f6fa0f35f4a65f933d6c0b91732f01a143ba5eb2b129ddfacc4a1f988"
+        },
+        {
+          "file": "renpy/script.py",
+          "kind": "python",
+          "name": "Script.write_rpyc_header",
+          "sha256": "a7a5e655cfb8f6f95dc9caf20c973371b7a2c5ca48fb9221e4f908611ed915d3",
+          "note": "Sidecar-format evidence for removal blockers."
+        },
+        {
+          "file": "renpy/script.py",
+          "kind": "python",
+          "name": "Script.write_rpyc_data",
+          "sha256": "92d7b37ac5bf9ae57a5c72dd2292278fa492e6911cdd539a449ca8d33b160cb2",
+          "note": "Sidecar-format evidence for removal blockers."
+        },
+        {
+          "file": "renpy/script.py",
+          "kind": "python",
+          "name": "Script.write_rpyc_md5",
+          "sha256": "e57dafa4b8bd912e8607063b7ec9858a60d50cf409d2ea832e2461d68c570797"
+        },
+        {
+          "file": "renpy/script.py",
+          "kind": "python",
+          "name": "Script.read_rpyc_data",
+          "sha256": "4b91a0e44b1523f47d6c78763b19cad12dcc0d4aaa271133cc97ce766cad728a",
+          "note": "Sidecar-format evidence for removal blockers."
+        },
+        {
+          "file": "renpy/script.py",
+          "kind": "python-module-globals",
+          "name": "module",
+          "sha256": "cb29bd65ab1fa1f6858f4ac432c0671d281e264e891ef0311e3fafe8f75d6bf8"
+        },
+        {
+          "file": "renpy/exports/scriptexports.py",
+          "kind": "python",
+          "name": "load_language",
+          "sha256": "3ef2fc611636c44293de70c5345eccb8bc33e7a86f6ab713aa885878c052f88e"
+        },
+        {
+          "file": "renpy/exports/scriptexports.py",
+          "kind": "python-module-globals",
+          "name": "module",
+          "sha256": "9f216100ebaff945170a81932f3268358a55e98bc5e6c36e89b7a72d7d63f25f"
+        },
+        {
+          "file": "renpy/exports/loaderexports.py",
+          "kind": "python",
+          "name": "list_files",
+          "sha256": "fb6e597ed2eeb92d5258b4ba6ff65b7d8d18ab8ae588f0cbab92b7e7fda1db5f"
+        },
+        {
+          "file": "renpy/exports/loaderexports.py",
+          "kind": "python-module-globals",
+          "name": "module",
+          "sha256": "2ad4f2011da5bcada4c09eba094b6279359fa5cd7816029484832b48b5c1ccf6"
+        },
+        {
+          "file": "renpy/exports/menuexports.py",
+          "kind": "python",
+          "name": "menu",
+          "sha256": "8dc21080acb2cfcf5b210b0ce12b125e489d67d18c419d96c95fc4d7a9ff9cd7"
+        },
+        {
+          "file": "renpy/exports/menuexports.py",
+          "kind": "python-module-globals",
+          "name": "module",
+          "sha256": "5bc0a9867e3def7517651c825cfe003d0d8941ec23c93483750d1e64c4134c64"
+        },
+        {
+          "file": "renpy/loader.py",
+          "kind": "python",
+          "name": "walkdir",
+          "sha256": "a40ca7c32adfc5c36880f2d3f4ac2b1c367b86ad77949bddf9c09c5dfeaff9c7"
+        },
+        {
+          "file": "renpy/loader.py",
+          "kind": "python",
+          "name": "scandirfiles",
+          "sha256": "daa160fc0971ce8b012dbe1e5fad50218a28785f358afae6dc3611372c57ed82"
+        },
+        {
+          "file": "renpy/loader.py",
+          "kind": "python",
+          "name": "listdirfiles",
+          "sha256": "d24d249ede4ac4a0b9ceafe87dcacc4f6fa6c824035286f1aba50fff1611899d"
+        },
+        {
+          "file": "renpy/loader.py",
+          "kind": "python-module-globals",
+          "name": "module",
+          "sha256": "078d40f1eacb2a6e1ee37c5d26370c5289c45d5168d629f36d226399a88ea31d"
+        },
+        {
+          "file": "renpy/main.py",
+          "kind": "python",
+          "name": "run",
+          "sha256": "5e90a8cc3b218ee89a442472c2d293ed9fb9d83fa8fd0e8a865dc3882b300392",
+          "note": "Call-site contract: broad startup function, fail-closed."
+        },
+        {
+          "file": "renpy/main.py",
+          "kind": "python",
+          "name": "main",
+          "sha256": "713ac33366d842d984ea5a5b38e20f571cf5bd0642cc9064730f50de58e58938",
+          "note": "Archive and extension discovery scans; broad, fail-closed."
+        },
+        {
+          "file": "renpy/main.py",
+          "kind": "python-module-globals",
+          "name": "module",
+          "sha256": "1993403e957c145849f41c043998309adf39cc76fefd013497d7e7753468a733"
+        },
+        {
+          "file": "renpy/substitutions.py",
+          "kind": "python",
+          "name": "substitute",
+          "sha256": "3ab5d09d3c2d0f0328199e0d9277cb67df692fdd1bcd6bcfd345f2d48ab0e441"
+        },
+        {
+          "file": "renpy/substitutions.py",
+          "kind": "python",
+          "name": "convert",
+          "sha256": "1701e78b10db87522d9ae2c85eeacf3bf2c704a0d74d75bf054cdacf2df99977"
+        },
+        {
+          "file": "renpy/substitutions.py",
+          "kind": "python-module-globals",
+          "name": "module",
+          "sha256": "59763256fa840e34e7848ea9d8c9a564bc05dccbae7ab8de6e1fb84d28fb8119"
+        },
+        {
+          "file": "root-launcher.py",
+          "kind": "python",
+          "name": "path_to_gamedir",
+          "sha256": "8b43e1055e12d1e9e157e902f643616fb30f87181e4882da6a9cffff6eb049b1",
+          "note": "Root launcher: distributor-customizable game folder selection."
+        },
+        {
+          "file": "root-launcher.py",
+          "kind": "python",
+          "name": "path_to_common",
+          "sha256": "dbaf9d8c320de9bcc18a32fa9c25b18bf15db2bf0153d3726a337c3bae6b9361",
+          "note": "Root launcher: renpy/common location."
+        },
+        {
+          "file": "root-launcher.py",
+          "kind": "python",
+          "name": "path_to_renpy_base",
+          "sha256": "aaa314fac3da6935999ccebdcee9241f5788e4728b4973f113b920382b937c0c",
+          "note": "Root launcher: Ren'Py base directory."
+        },
+        {
+          "file": "root-launcher.py",
+          "kind": "python",
+          "name": "predefined_searchpath",
+          "sha256": "58e7c2d84aaf19a6c85afc5686b79ada1c7fb07d3991a8669ac3105714d003e2",
+          "note": "Root launcher: engine search path."
+        },
+        {
+          "file": "root-launcher.py",
+          "kind": "python",
+          "name": "main",
+          "sha256": "0aee89b607326ab9b6651c4908da971e4c4897e47d8dbbba4abe3722d0e2f362",
+          "note": "Root launcher: starts renpy.bootstrap."
+        },
+        {
+          "file": "root-launcher.py",
+          "kind": "python-module-globals",
+          "name": "module",
+          "sha256": "c8e65586967f8682fa88e5c206d2c89c198d10ccb6ea50a1ab69b55af5be084a",
+          "note": "Root launcher module statements."
+        },
+        {
+          "file": "renpy/common/00start.rpy",
+          "kind": "rpy-python-block",
+          "name": "_init_language",
+          "sha256": "818bd9410d872ebf3c4a4e858e81c5a23caf4ac346dc51b43b3e842ace88eed1"
+        },
+        {
+          "file": "renpy/common/00action_other.rpy",
+          "kind": "rpy-python-block",
+          "name": "Language",
+          "sha256": "642f4cf04e9aee367b2a04b7bde562095f1cdcaa53781045b42aa9430acc7edf"
+        },
+        {
+          "file": "renpy/common/00compat.rpy",
+          "kind": "rpy-python-block",
+          "name": "_set_script_version",
+          "sha256": "44074a6a8f689c18a5fd244a2dc94a0ebb9abd15d46d05a193cd064413a360e7"
+        },
+        {
+          "file": "renpy/common/00start.rpy",
+          "kind": "rpy-file",
+          "name": "file",
+          "sha256": "f317fc2d2af7c10634dcad2c3ce437a6c25245c0f1a4c6be3e1463ae104eb3fc",
+          "note": "Startup labels that re-apply the selected language (label-level script)."
+        }
+      ],
+      "provenance": [
+        {
+          "kind": "bundled-engine-source",
+          "version_evidence": "8.3.6.25022803",
+          "official_flag": true,
+          "agrees": false,
+          "differs": [
+            "renpy/translation/__init__.py:init_translation",
+            "renpy/translation/__init__.py:change_language",
+            "renpy/translation/__init__.py:check_language",
+            "renpy/common/00start.rpy:_init_language",
+            "renpy/common/00start.rpy:file"
+          ],
+          "note": "Engine source bundled with a locally inspected game build; parsed as text only; no game data recorded."
+        },
+        {
+          "kind": "official-sdk",
+          "version_evidence": "8.3.7.25031702",
+          "official_flag": true,
+          "agrees": true,
+          "file_sha256": {
+            "renpy/ast.py": "6cb18c852c334a32161cff170e87aca3bf925a8883136cd25046506b7868b9bf",
+            "renpy/bootstrap.py": "09a946492aeb3d4845c0ed60f4f3aca7d43fdb46922119a95a78bd814c300e95",
+            "renpy/common/00action_other.rpy": "92858b217ea1e97f993a6751b17ef52db8614bd2e19baa9fce238f848caae2f4",
+            "renpy/common/00compat.rpy": "9129f9a7fbbc65228b920b459222a6d19539296c5cd04330551a7287045f34ad",
+            "renpy/common/00start.rpy": "6d9c9cb879c761ac0df135ad1c9c88461cfe74cba30200676458d44b0935f4ca",
+            "renpy/exports/__init__.py": "f77b5f612e47ae2cf6f7a1fb11b3ee26bd5734a816d82c2dbe294ee7a2846d72",
+            "renpy/exports/loaderexports.py": "b44611368e3ff0e88ee49f56d4b90e6f4b8d290296bd9d4fedeee77bb970f606",
+            "renpy/exports/menuexports.py": "0ef8c83409eb1571c4d617a4179ebfea1966087612a22b37f07bd0cc84e25c41",
+            "renpy/exports/scriptexports.py": "7295f9af28082cb27aa8e526a9aa7482330229300a7dd806d943956bad2b7a68",
+            "renpy/loader.py": "c1e425e2870d16b7fa1c706581d96f054b5f18e2e1c84749e450a7f7d8309815",
+            "renpy/main.py": "68d5ab9251115c21c7aa3a11673574c257b15109caa7ba22f7d90adfcdab4968",
+            "renpy/parser.py": "ff19a15a5fbd6bf4f6dc29463b0feaea3b8dcb516557150a3819958e1aef452a",
+            "renpy/script.py": "f4e6cf08aed1e642d884b980ed189a597c736ba2f6b0a75ccece9a6de48c639e",
+            "renpy/substitutions.py": "7425f8bb107586cc6979b03549dbf2b1561ca278edf7b9c415b7a4ed23cfd9d0",
+            "renpy/translation/__init__.py": "211c03ddaeeafcbfffa38f49877281b41c8890664bf36dfd3334111c1844da56",
+            "root-launcher.py": "5a2d8e648e3f4cbdcd32cbd2bb0ba48d10de32fe14042e201a8bb7088cefad79"
+          }
+        },
+        {
+          "kind": "official-sdk",
+          "version_evidence": "8.2.3.24061702",
+          "official_flag": true,
+          "agrees": false,
+          "differs": [
+            "renpy/translation/__init__.py:init_translation",
+            "renpy/translation/__init__.py:change_language",
+            "renpy/translation/__init__.py:check_language",
+            "renpy/exports/__init__.py:module",
+            "renpy/ast.py:module",
+            "renpy/exports/scriptexports.py:load_language",
+            "renpy/exports/scriptexports.py:module",
+            "renpy/exports/loaderexports.py:list_files",
+            "renpy/exports/loaderexports.py:module",
+            "renpy/exports/menuexports.py:menu",
+            "renpy/exports/menuexports.py:module",
+            "renpy/loader.py:module",
+            "renpy/main.py:run",
+            "renpy/main.py:main",
+            "renpy/substitutions.py:substitute",
+            "renpy/common/00start.rpy:_init_language",
+            "renpy/common/00compat.rpy:_set_script_version",
+            "renpy/common/00start.rpy:file"
+          ]
+        },
+        {
+          "kind": "official-sdk",
+          "version_evidence": "8.1.3.23091805",
+          "official_flag": true,
+          "agrees": false,
+          "differs": [
+            "renpy/translation/__init__.py:ScriptTranslator.__init__",
+            "renpy/translation/__init__.py:ScriptTranslator.take_translates",
+            "renpy/translation/__init__.py:ScriptTranslator.chain_translates",
+            "renpy/translation/__init__.py:ScriptTranslator.lookup_translate",
+            "renpy/translation/__init__.py:init_translation",
+            "renpy/translation/__init__.py:change_language",
+            "renpy/translation/__init__.py:check_language",
+            "renpy/translation/__init__.py:module",
+            "renpy/exports/__init__.py:module",
+            "renpy/bootstrap.py:bootstrap",
+            "renpy/bootstrap.py:get_alternate_base",
+            "renpy/ast.py:Translate",
+            "renpy/ast.py:TranslateSay",
+            "renpy/ast.py:EndTranslate",
+            "renpy/ast.py:TranslateString",
+            "renpy/ast.py:module",
+            "renpy/parser.py:module",
+            "renpy/script.py:Script.__init__",
+            "renpy/script.py:Script.script_filter",
+            "renpy/script.py:Script.load_script",
+            "renpy/script.py:Script.load_file",
+            "renpy/script.py:Script.finish_load",
+            "renpy/script.py:module",
+            "renpy/exports/scriptexports.py:load_language",
+            "renpy/exports/scriptexports.py:module",
+            "renpy/exports/loaderexports.py:list_files",
+            "renpy/exports/loaderexports.py:module",
+            "renpy/exports/menuexports.py:menu",
+            "renpy/exports/menuexports.py:module",
+            "renpy/loader.py:module",
+            "renpy/main.py:run",
+            "renpy/main.py:main",
+            "renpy/main.py:module",
+            "renpy/substitutions.py:substitute",
+            "renpy/substitutions.py:convert",
+            "renpy/substitutions.py:module",
+            "root-launcher.py:path_to_common",
+            "root-launcher.py:predefined_searchpath",
+            "renpy/common/00start.rpy:_init_language",
+            "renpy/common/00compat.rpy:_set_script_version",
+            "renpy/common/00start.rpy:file"
+          ]
+        }
+      ],
+      "runtime_evidence": []
+    }
+  ]
+}

@@ -5,6 +5,7 @@ single exact marker line, so installed copies and metadata folders never load a 
 from elsewhere. Generation is deterministic and runs no PowerShell.
 """
 
+from hashlib import sha256
 from importlib.resources import files
 
 CORE = "recipient-core.ps1"
@@ -12,7 +13,12 @@ MARKER = b"# UNITYTRANSLATOR-RECIPIENT-CORE"
 # Entry scripts that carry the core themselves.
 INLINED = frozenset({"patch-installer.ps1", "renpy-copy.ps1"})
 # Dot-sourced by renpy-copy.ps1 and therefore uses the core inlined there.
-DEPENDENT = frozenset({"renpy-additive.ps1"})
+DEPENDENT = frozenset({"renpy-additive.ps1", "renpy-additive-v4.ps1"})
+# Released package formats whose dependent script must never change (format 3). The
+# digest is of LF-normalized bytes, since a checkout may convert line endings.
+FROZEN = {
+    "renpy-additive.ps1": "6408b353044491d64392389b4d8725ffbb17d0de222f8af730b65f0296dd87e6",
+}
 
 
 def _resource(name: str) -> bytes:
@@ -46,7 +52,10 @@ def installer_bytes(name: str) -> bytes:
         return inline_core(_resource(name), recipient_core())
     if name in DEPENDENT:
         script = _resource(name)
-        if MARKER in script:
+        if MARKER in script or (
+            name in FROZEN
+            and sha256(script.replace(b"\r\n", b"\n")).hexdigest() != FROZEN[name]
+        ):
             raise ValueError("Unknown or invalid bundled installer script.")
         return script
     raise ValueError("Unknown or invalid bundled installer script.")

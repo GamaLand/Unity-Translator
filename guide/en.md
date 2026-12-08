@@ -95,7 +95,7 @@ input and image labels remain outside scope. Check reported exclusions. Game cod
 is never executed during extraction. Large exports can contain multiple numbered
 files; keep the complete exported tree together.
 
-Installation ZIP support remains limited to Ren'Py `8.1.2.23090503`; private repository, AI-tooling or credential metadata blocks copy packaging.
+Installation ZIPs need Ren'Py `8.1.2.23090503` (format 3) or a matching runtime family (format 4, below); private repository, AI-tooling or credential metadata blocks copy packaging.
 
 Use the existing model connection, pilot, drafts and human review. Old template
 translations appear read-only in history and are never approved automatically.
@@ -109,6 +109,8 @@ Unapproved keys are omitted and conflicting approved global string mappings bloc
 export.
 
 **Create a Ren'Py installation ZIP** packages approved translations for the pinned build with one root game EXE. Extract the ZIP outside the game and run `Install.cmd`. Select the original game folder once, review the exact new-file plan and type `INSTALL`. No full game copy is made and no existing file is overwritten; conflicts stop installation. Only translation files, `Play-Translated.cmd` and small ownership records are added. No original-file backup is needed.
+
+Builds other than 8.1.2 get a format-4 ZIP only when their Ren'Py engine matches a bundled runtime family; the Export page names the family and its evidence status before you build the ZIP. Current families have static evidence only, so installation is a pilot on a full copy of the game folder: review first with `Install.cmd -GameFolder "<copy>" -ReviewOnly` (nothing is written and no folder prompt opens), then run `Install-Pilot.cmd`, select the copy and type `PILOT`. Keep the original game untouched. After one translated launch Ren'Py remembers the language, so normal launches of that copy also use the patch until `Remove.cmd` removes it. Other builds are refused with the reason.
 
 Use `Play-Translated.cmd` in the game folder to select the translated language. Normal game saves are retained. Playing can update saves, caches, logs and bytecode as usual; removal does not restore old gameplay data.
 

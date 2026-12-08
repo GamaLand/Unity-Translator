@@ -47,9 +47,12 @@ def test_known_behavior_is_independent_of_the_claimed_version(synthetic_contract
     assert evidence["reserved_attributes"] == []
 
 
-def test_python_two_text_semantics_require_their_own_family(synthetic_contracts):
+@pytest.mark.parametrize("version", [b"version = '7.8.6.25022803'\n",
+                                    b"version = u'7.7.3.24061702'\n"])
+def test_python_two_text_semantics_require_their_own_family(synthetic_contracts, version):
+    # Real 7.x builds write a u-prefixed literal; both forms refuse.
     with pytest.raises(ValueError, match="Python 2 source-text semantics"):
-        inspect_source_dialect(synthetic_contracts, b"version = '7.8.6.25022803'\n")
+        inspect_source_dialect(synthetic_contracts, version)
 
 
 def test_version_literal_cannot_bypass_missing_or_changed_contracts(synthetic_contracts):

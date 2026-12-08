@@ -163,9 +163,14 @@ proprietary game DLL or original game asset belongs in the distribution.
 folder. It does not install anything. **Create a Ren'Py installation ZIP**, or
 `export-renpy-zip --game ... --project ... --language turkish`, packages the same
 current approved revisions for additive installation. Finish or discard drafts
-first. The ZIP remains limited to the matching pinned 8.1.2.23090503 build with one
-root game EXE and an unused target language namespace. Readable sources alone do
-not establish installation support for other builds.
+first. The pinned 8.1.2.23090503 build gets a format-3 ZIP. Original-source projects
+of a build whose engine matches a bundled runtime family get a format-4 ZIP (see
+below); every other build is refused with the reason. Both need an unused target
+language namespace; format 3 needs one root game EXE, format 4 the one root EXE with a
+`<stem>.py` launcher script beside it (other root EXEs, such as uninstallers, are not
+bound). Readable sources alone do not establish
+installation support. The Export page names the format, runtime family and evidence
+status before the ZIP is built.
 
 ### Install without copying the game
 
@@ -212,12 +217,79 @@ sidecars manually, then rerun removal; never delete unrelated game `.rpyc` files
 An empty owned language directory can be removed by identity; unknown contents
 are retained. Existing files are never adopted or overwritten during updates.
 
-New format-3 packages use this additive route. Existing format-1/2 ZIPs keep their
+New format-3 and format-4 packages use this additive route. Existing format-1/2 ZIPs keep their
 original separate-copy behavior and must be removed with their own installer.
 The legacy Python `export_copy_package` API is retained. Additive recipient checks
 are synthetic Windows tests; actual original-folder gameplay and sidecar cleanup
 have not been verified on a real game. Fonts, layout and full-game text coverage
 remain separate compatibility limits.
+
+### Format 4: runtime family packages
+
+A format-4 ZIP binds what the engine loads instead of every build file: game and
+`renpy/common` scripts, Python modules, string tables, orphan compiled scripts,
+`script_version.txt`, archives (index digest, plus full hash when they hold
+scripts), the root EXE, the root launcher script (its distributor-customizable
+game-folder, common-folder and search-path functions are family contracts) and the
+engine files of the matched runtime family ([Development](development.md#renpy-runtime-families)). Paired
+`.rpyc` sidecars, bytecode caches, saves, logs and assets are not listed or hashed.
+Compiled scripts without a text source cannot be scanned for existing translations or
+language overrides; the plan reports their count as
+`verified_inputs.unscanned_compiled_scripts`. The installer and `Play-Translated.cmd`
+refuse a Python 2 runtime layout under `lib` and a game root that would make Ren'Py
+load another tree or restore cleared variables: `environment.txt`,
+`base/update/version.json` or a folder named after the executable (or its suffix
+after a space or underscore).
+`package.json` binds the frozen approval selection by count and SHA-256 of
+`evidence/approvals.json`; the installer verifies that file by hash only.
+
+Both current families have **static** evidence: engine source agrees, but no game
+run is recorded. Their ZIPs add `Install-Pilot.cmd`, and installation is a pilot:
+
+1. Close the game and make a full copy of its folder; extract the ZIP outside both.
+2. Review without writing: `Install.cmd -GameFolder "<copy>" -ReviewOnly`. No folder
+   prompt opens, the plan is printed as JSON with its SHA-256, and nothing is written.
+3. Install into the copy with `Install-Pilot.cmd`, review the same plan and type
+   `PILOT`. `Install.cmd` without `-Pilot` refuses a static family; `-Pilot` on a
+   format 1-3 ZIP refuses too.
+
+The plan and receipt record `runtime_family_status: static`, the full-copy notice and
+the directories the installer creates (`game/tl`, `.unitytranslator` and
+`.unitytranslator/renpy-additive` when absent); a file in place of one of them refuses
+at review. If creating those folders, the journal or the two proof files fails, the
+installer removes what this run created (empty folders by identity, unchanged files by
+identity and hash, and a file whose write failed by the identity read when it was
+created) and reports anything it had to keep; `install-journal.jsonl` stays whenever a
+file stays, since it then records that file. A failed payload or receipt write deletes
+the partly written file the same way and leaves an `incomplete` receipt; a partly
+written file that cannot be deleted is listed there under `partial_files`, and
+`Remove.cmd` deletes it by identity. After all files are written the receipt
+(`installed`) is written, then the post-install check runs and records
+`post-check.json` (`verified` or `failed`, bound to the receipt hash). Every receipt is
+removable; `Play-Translated.cmd` also needs a `verified` check for that receipt, so an
+interrupted or failed check leaves a removable, non-launchable patch. A process
+stopped while payloads are written leaves no receipt: `install-journal.jsonl` lists
+those files, and `Remove.cmd` refuses with that reason. `Remove.cmd` keeps the
+package's `.unitytranslator/renpy-additive/<package_id>` folder as its audit record,
+so installing again into the same game folder needs a newly exported ZIP (a new
+package ID); the installer refuses the same ZIP with that reason.
+`Play-Translated.cmd` repeats the hash-only input, family, runtime-line, launch-root
+and payload checks before
+each launch (paths compare ordinally, so names that differ only by ignorable or
+culture-folded characters are different inputs; the receipt's game folder path
+compares case-insensitively, as the folder may be typed, picked or taken from the
+launcher's location, and its volume and file ID bind it), clears `RENPY_SEARCHPATH`, `RENPY_UPDATE_STRINGS` and
+`RENPY_UPDATE_TRANSLATIONS`, and sets `RENPY_LANGUAGE`.
+
+After one translated launch Ren'Py stores the language in its persistent data, so
+normal launches also use the patch until it is removed; those launches are not
+checked. Removal uses `Remove.cmd` and `REMOVE` (no pilot switch), stops while
+unowned compiled sidecars exist, and removes empty created directories by identity.
+Entries it finds left in the language folder (Ren'Py would still load them) are named
+in `unknown_entries_retained`, and removal then reports
+`partial_removal_unknown_entries_retained` with exit code 2.
+The stored language preference and engine bytecode caches are left as the game
+wrote them. One additive language patch per game folder is supported.
 
 ### Historical copy-pilot observations
 

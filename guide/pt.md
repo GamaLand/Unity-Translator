@@ -100,7 +100,7 @@ compilados e textos em imagens continuam excluídos. Confira as exclusões infor
 A extração não executa código do jogo. Exportações grandes podem conter arquivos
 numerados; mantenha toda a árvore exportada junta.
 
-O ZIP de instalação continua limitado ao Ren'Py `8.1.2.23090503`; metadados privados de repositórios, ferramentas de IA ou credenciais bloqueiam o pacote da cópia.
+Os ZIPs de instalação exigem o Ren'Py `8.1.2.23090503` (formato 3) ou uma família de execução correspondente (formato 4, abaixo); metadados privados de repositórios, ferramentas de IA ou credenciais bloqueiam o pacote da cópia.
 
 Use o modelo, piloto, rascunhos e revisão humana existentes. Traduções antigas dos
 modelos ficam somente para leitura no histórico. Após aprovar, informe um identificador
@@ -109,6 +109,8 @@ Conclua ou descarte os rascunhos. A exportação nativa prepara arquivos no proj
 traduções aprovadas conflitantes de uma chave global bloqueiam a exportação.
 
 **Criar ZIP de instalação Ren'Py** empacota traduções aprovadas para a versão correspondente com um EXE na raiz. Extraia o ZIP fora do jogo e execute `Install.cmd`. Escolha uma vez a pasta original, revise o plano e digite `INSTALL`. O jogo não é copiado e arquivos existentes não são substituídos; conflitos interrompem a instalação. Só traduções, `Play-Translated.cmd` e pequenos recibos são adicionados. Não é preciso backup dos originais.
+
+Versões diferentes da 8.1.2 só recebem um ZIP de formato 4 quando o motor Ren'Py corresponde a uma família de execução incluída; a página Exportar mostra a família e o status da evidência antes de criar o ZIP. As famílias atuais têm apenas evidência estática, então a instalação é um piloto em uma cópia completa da pasta do jogo: revise primeiro com `Install.cmd -GameFolder "<cópia>" -ReviewOnly` (nada é gravado e nenhum seletor de pasta abre), depois execute `Install-Pilot.cmd`, escolha a cópia e digite `PILOT`. Mantenha o jogo original intacto. Depois de uma execução traduzida, o Ren'Py lembra o idioma, então as execuções normais dessa cópia também usam o patch até que `Remove.cmd` o remova. Outras versões são recusadas com o motivo.
 
 `Play-Translated.cmd` na pasta do jogo seleciona o idioma traduzido. Os dados salvos normais são usados. Jogar pode alterar saves, caches, logs e bytecode; remover não restaura progresso anterior.
 

@@ -20,7 +20,8 @@ FAMILY = "renpy-symbolic-source-v1"
 MAX_CONTRACT_BYTES = 256 * 1024
 MAX_AST_NODES = 50000
 _LEGACY_VERSION = re.compile(rb"(?m)^version = ['\"]8\.1\.2\.23090503['\"]\r?$")
-_DECLARED_MAJOR = re.compile(rb"(?m)^version = ['\"]([0-9]+)\.[0-9.]+['\"]\r?$")
+# Python 2 builds (the 7.x line) declare ``version = u'7...'``.
+_DECLARED_MAJOR = re.compile(rb"(?m)^version = u?['\"]([0-9]+)\.[0-9.]+['\"]\r?$")
 _IMAGE_KEYWORDS_V2 = frozenset({"behind", "at", "onlayer", "with", "zorder", "transform"})
 _CONTRACTS: dict[str, dict[str, tuple[str, ...]]] = {
     "ast.py": {
@@ -126,7 +127,8 @@ _PYTHON_CONVERSION = {
 }
 
 
-def _without_docs(node: ast.AST) -> None:
+def without_docs(node: ast.AST) -> None:
+    """Drop a leading string-constant statement from every module, class and function."""
     for child in ast.walk(node):
         if isinstance(child, ast.FunctionDef | ast.ClassDef | ast.Module) and child.body:
             first = child.body[0]
@@ -187,7 +189,7 @@ def inspect_source_dialect(
             raise Diagnostic("Unverified Ren'Py source contract syntax: {p0}", p0=name) from exc
         if sum(1 for _ in ast.walk(tree)) > MAX_AST_NODES:
             raise ValueError("Ren'Py source contract AST limit exceeded.")
-        _without_docs(tree)
+        without_docs(tree)
         verified = {}
         for qualified, accepted in required.items():
             digest = contract_fingerprint(tree, qualified)

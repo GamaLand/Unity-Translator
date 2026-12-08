@@ -337,8 +337,11 @@ This makes a bounded native-template adapter a practical first step. It does not
 make every installed Ren'Py game readable. The following scope is a design decision;
 the reader, versioned text rules and staged native export are implemented for the
 subset below. The default recipient ZIP adds text and helpers to the original folder
-without copying or overwriting existing files; it requires a matching pinned build
-and a reviewed create-new plan. Legacy translated-copy packages remain supported.
+without copying or overwriting existing files and needs a reviewed create-new plan:
+format 3 for the matching pinned 8.1.2 build, and format 4, a static-evidence pilot
+on a full game copy, for original-source builds that match a
+[runtime family](#renpy-runtime-families). Legacy translated-copy packages remain
+supported.
 
 Original-source reading now verifies the relevant lexer, parser, label/block,
 native-ID and source-order function contracts as bounded syntax trees. The audited
@@ -347,7 +350,8 @@ version text alone does not enable it. Unknown or altered contracts fail with th
 specific missing behavior. The old exact 8.1.2 profile remains available when engine
 source is absent, preserving prior projects without enabling new source dialects.
 Python 2 source semantics remain unverified. Native templates have their own grammar
-gate. The ZIP runtime gate remains exact 8.1.2.23090503 pending separate evidence.
+gate. Templates and format-3 ZIPs keep the exact 8.1.2.23090503 runtime gate; format-4
+ZIPs use the runtime family gate with static evidence only.
 
 | Input | First Ren'Py milestone |
 | --- | --- |
@@ -801,14 +805,16 @@ when the feature exists; do not present planned controls as already available.
 ### Native installation ZIP
 
 `renpy_package.py` wraps the same authoritative native exporter. For the pinned
-8.1.2 build with one root game EXE, it inventories required immutable build files,
+8.1.2 build with one root game EXE (format 3), it inventories required immutable build files,
 checks the target namespace in loose files and archives, freezes current approvals
 and revalidates inputs, drafts and staged ZIP bytes before publishing a fresh file.
 The ZIP ships approved text, fixed installer/launcher source and its MIT notice;
 no game assets, binaries, model, project, save data or absolute sender path is included.
 Unapproved source string text is omitted from package evidence.
 
-New UI/CLI exports call `export_install_package`. Format 3 declares
+New UI/CLI exports call `export_install_package`, which returns format 3 for the
+pinned build and format 4 for a build matching a runtime family
+([Ren'Py runtime families](#renpy-runtime-families)). Format 3 declares
 `unitytranslator-renpy-additive`; the fixed `renpy-copy.ps1` dispatches only to the
 hash-checked bundled `renpy-additive.ps1`, sharing its path/identity/native-grammar
 checks. The recipient selects the original game once. A concrete plan lists only
@@ -923,7 +929,7 @@ Items are in priority order; C1 runs alongside the others.
 | --- | --- |
 | C1 Engine family matrix | A developer-side step outside the app, after explicit user authorization for each download, license activation, SDK or Editor run and synthetic-game launch: build small synthetic games with pinned official Ren'Py SDKs across 7.x and 8.x and with Unity Editor LTS versions under the user's own license (Mono first). The app itself never runs a Ren'Py launcher, compiler or translation generator. Contract digests per release become validated data with provenance, summarized in Compatibility. Only derived vectors, fingerprints and minimal synthetic data whose license permits redistribution enter the repository, with notices; engine or player binaries and Unity built-in resources never do. CI never downloads SDKs or uses real games. Acceptance: at least one pinned release per claimed family. |
 | C2 Ren'Py compiled-ID cross-check | For sources with a paired `.rpyc`, a data-only opcode scan, never unpickling, confirms that each computed dialogue ID occurs exactly once in the compiled file, using the slot and string forms C1 records per family. This is additional evidence for dialogue identity; it does not replace engine-source contracts for string keys, escapes, block grouping or source order. Sources without a paired `.rpyc` keep the current checks. Ren'Py 7 dialogue becomes readable only after C1 establishes its family, and Python 2 string semantics stay unsupported until separately verified. The persisted `renpy-script-8.1.2-v1` parser label stays unchanged as source identity, and a separate versioned dialect record names the verified family. Acceptance: synthetic vectors with a shifted serial fail. |
-| C3 Ren'Py runtime family gate | A new recipient ZIP format binds to the script-bearing files whose IDs were computed and to a runtime family whose translation loading, language selection and `.rpyc` sidecar/cache behavior C1 verified with synthetic and separately authorized pilot evidence, instead of one build string and every build file. Recipient checks still require a clean target namespace and refuse conflicts across loose files and archives. Builds that only match the static contract are reported without an installation route. Formats 1-3 keep their checks. Installation still needs the package's frozen current approvals and a reviewed create-new plan. Acceptance: synthetic recipients with the same runtime contract and unchanged script files pass; a changed loader function or script file is refused with a reason. |
+| C3 Ren'Py runtime family gate | A new recipient ZIP format binds to the script-bearing files whose IDs were computed and to a runtime family whose translation loading, language selection and `.rpyc` sidecar/cache behavior C1 verified with synthetic and separately authorized pilot evidence, instead of one build string and every build file. **Design change:** C1 has not run, so builds that only match the static contract now get an experimental pilot route on a full game copy (as the contract-based expansion text above allows), while the runtime-verified installation that this item requires stays pending C1. Recipient checks still require a clean target namespace and refuse conflicts across loose files and archives. Formats 1-3 keep their checks. Installation still needs the package's frozen current approvals and a reviewed create-new plan. Acceptance: synthetic recipients with the same runtime contract and unchanged script files pass; a changed loader function or script file is refused with a reason. **Implemented as package format 4 with static evidence:** `export-renpy-zip` and the Export page produce format 4 when the build matches a family of the validated, versioned table `renpy-runtime-families-v1.json` ([Ren'Py runtime families](#renpy-runtime-families)); the pinned 8.1.2 build keeps format 3, and other builds are refused with the changed function's name. The package binds script-bearing inputs under policy `renpy-script-inputs-v1`, the root EXE that has a `<stem>.py` launcher, that launcher (whose game-folder, common-folder and search-path functions are family contracts) and the family's engine files (including `renpy/bootstrap.py`), refuses a Python 2 runtime layout and a game root that would redirect the engine's base or game folder or run `environment.txt`, and binds the approval selection by count and SHA-256 of `evidence/approvals.json`. Both families are `static`: a package and `-ReviewOnly` are available, but installation needs `Install-Pilot.cmd` (`-Pilot`) plus the typed word PILOT, is documented as a pilot on a full game copy, and records `runtime_family_status: static` and the notice in plan and receipt; removal keeps REMOVE. A `runtime` status needs recorded C1 runtime evidence in the table and a recipient that lists that family; none exists yet. |
 | C4 Ren'Py input breadth | Template input reports unsupported blocks such as `extend`, `voice` and `nvl clear` as counted exclusions and is never presented as complete. A new text-rule version may protect balanced unknown source tags as opaque tokens with a per-tag review diagnostic; allowlisted tags keep their pairing rules, and self-closing or unbalanced custom tags stay excluded. As in F3, existing units keep their rule until explicit re-extraction, which invalidates only affected approvals. Voice/nvl groups and say suffixes follow verified vectors. Discovery budgets count only relevant files. New snapshots store source bytes in content-addressed storage through a numbered migration; existing snapshots move only with verified byte and hash equality or stay as they are. Last, a data-only `.rpyc` reader for compiled-only games maps an allowlist of class names to plain records and never constructs objects. Acceptance: each unsupported block is counted, and tag vectors pass in the exporter and recipient validators. **In progress: parser side and tag text rule implemented.** Template input excludes recognised unsupported blocks whole and counts them by kind (voice/nvl groups, `extend`, literal speaker expressions, `with`/`id`/argument clauses, dialogue with unsupported text syntax, and language `python`/`style` blocks skipped as data); string pairs with unsupported text or an empty key are counted alone. Excluded blocks keep the one-comment-per-statement check and unrecognised statements still refuse the file. Reports gain per-file and total `exclusion_counts` and `coverage_state: partial`, the extraction capability becomes `native_templates_extracted_partial` with `coverage=partial` and per-kind evidence, the parent re-derives the counts, staged manifests record them, the desktop says coverage is partial, and generated output must reparse without exclusions. Files without exclusions keep their previous snapshots and report keys. Original-source menu headers follow the audited `menu_statement`/label-name grammar; menu names resolve like label statements (a local name keeps the global label, an underscore name only sets the alternate, and a nested label or named menu changes the global label only for its own block, as `Lexer.subblock_lexer` does), a primary name outside the ASCII subset is counted like an unsupported label statement, and other shapes the grammar rejects refuse the member. Only the audited translatable registrations (`voice`, `voice sustain`, `nvl clear`) start a voice/nvl group, and a group ends with the block of its head; `nvl show`/`nvl hide` are ordinary statements, and an `nvl "..."` menu item is counted as an unsupported say prefix. Template comments count as generated statements only in generated voice/nvl/extend shapes, so free-text notes stay ignored. `_ren.py` prelude lines and empty literals are reported as `ignored:` evidence and never make coverage or a template report's `coverage_state` partial. `tests/fixtures/renpy-say-vectors-v1.json` pins say-clause and voice/nvl group vectors from an independent restatement of the audited ID rules for both readers; group IDs are not reproduced, since the `UserStatement` code is unaudited. Ren'Py discovery budgets count directories and script, compiled-script and archive files (templates: directories and `.rpy`); every entry still counts against hard bounds of 1,000,000 entries and 30 s (templates: 50,000), which fail closed. A `renpy-text-v3` descriptor rule protects balanced custom tags as opaque tokens with one `custom_tag_review:<name>` review code per tag ([Ren'Py text protection](#renpy-text-protection)); new projects use it, existing projects keep their rule until an explicit re-extraction that invalidates only failing translations, readers accept custom tags only under v3, and the exporter and recipient share `tests/fixtures/renpy-format-v3.json`. Read-only evidence is in [Compatibility](compatibility.md#next-support-boundary). **Original-source breadth implemented in source:** record, occurrence, byte and token bounds sized for about 250,000 records (fail-closed, with a synthetic 250,000-record test), and `renpy-symbolic-say-v3` dotted/indexed/glued speakers, call-from and label whitespace, underscore call-from alternates and Python docstrings as ignored evidence ([Original-source behavior family](#original-source-behavior-family)). Remaining: content-addressed snapshot storage, the `.rpyc` reader, template input under v3, and package/manifest budgets at that scale (the additive package manifest stays capped at 32 MiB, unmeasured at this scale, and portable files at 64 MiB). |
 | C5 Unity content-based selection | Each bundled reader exposes a cheap static detector, and a bounded scan of serialized candidates, including StreamingAssets bundles, reports detected content without extracting it. For new selections, reader choice follows that content; company/product profiles remain hints. A different detected reader for an existing project is reported and needs explicit re-selection that preserves history. Detection never grants extraction or installation. Acceptance: a synthetic I2 object read through the type-tree path reports the same GameObject name as the managed fallback; the suspected empty-name failure, found by code reading only, is confirmed by that test first. |
 | C6 Unity static type-tree generator | `managed_schema` replaces its Unity 2017-only gate with explicit Unity version dialects. It resolves inheritance and type references across `Managed/*.dll`, Unity built-in structs, more primitives, non-int32 enums, object references, serialized references and generic fields beyond `List<T>`. It reads both I2 layout families, ScriptableObject sources and text fields of `UI.Text`, TextMeshPro and `TextMesh` in scenes and prefabs without executing game code. Exact byte consumption remains the per-object contract; unknown layouts fail with reasons. Acceptance: synthetic stub assemblies and serialized vectors per dialect, including rejected layouts. |
@@ -1018,9 +1024,9 @@ Record which canonicalization, escapes, label/block grouping, serial allocation 
 runtime rules differ, including patches that actually change those contracts.
 Use a shared implementation when behavior agrees, and explicit dialect branches
 when it differs. Version overrides permit inspection only. Package formats 1-3
-bind each recipient ZIP to its author's exact source build; the planned format of
-roadmap item C3 binds to verified script files and a verified runtime family, never
-to a version string alone. Broader reader compatibility alone never makes a patch
+bind each recipient ZIP to its author's exact source build; format 4 (roadmap item
+C3) binds to the engine-loaded script inputs and a contract-matched (static) runtime
+family, never to a version string alone. Broader reader compatibility alone never makes a patch
 interchangeable between game builds.
 
 **Source coverage.** Extend the data-only parser for common character attributes,
@@ -1089,6 +1095,99 @@ layouts, including a large mixed-source case, and report remaining feature gaps.
 Keep real games, extracted text and user projects out of public fixtures and archives.
 Implementation and test evidence must update this document, Compatibility and
 Installation rather than creating a parallel roadmap or progress diary.
+
+### Ren'Py runtime families
+
+A runtime family names engine behavior that a format-4 package relies on: translation
+loading and string tables, language selection and its stored preference, script
+discovery, `.rpyc` read/write and the root launch path. The bundled table
+`renpy-runtime-families-v1.json` is data: a format and table version, then per family
+an `evidence_status`, contracts and provenance. Each contract is a file, a
+normalization kind, a declaration name and a SHA-256:
+
+- `python-ast-v1`: `ast.dump(include_attributes=False)` of one direct module-level
+  function or class (or a method of one) after removing docstrings. A declaration that
+  is bound twice in its module or class refuses, so a later rebinding cannot hide.
+- `python-module-globals-v1`: the module without function and class bodies, so a
+  changed import, alias or global assignment is seen.
+- `rpy-python-block-v1`: the `ast.dump` of one named definition inside column-0
+  `init ... python` blocks of a common `.rpy` file; tab indentation refuses.
+- `rpy-file-v1`: the whole common `.rpy` text without blank and comment-only lines.
+
+Files are parsed with `ast` only; nothing is imported or executed. A store name a
+contract covers must be bound (defined or assigned) exactly once across
+`renpy/common`. The contracts include `renpy/bootstrap.py` (`bootstrap`, which runs
+`environment.txt`, and `get_alternate_base`), the root launcher script under the
+logical name `root-launcher.py` (the `<stem>.py` beside the one root EXE that has
+one: `path_to_gamedir`, `path_to_common`, `path_to_renpy_base`,
+`predefined_searchpath`, `main` and its module globals, which `renpy/bootstrap.py` and
+`renpy/main.py` call to choose the game folder and the search path), the module
+globals of
+`renpy/exports/__init__.py` (which bind `renpy.change_language` and
+`renpy.known_languages`) and `known_languages`. Ren'Py 7.x (Python 2) and 8.x ship the
+same engine source, so the runtime line is checked separately: `lib` must hold a
+`py3-windows-*` runtime and no `py2-*`, `python2*` or unprefixed pre-7.5 runtime
+folder, in the exporter and in the recipient. The table
+validator requires exactly one agreeing provenance record per family, with the
+digest of every contract file, refuses a family whose contracts are a subset of
+another's, and refuses unknown keys. Matching needs every contract digest to agree
+with exactly one family; the version string is recorded as evidence and never
+decides. A refused build reports the first differing `file:name`.
+
+Two static families exist, both from the 8.3 line: `renpy-8.3-tl-v1` agrees with the
+8.3.6.25022803 engine source and `renpy-8.3-tl-v2` with the official 8.3.7.25031702
+SDK; they differ in five contracts (`init_translation`, `change_language`,
+`check_language`, `_init_language` and the `00start.rpy` text). Digest agreement is in
+[Compatibility](compatibility.md#renpy-runtime-family-evidence). A future table
+version adds families only from new pinned evidence; a family moves to `runtime`
+status only with recorded C1 runtime observations, and only a recipient that lists
+that family as runtime-verified installs it without the pilot route.
+
+**Format-4 inputs.** Policy `renpy-script-inputs-v1`, shared by the exporter and the
+PowerShell recipient, follows what the engine loads from `game` and `renpy/common`:
+dot names are skipped like `renpy.loader.walkdir`; `.rpy`, `.rpym`, `_ren.py`, `.py`,
+`.rpt`, orphan `.rpyc`/`.rpymc` (without a source sibling), top-level
+`script_version.txt` and `.rpa` archives are bound. Top-level listings include dot
+names, so `.rpe`/`.rpe.py` extensions, `.rpi` and hidden `.rpa` archives refuse.
+Anything under `<root>/tl/<language>` or named `<language>.rpt`, loose or inside an
+archive index, refuses as an existing namespace. Loose scripts and the text members
+of every archive (`.rpy`, `.rpym`, `_ren.py`, `.py`, read as bounded bytes and never
+unpickled) are scanned: an existing `translate <language>` block refuses, and code
+that redefines the language-delivery contracts refuses with `path:line` (or
+`archive:member:line`): writes into, or rebinding of, the engine modules that hold
+family contracts (`ast`, `bootstrap`, `exports`, `loader`, `main`, `parser`, `script`,
+`translation` and every other contract file module of the matched family, except
+`substitutions`, whose writes are reported), writes to `config.defer_tl_scripts` or
+`config.new_translate_order`, and store-level definitions or bindings of `Language`,
+`_init_language`, `add_string_translation` or `_set_script_version`. In plain `.py`
+modules, which have their own namespace, only `store.`- or `renpy.store.`-qualified
+bindings count. A store-name match counts only as top-level code: matches inside
+string literals, comments or open brackets (keyword arguments and keys, also on
+continuation lines, using the Ren'Py lexer's logical-line rules) and attribute writes
+or reads do not count. In `renpy/common` the same patterns are accepted only on
+lines a verified contract digest covers. Game scripts that change string
+substitution, the stored language or the search-path environment are recorded as
+`engine_overrides`. Compiled scripts without a text source (orphan `.rpyc`/`.rpymc`
+and such archive members) are bound by hash but cannot be scanned; their count is
+recorded as `static_evidence_gaps.unscanned_compiled_scripts` and shown in the plan
+and on the Export page. An archive is bound by size and index digest (header line and
+index region), and a script-bearing archive also by its full hash; asset archives are
+not read in full. Assets, saves,
+caches, logs and private folders are never listed or hashed. A source the extractor
+read from a dot folder (from the stored snapshot) refuses, since the engine never
+loads it; other files in dot folders are ignored. The launch root must not redirect
+the engine: a root `environment.txt` (also one beside a `.app` bundle in the path),
+`base/update/version.json`, or a folder that the root launcher's `path_to_gamedir`
+would choose before `game` (the executable name and its suffixes after spaces and
+underscores) refuses in the exporter, at installation and before each translated
+launch. The `path_to_gamedir` rule is the SDK default that the launcher contracts
+verify. Paired `.rpyc` sidecars and engine bytecode caches are not bound. The
+recipient compares paths, roles and typed words ordinally (PowerShell's default
+comparisons are culture-aware), except the receipt's game folder path, which compares
+case-insensitively like Windows while the folder's volume and file ID bind it; its launch check is hash-only and runs again before each translated launch,
+which clears `RENPY_SEARCHPATH`, `RENPY_UPDATE_STRINGS` and
+`RENPY_UPDATE_TRANSLATIONS` and sets `RENPY_LANGUAGE`. One additive language patch
+per game folder is supported.
 
 ### Deferred engine expansion
 

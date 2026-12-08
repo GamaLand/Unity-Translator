@@ -104,7 +104,7 @@ und Bildbeschriftungen bleiben ausgeschlossen. Beachten Sie die gemeldeten Lück
 Spielcode wird nicht ausgeführt. Große Exporte können nummerierte Dateien enthalten;
 bewahren Sie den vollständigen Export zusammen auf.
 
-Installations-ZIPs bleiben auf Ren'Py `8.1.2.23090503` beschränkt; private Repository-, KI-Werkzeug- oder Zugangsdaten verhindern die Kopierpaketierung.
+Installations-ZIPs benötigen Ren'Py `8.1.2.23090503` (Format 3) oder eine passende Laufzeitfamilie (Format 4, siehe unten); private Repository-, KI-Werkzeug- oder Zugangsdaten verhindern die Kopierpaketierung.
 
 Verwenden Sie die vorhandene Modell-, Pilot-, Entwurfs- und Freigabeprüfung.
 Vorlagentexte bleiben im Verlauf schreibgeschützt und werden nicht automatisch
@@ -114,6 +114,8 @@ abschließen oder verwerfen. Native Dateien werden nur im Projekt vorbereitet;
 widersprüchliche freigegebene globale Schlüssel verhindern den Export.
 
 **Ren'Py-Installations-ZIP erstellen** verpackt freigegebene Übersetzungen für den passenden Build mit einer Spiel-EXE im Hauptordner. ZIP außerhalb des Spiels entpacken, `Install.cmd` starten, den Originalspielordner einmal wählen, Dateiplan prüfen und `INSTALL` eingeben. Das Spiel wird nicht kopiert; vorhandene Dateien werden nicht überschrieben. Konflikte stoppen die Installation. Nur Übersetzungen, `Play-Translated.cmd` und kleine Eigentumsbelege werden hinzugefügt; Originaldateien brauchen kein Backup.
+
+Andere Builds als 8.1.2 erhalten nur dann ein Format-4-ZIP, wenn ihre Ren'Py-Engine zu einer mitgelieferten Laufzeitfamilie passt; die Exportseite nennt die Familie und ihren Nachweisstatus, bevor das ZIP erstellt wird. Die aktuellen Familien haben nur statische Nachweise, daher ist die Installation ein Pilot auf einer vollständigen Kopie des Spielordners: zuerst mit `Install.cmd -GameFolder "<Kopie>" -ReviewOnly` prüfen (es wird nichts geschrieben und keine Ordnerauswahl geöffnet), dann `Install-Pilot.cmd` starten, die Kopie wählen und `PILOT` eingeben. Das Originalspiel unverändert lassen. Nach einem übersetzten Start merkt sich Ren'Py die Sprache, daher verwenden auch normale Starts dieser Kopie den Patch, bis `Remove.cmd` ihn entfernt. Andere Builds werden mit Begründung abgelehnt.
 
 `Play-Translated.cmd` im Spielordner wählt die Übersetzung. Normale Spielstände bleiben nutzbar; Spielen kann Spielstände, Caches, Logs und Bytecode verändern. Entfernen stellt keinen früheren Spielstand wieder her.
 

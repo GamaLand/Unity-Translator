@@ -104,7 +104,7 @@ exclus. Vérifiez les exclusions signalées. Aucun code de jeu n’est exécuté
 Les grands exports peuvent contenir plusieurs fichiers numérotés ; conservez
 l’arborescence exportée complète.
 
-Le ZIP d’installation reste limité à Ren'Py `8.1.2.23090503` ; les métadonnées privées de dépôt, d’outils IA ou d’identifiants bloquent le paquet de copie.
+Les ZIP d’installation exigent Ren'Py `8.1.2.23090503` (format 3) ou une famille d’exécution correspondante (format 4, ci-dessous) ; les métadonnées privées de dépôt, d’outils IA ou d’identifiants bloquent le paquet de copie.
 
 Utilisez le modèle, le pilote, les brouillons et la validation humaine habituels.
 Les anciennes traductions des modèles restent en lecture seule dans l’historique.
@@ -114,6 +114,8 @@ brouillons. L’export natif prépare les fichiers dans le projet ; des traducti
 approuvées contradictoires d’une même clé globale bloquent l’export.
 
 **Créer un ZIP d’installation Ren'Py** prépare les traductions approuvées pour la version correspondante avec un seul EXE à la racine. Extrayez le ZIP hors du jeu et lancez `Install.cmd`. Choisissez une seule fois le dossier original, vérifiez le plan puis saisissez `INSTALL`. Le jeu n’est pas copié ; aucun fichier existant n’est remplacé. Les conflits arrêtent l’installation. Seuls traductions, `Play-Translated.cmd` et petits reçus sont ajoutés ; aucune sauvegarde des originaux n’est nécessaire.
+
+Les versions autres que 8.1.2 n’obtiennent un ZIP au format 4 que si leur moteur Ren'Py correspond à une famille d’exécution fournie ; la page Exporter indique la famille et son statut de preuve avant la création du ZIP. Les familles actuelles n’ont que des preuves statiques : l’installation est donc un pilote sur une copie complète du dossier du jeu. Vérifiez d’abord avec `Install.cmd -GameFolder "<copie>" -ReviewOnly` (rien n’est écrit et aucun sélecteur de dossier ne s’ouvre), puis lancez `Install-Pilot.cmd`, choisissez la copie et tapez `PILOT`. Laissez le jeu original intact. Après un lancement traduit, Ren'Py retient la langue : les lancements normaux de cette copie utilisent aussi le correctif jusqu’à ce que `Remove.cmd` le retire. Les autres versions sont refusées avec la raison.
 
 `Play-Translated.cmd` dans le jeu sélectionne la langue traduite. Les sauvegardes normales restent utilisées. Jouer peut modifier sauvegardes, caches, journaux et bytecode ; le retrait ne restaure pas une ancienne progression.
 

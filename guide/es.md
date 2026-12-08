@@ -101,7 +101,7 @@ texto dinámico, scripts solo compilados y textos en imágenes. Revisa las exclu
 No se ejecuta código del juego. Los grandes resultados pueden dividirse en archivos
 numerados; conserva junto todo el árbol exportado.
 
-El ZIP de instalación sigue limitado a Ren'Py `8.1.2.23090503`; los metadatos privados de repositorios, herramientas de IA o credenciales bloquean el empaquetado de la copia.
+Los ZIP de instalación requieren Ren'Py `8.1.2.23090503` (formato 3) o una familia de ejecución coincidente (formato 4, más abajo); los metadatos privados de repositorios, herramientas de IA o credenciales bloquean el empaquetado de la copia.
 
 Usa el modelo, piloto, borradores y revisión humana existentes. Las traducciones
 anteriores de las plantillas quedan en el historial para lectura. Tras aprobar,
@@ -111,6 +111,8 @@ El exportador nativo prepara los archivos en el proyecto; las traducciones aprob
 contradictorias de una clave global bloquean la exportación.
 
 **Crear ZIP de instalación Ren'Py** empaqueta traducciones aprobadas para la versión coincidente con un EXE en la raíz. Extraiga el ZIP fuera del juego y ejecute `Install.cmd`. Elija una vez la carpeta original, revise el plan y escriba `INSTALL`. No se copia el juego ni se reemplazan archivos existentes; los conflictos detienen la instalación. Solo se añaden traducciones, `Play-Translated.cmd` y pequeños recibos. No hace falta una copia de seguridad de los originales.
+
+Las versiones distintas de 8.1.2 solo obtienen un ZIP de formato 4 cuando su motor Ren'Py coincide con una familia de ejecución incluida; la página Exportar indica la familia y su estado de evidencia antes de crear el ZIP. Las familias actuales solo tienen evidencia estática, por lo que la instalación es un piloto sobre una copia completa de la carpeta del juego: revise primero con `Install.cmd -GameFolder "<copia>" -ReviewOnly` (no se escribe nada ni se abre un selector de carpeta), luego ejecute `Install-Pilot.cmd`, elija la copia y escriba `PILOT`. Deje intacto el juego original. Tras un inicio traducido, Ren'Py recuerda el idioma, así que los inicios normales de esa copia también usan el parche hasta que `Remove.cmd` lo quite. Las demás versiones se rechazan con el motivo.
 
 `Play-Translated.cmd` en el juego selecciona el idioma traducido. Se usan las partidas normales. Jugar puede cambiar partidas, cachés, registros y bytecode; desinstalar no restaura progreso anterior.
 

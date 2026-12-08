@@ -24,8 +24,9 @@ def main() -> int:
         ("project", "Create or open a translation project"),
         ("export-textassets", "Export current approved game-text payloads to the project only"),
         ("export-renpy", "Stage approved native Ren'Py files in a new project export directory"),
-        ("export-renpy-zip", "Package approved Ren'Py text for additive installation "
-         "without a game copy"),
+        ("export-renpy-zip", "Package approved Ren'Py text for additive installation; "
+         "format 4 binds a contract-matched (static) runtime family and installs only as a "
+         "pilot on a full game copy"),
     ):
         item = sub.add_parser(command, help=description)
         item.add_argument("--game", required=True, type=Path, help="Game installation directory")

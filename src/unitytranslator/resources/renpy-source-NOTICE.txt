@@ -4,6 +4,14 @@ The static reader's behavior contracts and _ren.py conversion refer to the offic
 Ren'Py source tags 8.1.2.23090503 and 8.3.6.25022803:
 https://github.com/renpy/renpy
 
+The runtime family table (renpy-runtime-families-v1.json) records SHA-256 digests
+only: of normalized syntax trees (functions, classes and module globals) and of
+normalized common .rpy text, plus whole-file digests of the agreeing builds'
+contract files (including the root launcher script), computed from the
+8.3.6.25022803 engine source and the official 8.3.7.25031702 SDK. It also lists the
+contract names that differ in the official 8.2.3.24061702 and 8.1.3.23091805 SDKs.
+It contains no engine source text.
+
 No Ren'Py engine module is imported, executed, or bundled as an executable reader.
 The source behavior and conversion are covered by the original MIT notice below.
 

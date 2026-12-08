@@ -97,7 +97,7 @@ grupları, çok satırlı diyalog, dinamik metin, yalnızca derlenmiş betikler 
 yazıları kapsam dışındadır; bildirilen eksikleri kontrol edin. Oyun kodu çalıştırılmaz.
 Büyük dışa aktarımlar numaralı dosyalara bölünebilir; çıktı ağacını bir arada tutun.
 
-Kurulum ZIP’i hâlâ yalnızca Ren'Py `8.1.2.23090503` için desteklenir; özel depo, yapay zekâ araçları veya kimlik bilgisi metaverileri kopya paketlemeyi durdurur.
+Kurulum ZIP'leri Ren'Py `8.1.2.23090503` (biçim 3) veya eşleşen bir çalışma zamanı ailesi (biçim 4, aşağıda) gerektirir; özel depo, yapay zekâ araçları veya kimlik bilgisi metaverileri kopya paketlemeyi durdurur.
 
 Mevcut model, pilot, taslak ve insan incelemesi akışını kullanın. Şablondaki eski
 çeviriler geçmişte salt okunur gösterilir; otomatik onaylanmaz. İncelemede kaynak
@@ -108,6 +108,8 @@ ve kapsam manifestini proje içinde hazırlar. Onaysız anahtarlar atlanır; ayn
 anahtarın çelişen onaylı çevirileri dışa aktarmayı durdurur.
 
 **Ren'Py kurulum ZIP'i oluştur**, tek kök oyun EXE'si olan eşleşen sürüm için onaylı çevirileri paketler. ZIP'i oyun klasörü dışında çıkarıp `Install.cmd` çalıştırın. Özgün oyun klasörünü bir kez seçin, yeni dosya planını inceleyip `INSTALL` yazın. Oyun bütünüyle kopyalanmaz; mevcut dosyalar değiştirilmez. Çakışma varsa işlem durur. Yalnızca çeviri dosyaları, `Play-Translated.cmd` ve küçük sahiplik kayıtları eklenir. Özgün dosya yedeği gerekmez.
+
+8.1.2 dışındaki sürümler, yalnızca Ren'Py motorları paketle gelen bir çalışma zamanı ailesiyle eşleşirse biçim 4 ZIP alır; Dışa Aktar sayfası ZIP oluşturulmadan önce aileyi ve kanıt durumunu gösterir. Mevcut aileler yalnızca statik kanıta sahiptir; bu nedenle kurulum, oyun klasörünün tam bir kopyası üzerinde bir pilottur: önce `Install.cmd -GameFolder "<kopya>" -ReviewOnly` ile inceleyin (hiçbir şey yazılmaz ve klasör seçimi açılmaz), ardından `Install-Pilot.cmd` çalıştırın, kopyayı seçin ve `PILOT` yazın. Özgün oyuna dokunmayın. Çevrilmiş bir başlatmadan sonra Ren'Py dili hatırlar; bu nedenle o kopyanın normal başlatmaları da `Remove.cmd` yamayı kaldırana kadar yamayı kullanır. Diğer sürümler gerekçesiyle reddedilir.
 
 Oyunun klasöründeki `Play-Translated.cmd` çevrilmiş dili seçer. Normal oyun kayıtları kullanılır. Oynarken kayıtlar, önbellekler, loglar ve derlenmiş dosyalar normal şekilde değişebilir; kaldırma eski oyun ilerlemesini geri yüklemez.
 

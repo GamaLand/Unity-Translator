@@ -219,6 +219,8 @@ def test_distribution_audit_accepts_fixtures_and_rejects_private_data(
     required = [
         "src/unitytranslator/resources/renpy-source-NOTICE.txt",
         "src/unitytranslator/resources/renpy-additive.ps1",
+        "src/unitytranslator/resources/renpy-additive-v4.ps1",
+        "src/unitytranslator/resources/renpy-runtime-families-v1.json",
         "src/unitytranslator/resources/recipient-core.ps1",
         "src/unitytranslator/resources/locales/legacy-messages.json",
         *(f"src/unitytranslator/resources/locales/{code}.json" for code in tools.LANGUAGES),

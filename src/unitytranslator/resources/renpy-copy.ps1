@@ -4,6 +4,7 @@ param(
     [string]$OutputParent = '',
     [string]$InstallFolder = '',
     [switch]$ReviewOnly,
+    [switch]$Pilot,
     [ValidatePattern('^$|^[a-f0-9]{64}$')][string]$ReviewedPlanSha256 = ''
 )
 $ErrorActionPreference = 'Stop'
@@ -263,6 +264,14 @@ $script:customTags = $null -ne $rulesProperty -and $rulesProperty.Value -ceq 're
 $syntaxProperty = $package.PSObject.Properties['syntax_version']
 if ($null -ne $syntaxProperty -and ($syntaxProperty.Value -isnot [string] -or $syntaxProperty.Value -cnotin @('renpy-symbolic-say-v2','renpy-symbolic-say-v3'))) { throw 'Unsupported native say grammar.' }
 $script:sayV3 = $null -ne $syntaxProperty -and $syntaxProperty.Value -ceq 'renpy-symbolic-say-v3'
+# Format 4 binds engine-loaded inputs and one Ren'Py runtime family (renpy-additive-v4.ps1).
+if ($package.format_version -eq 4 -and $package.purpose -ceq 'unitytranslator-renpy-additive') {
+    $addonPath = Confined $packageRoot 'renpy-additive-v4.ps1'
+    if ((Digest $PSCommandPath) -cne $package.installer_sha256 -or (Digest $addonPath) -cne $package.addon_sha256) { throw 'Bundled installer hash mismatch.' }
+    . $addonPath
+    exit $LASTEXITCODE
+}
+if ($Pilot) { throw 'The -Pilot switch applies only to format-4 packages of a static runtime family; nothing was written.' }
 if ($package.format_version -eq 3 -and $package.purpose -ceq 'unitytranslator-renpy-additive') {
     $addonPath = Confined $packageRoot 'renpy-additive.ps1'
     if ((Digest $PSCommandPath) -cne $package.installer_sha256 -or (Digest $addonPath) -cne $package.addon_sha256) { throw 'Bundled installer hash mismatch.' }

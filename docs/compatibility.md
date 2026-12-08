@@ -24,7 +24,7 @@ not replace published RC7 artifacts. Krypta installation evidence is scoped belo
 | Unity Localization String Tables | Planned; not implemented |
 | General AssetBundle/Addressables traversal | Planned; not implemented |
 | IL2CPP runtime application | Not implemented |
-| Ren'Py | Native templates and audited static `.rpy`/`_ren.py`/RPA-3.0 sources, shared review and sharded staging. New ZIPs add approved text/helpers to the matching 8.1.2.23090503 game without copying it. Windows recipient checks are synthetic; real original-folder launch/removal remains unverified. Legacy full-copy ZIPs and their limited copy pilots retain their earlier scope. |
+| Ren'Py | Native templates and audited static `.rpy`/`_ren.py`/RPA-3.0 sources, shared review and sharded staging. New ZIPs add approved text/helpers without copying the game: format 3 for the matching 8.1.2.23090503 build, format 4 as a static-evidence pilot on a full game copy for original-source builds matching a runtime family ([evidence](#renpy-runtime-family-evidence)). Windows recipient checks are synthetic; real original-folder launch/removal remains unverified. Legacy full-copy ZIPs and their limited copy pilots retain their earlier scope. |
 | Unreal Engine | Planned testing and implementation after broader Unity/Ren'Py support; no current support |
 | Godot | Planned testing and implementation after broader Unity/Ren'Py support; no current support |
 
@@ -183,7 +183,8 @@ declarations were compared in official 8.1.2.23090503 and 8.3.6.25022803 sources
 An unknown version with matching contracts can be read; missing or changed contracts
 refuse reading. The legacy 8.1.2 profile remains for layouts without engine source.
 This does not establish a continuous version range or Ren'Py 7/Python 2 support.
-The recipient ZIP retains its separate exact 8.1.2.23090503 runtime gate.
+Template input and format-3 ZIPs retain the exact 8.1.2.23090503 runtime gate; format-4
+ZIPs use the static runtime family gate below.
 
 The static subset supports symbolic attributes/removals, temporary `@` attributes,
 `nointeract`, explicit literal UI/menu keys and verified `_ren.py` block conversion.
@@ -446,6 +447,48 @@ These observations block an original-root no-original-writes claim; no removal w
 attempted. Other text, glyphs, scenes and image-menu localization remain unverified.
 
 
+## Ren'Py runtime family evidence
+
+Static engine-source evidence only; no game, SDK launcher or compiler was run.
+Table `renpy-runtime-families-v1.json` (format version 1) holds 69 contracts per
+family across 16 files: 12 engine Python files (including `renpy/bootstrap.py` and
+`renpy/exports/__init__.py`), 3 common `.rpy` files and the root launcher script
+(`root-launcher.py`: the game's `<stem>.py` or the SDK's `renpy.py`). Agreement of the
+normalized digests, read-only:
+
+| Build | `renpy-8.3-tl-v1` (`1d815a9b68946d24...`) | `renpy-8.3-tl-v2` (`8e04754406eab55b...`) |
+| --- | --- | --- |
+| 8.3.6.25022803 engine source bundled with a local game | 69/69 | 64/69 |
+| Official SDK 8.3.7.25031702 | 64/69 | 69/69 |
+| Official SDK 8.2.3.24061702 | 56/69 | 51/69 |
+| Official SDK 8.1.3.23091805 | 31/69 | 28/69 |
+
+The 8.3 families differ in `init_translation` (`fe9c62a4...` / `bab02ef8...`),
+`change_language` (`26f71b4f...` / `6e633177...`), `check_language`
+(`c12cd70c...` / `e64b055d...`), `00start.rpy` `_init_language` (`b61e5b8d...` /
+`818bd941...`) and the `00start.rpy` text (`f5ac31bf...` / `f317fc2d...`); the
+`bootstrap`, `get_alternate_base`, `known_languages`, `renpy/exports/__init__.py`
+and root launcher contracts agree between 8.3.6 and 8.3.7 (the local game's launcher
+script is byte-identical to the 8.3.7 SDK `renpy.py`); 8.1.3 differs in the launcher's
+`path_to_common` and `predefined_searchpath`. 8.2.3 and 8.1.3 match no family and are
+refused with the first differing function; the pinned 8.1.2 build keeps format 3.
+Both families have `static` status: no runtime observation is recorded, so
+installation is a pilot on a full game copy.
+
+The official 7.7.3 (Python 2) and 8.2.3 SDKs ship the same `renpy/` source apart from
+`vc_version.py` and identical launcher contracts, so all 69 contract results are identical; only the runtime
+folders differ (`lib/py2-*` with `python2.7` against `lib/py3-*` with `python3.9`).
+The runtime-line check refuses the 7.7.3 layout before digests are compared; its
+`version = u'7.7.3.24061702'` literal is recorded as evidence.
+
+On the local 8.3.6 game used for the 0.6.0 pilot, the read-only input walk found 968
+bound inputs (877 game scripts, 88 `renpy/common` scripts, 3 Python modules), no
+archives, no target-namespace entries, no unscanned compiled scripts, no launch-root
+redirection and no refusals in about 5 s (the scan now includes `renpy/common`); the
+family match, now including the root launcher contracts, took under 1 s. One game file assigns `renpy.substitutions` functions
+(3 reported `engine_overrides`), so string substitution there is game-defined and
+stays a static-evidence gap.
+
 ## Additive Ren'Py ZIP checks
 
 New installation ZIPs use one original-game selection and add only reviewed text,
@@ -453,6 +496,9 @@ a fixed launcher and per-package receipt/support records. Synthetic Windows chec
 cover unchanged original bytes, exact new-file plans, normal-save launch review
 without starting a game, build/input conflicts, ownership-safe removal and refusal
 when unowned compiled translation sidecars could keep a removed translation active.
-Legacy copy-package checks remain. Original-folder gameplay and automatic ownership
+Format-4 synthetic checks also cover names that differ from reviewed inputs only by
+ignorable or Turkish-folded characters (refused under a tr-TR Windows culture), removal
+of this run's folders after a failed installation start, and launch refusal when the
+post-install check result is missing. Legacy copy-package checks remain. Original-folder gameplay and automatic ownership
 of engine-generated sidecars remain unverified; copy-pilot observations above do
 not establish these capabilities.
