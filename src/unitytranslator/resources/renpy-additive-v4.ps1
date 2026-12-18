@@ -185,7 +185,7 @@ function V4Digest($Value) { return $Value -is [string] -and $Value -cmatch '^[a-
 
 # Manifest values are data: validated here before any folder prompt, game read or write.
 if ($package.package_id -isnot [string] -or $package.package_id -cnotmatch '^[a-f0-9]{32}$' -or -not (V4Eq $package.metadata_folder ('.unitytranslator/renpy-additive/'+$package.package_id)) -or -not (V4Eq $package.launcher 'Play-Translated.cmd')) { V4Invalid }
-if ($package.language -isnot [string] -or $package.language -cnotmatch '^[A-Za-z_][A-Za-z_0-9]{0,127}$' -or (V4In $package.language @('None','python','style','default','strings')) -or $package.native_format_version -notin @(1,2)) { V4Invalid }
+if ($package.language -isnot [string] -or $package.language -cnotmatch '\A[A-Za-z_][A-Za-z_0-9]{0,127}\z' -or (V4In $package.language @('None','python','style','default','strings')) -or $package.native_format_version -notin @(1,2)) { V4Invalid }
 if (-not (V4Eq $package.input_policy 'renpy-script-inputs-v1') -or -not (V4Digest $package.launcher_sha256)) { V4Invalid }
 if ($package.game_executable -isnot [string] -or $package.game_executable -match '[\\/]' -or -not [string]::Equals([IO.Path]::GetExtension($package.game_executable),'.exe',[StringComparison]::OrdinalIgnoreCase) -or $null -eq $package.executable -or -not (V4Eq $package.executable.path $package.game_executable) -or -not (V4Digest $package.executable.sha256) -or -not (V4Count $package.executable.bytes)) { V4Invalid }
 V4Relative $package.game_executable
@@ -196,6 +196,50 @@ if ($null -eq $gaps -or -not (V4Count $gaps.unscanned_compiled_scripts) -or $gap
 if ((V4Eq $family.evidence_status 'runtime') -and -not (V4In $family.id $script:RuntimeVerifiedFamilies)) { throw 'Runtime family evidence is not recorded in this installer; nothing was written.' }
 $script:staticFamily = V4Eq $family.evidence_status 'static'
 if ($Pilot -and -not $script:staticFamily) { throw 'The -Pilot switch applies only to a static Ren''Py runtime family; use Install.cmd. Nothing was written.' }
+# Fixed language selector (template renpy-language-selector-v1, the same lines as
+# renpy_language_selector.py). The recipient renders it from this copy; only the validated
+# language identifier varies. Packages whose selector contracts or game scripts did not
+# allow it carry no language_selector object and no selector file.
+$script:SelectorStem = 'unitytranslator_language_selector'
+$script:SelectorSuffixes = @('.rpy','.rpyc','.rpym','.rpymc','_ren.py')
+$script:SelectorLines = @(
+    '# UnityTranslator language selector (renpy-language-selector-v1).',
+    '# Added by a UnityTranslator language patch and removed with it. Fixed text:',
+    '# it defines no store variables, labels or screens and switches the language',
+    '# with renpy.change_language, as the Language action does.',
+    '# Alt+L switches between the original language and {language}.',
+    '',
+    'init 999 python hide:',
+    '',
+    '    def unitytranslator_toggle_language():',
+    '        if _preferences.language == "{language}":',
+    '            renpy.change_language(None)',
+    '        elif "{language}" in renpy.known_languages():',
+    '            renpy.change_language("{language}")',
+    '',
+    '    config.underlay.append(renpy.Keymap(alt_K_l=unitytranslator_toggle_language))'
+)
+$script:selector = $null; $script:selectorBytes = $null; $script:selectorKey = $null
+# Property names are matched ordinally; PowerShell member access ignores case.
+$selectorProperty = @($package.PSObject.Properties | Where-Object { [string]::Equals($_.Name,'language_selector',[StringComparison]::OrdinalIgnoreCase) })
+if ($selectorProperty.Count) {
+    $script:selector = $selectorProperty[0].Value
+    $selectorNames = @('template','path','file','key','contracts_sha256','sha256','bytes')
+    $valid = $selectorProperty.Count -eq 1 -and (V4Eq $selectorProperty[0].Name 'language_selector') -and $script:selector -is [Management.Automation.PSCustomObject]
+    if ($valid) {
+        $names = @($script:selector.PSObject.Properties | ForEach-Object { $_.Name })
+        $valid = $names.Count -eq $selectorNames.Count
+        foreach ($name in $names) { if (-not (V4In $name $selectorNames)) { $valid = $false } }
+    }
+    if ($valid) { $valid = (V4Eq $script:selector.template 'renpy-language-selector-v1') -and (V4Eq $script:selector.path ('game/'+$script:SelectorStem+'.rpy')) -and (V4Eq $script:selector.file ('selector/'+$script:SelectorStem+'.rpy')) -and (V4Eq $script:selector.key 'alt_K_l') -and (V4Digest $script:selector.contracts_sha256) -and (V4Digest $script:selector.sha256) -and (V4Count $script:selector.bytes) }
+    if ($valid) {
+        # LF line ends and plain ordinal replacement, never a here-string or a format string.
+        $script:selectorBytes = [Text.Encoding]::ASCII.GetBytes((($script:SelectorLines -join "`n")+"`n").Replace('{language}',$package.language))
+        $valid = $script:selectorBytes.Length -eq $script:selector.bytes -and (BytesDigest $script:selectorBytes) -ceq $script:selector.sha256
+    }
+    if (-not $valid) { throw 'Invalid language selector; nothing was written.' }
+    $script:selectorKey = [RenpyInputsV4]::Lower($script:selector.path)
+}
 $approvals = $package.approvals
 if ($null -eq $approvals -or -not (V4Eq $approvals.file 'evidence/approvals.json') -or $approvals.format_version -ne 1 -or -not (V4Count $approvals.records) -or $approvals.records -ne $package.records -or $approvals.records -lt 1 -or $approvals.records -gt 10000000 -or -not (V4Count $approvals.bytes) -or $approvals.bytes -lt 1 -or $approvals.bytes -gt 268435456 -or -not (V4Digest $approvals.sha256)) { V4Invalid }
 $inputs = @($package.script_inputs); $archives = @($package.archives); $engine = @($family.engine_files); $payloads = @($package.payloads)
@@ -224,7 +268,8 @@ foreach ($entry in $archives) {
 }
 foreach ($entry in $engine) {
     $key = [RenpyInputsV4]::Lower($entry.path)
-    if (-not (V4Digest $entry.sha256) -or -not (V4In $entry.role @('runtime-family','source-dialect','version','root-launcher'))) { V4Invalid }
+    if (-not (V4Digest $entry.sha256) -or -not (V4In $entry.role @('runtime-family','source-dialect','version','root-launcher','language-selector'))) { V4Invalid }
+    if ((V4Eq $entry.role 'language-selector') -and $null -eq $script:selector) { V4Invalid }
     if (V4Eq $entry.role 'root-launcher') { if ($key.Contains('/') -or -not (V4Ends $key '.py')) { V4Invalid } }
     elseif (-not (V4Starts $key 'renpy/')) { V4Invalid }
     foreach ($name in @($entry.contracts)) { if ($null -ne $name -and -not (V4Text $name 256)) { V4Invalid } }
@@ -238,6 +283,14 @@ foreach ($entry in $payloads) {
 }
 if ($payloadTotal -gt 67108864) { throw 'Invalid payload budget or launcher evidence.' }
 if ($gaps.unscanned_compiled_scripts -lt @($inputs | Where-Object { V4Eq $_.role 'compiled_only' }).Count) { V4Invalid }
+if ($null -ne $script:selector) {
+    # The exporter refuses games that already use the selector's script name, so no bound
+    # input, archive, engine file or payload may have it.
+    foreach ($base in @('game','renpy/common')) {
+        foreach ($suffix in $script:SelectorSuffixes) { if ($script:v4Keys.Contains($base+'/'+$script:SelectorStem+$suffix)) { V4Invalid } }
+    }
+    [void]$script:v4Keys.Add($script:selectorKey)
+}
 if ($OutputParent) { throw 'This patch installs additions into the game folder; no output parent is used.' }
 $languageRelative = 'game/tl/'+$package.language
 # Entries a launch may find in the owned language namespace: the payloads and the
@@ -283,6 +336,8 @@ function V4Inputs([string]$Root,[string]$Phase) {
             if ((V4Eq $Phase 'Install') -or -not $script:v4Namespace.Contains($key)) { throw ('The target language namespace already contains '+$relative+'; nothing was written.') }
             continue
         }
+        # The owned selector is checked by its exact bytes (V4SelectorInstalled).
+        if ($null -ne $script:selector -and -not (V4Eq $Phase 'Install') -and (V4Eq $kind 'script') -and (V4Eq $key $script:selectorKey)) { continue }
         $entry = $null
         if (-not $script:v4Bound.TryGetValue($key,[ref]$entry) -or ((V4Eq $kind 'archive') -ne ($null -ne $entry.PSObject.Properties['index_sha256']))) { throw ('Unreviewed game script, archive or compiled script: '+$relative) }
         [void]$seen.Add($key)
@@ -312,6 +367,23 @@ function V4Payloads([string]$Root,[bool]$Staged) {
         if (-not (V4Same $path $entry)) { throw 'Translation payload integrity mismatch.' }
         if ($Staged) { CheckNative $path }
     }
+}
+# Refuses before any write: Ren'Py merges script names by stem at the top of either script
+# root, so any existing entry with the selector's name would replace or shadow it.
+function V4SelectorClear([string]$Root) {
+    if ($null -eq $script:selector) { return }
+    foreach ($base in @('game','renpy/common')) {
+        foreach ($suffix in $script:SelectorSuffixes) {
+            $relative = $base+'/'+$script:SelectorStem+$suffix
+            if (Test-Path -LiteralPath (Confined $Root $relative)) { throw ('The language selector path is already used by the game: '+$relative+'. Nothing was written.') }
+        }
+    }
+}
+# The installed selector must keep the exact pinned bytes; its paired .rpyc is ignored
+# like the other paired sidecars, any other entry with its name stays unreviewed.
+function V4SelectorInstalled([string]$Root) {
+    if ($null -eq $script:selector) { return }
+    if (-not (V4Same (Confined $Root $script:selector.path) $script:selector)) { throw 'Installed language selector changed or missing.' }
 }
 function V4Approvals {
     $path = Confined $packageRoot $approvals.file
@@ -437,6 +509,7 @@ function V4Receipt([string]$Root,[bool]$Launching) {
     $allowed = [Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal)
     foreach ($entry in $payloads) { $allowed[[RenpyInputsV4]::Lower($entry.path)] = $entry.sha256 }
     $allowed[[RenpyInputsV4]::Lower($package.launcher)] = $package.launcher_sha256
+    if ($null -ne $script:selector) { $allowed[$script:selectorKey] = $script:selector.sha256 }
     $allowed[[RenpyInputsV4]::Lower($package.metadata_folder+'/package.json')] = $manifestHash
     $allowed[[RenpyInputsV4]::Lower($package.metadata_folder+'/renpy-copy.ps1')] = $package.installer_sha256
     $allowed[[RenpyInputsV4]::Lower($package.metadata_folder+'/renpy-additive-v4.ps1')] = $package.addon_sha256
@@ -481,7 +554,16 @@ function V4Blockers([string]$Root) {
     foreach ($entry in $payloads) {
         if (Test-Path -LiteralPath (Confined $Root ($entry.path+'c'))) { $result += ($entry.path+'c') }
     }
+    # An orphan selector .rpyc would keep the key active after removal.
+    if ($null -ne $script:selector -and (Test-Path -LiteralPath (Confined $Root ($script:selector.path+'c')))) { $result += ($script:selector.path+'c') }
     return $result
+}
+# Names the blocking sidecars, so a stopped Remove.cmd says which files to delete.
+function V4BlockerText([string[]]$Blockers) {
+    $shown = @($Blockers | Select-Object -First 20)
+    $text = ($shown -join ', ')
+    if ($Blockers.Count -gt $shown.Count) { $text += (' and {0} more (Remove.cmd -GameFolder "<folder>" -ReviewOnly lists all)' -f ($Blockers.Count-$shown.Count)) }
+    return $text
 }
 function V4Json($Value) { return ($Value | ConvertTo-Json -Depth 15) }
 
@@ -491,13 +573,15 @@ try {
         if (-not (V4Eq (Confined $target $package.metadata_folder) $packageRoot)) { throw 'Launch from the installed patch only.' }
         NeedDirectory $target
         $receipt = V4Receipt $target $true
-        V4Engine $target; V4Inputs $target 'Launch'; V4Payloads $target $false
+        V4Engine $target; V4Inputs $target 'Launch'; V4Payloads $target $false; V4SelectorInstalled $target
         # The child process must not widen the search path or write strings into the owned
         # language folder; only RENPY_LANGUAGE is set for it.
         $cleared = @('RENPY_SEARCHPATH','RENPY_UPDATE_STRINGS','RENPY_UPDATE_TRANSLATIONS')
         $present = @($cleared | Where-Object { $null -ne [Environment]::GetEnvironmentVariable($_,'Process') })
         if ($ReviewOnly) {
-            Write-Output (V4Json ([ordered]@{action='Launch';executable=(Confined $target $package.game_executable);language=$package.language;runtime_family=$family.id;runtime_family_status=$family.evidence_status;cleared_environment=$present;language_preference_persists=$true;save_policy='game-default';game_started=$false}))
+            $shown = [ordered]@{action='Launch';executable=(Confined $target $package.game_executable);language=$package.language;runtime_family=$family.id;runtime_family_status=$family.evidence_status;cleared_environment=$present;language_preference_persists=$true;save_policy='game-default';game_started=$false}
+            if ($null -ne $script:selector) { $shown['language_selector'] = 'Alt+L' }
+            Write-Output (V4Json $shown)
             exit 0
         }
         $keys = @('RENPY_LANGUAGE')+$cleared
@@ -528,10 +612,11 @@ try {
         }
         if (-not $removalRelative) { throw 'Removal audit limit exceeded; preserve existing receipts.' }
         $plan = [ordered]@{format_version=4;action='Remove';target=$target;manifest_sha256=$manifestHash;game_identity=$receipt.game_identity;runtime_family=$family.id;runtime_family_status=$family.evidence_status;installation_status=$receipt.status;files=$removable;partial_files=$partial;created_directories=@($directories | ForEach-Object { $_.path });unowned_compiled_sidecars=$blockers;can_remove=($blockers.Count -eq 0);retained_metadata=$package.metadata_folder;removal_receipt=$removalRelative}
+        if ($null -ne $script:selector) { $plan['language_preference'] = 'Ren''Py keeps the stored language preference. Switch to the untranslated script language with Alt+L and close the game before removal, then delete only the files listed in unowned_compiled_sidecars. The selector is deleted last and kept while entries remain in the language folder. Removal does not change saves or persistent data.' }
         $binding = ($plan | ConvertTo-Json -Depth 12 -Compress)+"`n"+(Digest (Confined $target ($package.metadata_folder+'/receipt.json')))
         $planHash = BytesDigest ([Text.Encoding]::UTF8.GetBytes($binding))
         if ($ReviewOnly) { Write-Output (V4Json @{plan=$plan;sha256=$planHash}); exit 0 }
-        if ($blockers.Count) { throw 'Unowned compiled translation .rpyc sidecars exist. Review/remove only those sidecars manually, then retry. No patch file was removed.' }
+        if ($blockers.Count) { throw ('Unowned compiled .rpyc sidecars of the patch files exist: '+(V4BlockerText $blockers)+'. Review/remove only those sidecars manually, then retry. No patch file was removed.') }
         if ($ReviewedPlanSha256) {
             if ($ReviewedPlanSha256 -cne $planHash) { throw 'Reviewed plan changed; review again.' }
         } else {
@@ -540,9 +625,13 @@ try {
             ForgetGameCheck
         }
         GameClosed $target
-        if (@(V4Blockers $target).Count) { throw 'Compiled sidecars appeared after review; nothing removed.' }
+        $late = @(V4Blockers $target)
+        if ($late.Count) { throw ('Compiled sidecars appeared after review; nothing removed: '+(V4BlockerText $late)) }
         $preserved = @()
+        $selectorEntry = $null
         foreach ($entry in $removable) {
+            # The selector is the way back; it is handled after the language folder below.
+            if ($null -ne $script:selector -and (V4Eq $entry.path $script:selector.path)) { $selectorEntry = $entry; continue }
             GameClosed $target
             $path = Confined $target $entry.path
             if (-not (Test-Path -LiteralPath $path)) { continue }
@@ -575,6 +664,21 @@ try {
                 if (-not (V4In $relative @($preserved)) -and $unknown.Count -lt 100) { $unknown += $relative }
             }
         }
+        # Delete the selector last and only when the language folder is gone or empty:
+        # kept, partial or unknown entries there still deliver the stored patch language.
+        $selectorRetained = $null
+        if ($null -ne $selectorEntry) {
+            $path = Confined $target $selectorEntry.path
+            $languageKept = (Test-Path -LiteralPath $languagePath -PathType Container) -and $null -ne ([IO.DirectoryInfo]::new($languagePath).EnumerateFileSystemInfos() | Select-Object -First 1)
+            if ($languageKept -and (Test-Path -LiteralPath $path)) { $selectorRetained = $selectorEntry.path }
+            elseif (Test-Path -LiteralPath $path) {
+                GameClosed $target
+                try {
+                    NeedDirectory ([IO.Path]::GetDirectoryName($path))
+                    if (-not [RecipientIdentity]::DeleteUnchanged($path,$selectorEntry.identity,$selectorEntry.sha256)) { $preserved += $selectorEntry.path }
+                } catch { $preserved += $selectorEntry.path }
+            }
+        }
         $retained = @()
         foreach ($entry in @($directories | Sort-Object { $_.path.Length } -Descending)) {
             $path = Confined $target $entry.path
@@ -586,6 +690,10 @@ try {
         }
         $status = if ($preserved.Count) { 'partial_removal_modified_files_preserved' } elseif ($unknown.Count) { 'partial_removal_unknown_entries_retained' } else { 'owned_additions_removed_audit_metadata_retained' }
         $report = [ordered]@{status=$status;target=$target;runtime_family_status=$family.evidence_status;changed_files_preserved=$preserved;language_directory_retained=(Test-Path -LiteralPath $languagePath);unknown_entries_retained=$unknown;created_directories_retained=$retained;reinstall=$script:reinstallNote;original_files_overwritten=$false;runtime_data_restored=$false;reviewed_plan_sha256=$planHash;removal_receipt=$removalRelative}
+        if ($null -ne $script:selector) {
+            $report['language_selector_retained'] = $selectorRetained
+            if ($null -ne $selectorRetained) { $report['language_selector_note'] = 'Entries remain in the language folder and Ren''Py still loads them, so the language selector stays as the way back (Alt+L). Run Remove.cmd again after those entries are gone to delete it.' }
+        }
         $null = WriteNew $removalRelative ([Text.UTF8Encoding]::new($false).GetBytes(($report | ConvertTo-Json -Depth 6)))
         Write-Output ($report | ConvertTo-Json -Depth 6)
         if ($preserved.Count -or $unknown.Count) { exit 2 }
@@ -597,13 +705,17 @@ try {
     V4Approvals
     V4Payloads $packageRoot $true
     if ((Digest (Confined $packageRoot $package.launcher)) -cne $package.launcher_sha256) { throw 'Launcher hash mismatch.' }
+    # The ZIP copy is a reviewable artifact; installation writes the recipient's rendering.
+    if ($null -ne $script:selector -and -not (V4Same (Confined $packageRoot $script:selector.file) $script:selector)) { throw 'Language selector integrity mismatch.' }
     GameClosed $target
-    V4Engine $target; V4Inputs $target 'Install'
+    V4Engine $target; V4SelectorClear $target; V4Inputs $target 'Install'
     $metadataPath = Confined $target $package.metadata_folder
     $languagePath = Confined $target $languageRelative
     if (Test-Path -LiteralPath $metadataPath) { throw ('This package was already installed into this game folder; nothing overwritten. '+$script:reinstallNote) }
     if (Test-Path -LiteralPath $languagePath) { throw 'Patch metadata or language namespace exists; nothing overwritten.' }
-    $newFiles = @($payloads | ForEach-Object { [ordered]@{path=$_.path;sha256=$_.sha256;bytes=$_.bytes} })+@(
+    # Payloads first, then the selector. Removal deletes the selector last, and only when
+    # the language folder is gone or empty, so translations never stay without the way back.
+    $newFiles = @($payloads | ForEach-Object { [ordered]@{path=$_.path;sha256=$_.sha256;bytes=$_.bytes} })+@(if ($null -ne $script:selector) { [ordered]@{path=$script:selector.path;sha256=$script:selector.sha256;bytes=$script:selector.bytes} })+@(
         [ordered]@{path=$package.launcher;sha256=$package.launcher_sha256;bytes=[IO.FileInfo]::new((Confined $packageRoot $package.launcher)).Length},
         [ordered]@{path=($package.metadata_folder+'/package.json');sha256=$manifestHash;bytes=$manifestBytes.Length},
         [ordered]@{path=($package.metadata_folder+'/renpy-copy.ps1');sha256=$package.installer_sha256;bytes=[IO.FileInfo]::new((Confined $packageRoot 'renpy-copy.ps1')).Length},
@@ -620,6 +732,7 @@ try {
     $word = if ($script:staticFamily) { 'PILOT' } else { 'INSTALL' }
     $counts = [ordered]@{scripts=@($inputs | Where-Object { -not (V4Eq $_.role 'compiled_only') }).Count;compiled_only=@($inputs | Where-Object { V4Eq $_.role 'compiled_only' }).Count;archives=$archives.Count;engine_files=$engine.Count;executable=$package.executable.path;unscanned_compiled_scripts=$gaps.unscanned_compiled_scripts}
     $plan = [ordered]@{format_version=4;action='Install';installation_mode='original-additions';target=$target;game_identity=$gameIdentity;manifest_sha256=$manifestHash;runtime_family=$family.id;runtime_family_status=$family.evidence_status;runtime_family_table_version=$family.table_version;runtime_line=$family.runtime_line;installation_route=$route;confirmation=$word;notice=$script:notice;verified_inputs=$counts;approvals=[ordered]@{records=$approvals.records;sha256=$approvals.sha256};created_directories=@($created);files=$newFiles;generated_files=@($generated);game_files_copied=0;original_files_overwritten=$false;backup_policy='No original file is overwritten; no original-file backup is needed.';runtime_policy=$package.runtime_write_scope;retained_metadata=$package.metadata_folder}
+    if ($null -ne $script:selector) { $plan['language_selector'] = [ordered]@{path=$script:selector.path;template=$script:selector.template;key='Alt+L';switches=@('untranslated script language',$package.language);switch_back='Alt+L returns to the untranslated script language (Ren''Py language None), not to another translation the game ships or to a language chosen earlier.';runtime_behavior='Unverified: based on engine source only; not yet tested in a running game.';contracts_sha256=$script:selector.contracts_sha256;runtime_sidecar=($script:selector.path+'c');stored_preference='Ren''Py stores the selected language; normal launches use the last choice. Play-Translated.cmd selects the patch language again whenever Ren''Py restarts the game (start, return to the main menu, end of the game), after each load and on replay.'} }
     $planRaw = [Text.UTF8Encoding]::new($false).GetBytes(($plan | ConvertTo-Json -Depth 12 -Compress))
     $planHash = BytesDigest $planRaw
     if ($ReviewOnly) { Write-Output (V4Json @{plan=$plan;sha256=$planHash}); exit 0 }
@@ -638,7 +751,7 @@ try {
     NeedDirectory $target
     if ([RecipientIdentity]::ReadHandle($script:directoryGuards[$target]) -cne $gameIdentity) { throw 'Game directory changed after review.' }
     GameClosed $target
-    V4Engine $target; V4Inputs $target 'Install'
+    V4Engine $target; V4SelectorClear $target; V4Inputs $target 'Install'
     if ((Test-Path -LiteralPath $metadataPath) -or (Test-Path -LiteralPath $languagePath)) { throw 'A destination appeared after review.' }
     foreach ($entry in $newFiles) {
         if (Test-Path -LiteralPath (Confined $target $entry.path)) { throw 'A destination appeared after review.' }
@@ -680,9 +793,12 @@ try {
     try {
         foreach ($entry in $newFiles) {
             GameClosed $target
-            $source = if ($script:payloadPaths.Contains([RenpyInputsV4]::Lower($entry.path))) { Confined $packageRoot ('payload/'+$entry.path) } elseif (V4Eq $entry.path $package.launcher) { Confined $packageRoot $package.launcher } else { Confined $packageRoot ([IO.Path]::GetFileName($entry.path)) }
-            if ([IO.FileInfo]::new($source).Length -ne $entry.bytes) { throw 'Package size changed after review.' }
-            $raw = [IO.File]::ReadAllBytes($source)
+            if ($null -ne $script:selector -and (V4Eq $entry.path $script:selector.path)) { $raw = $script:selectorBytes }
+            else {
+                $source = if ($script:payloadPaths.Contains([RenpyInputsV4]::Lower($entry.path))) { Confined $packageRoot ('payload/'+$entry.path) } elseif (V4Eq $entry.path $package.launcher) { Confined $packageRoot $package.launcher } else { Confined $packageRoot ([IO.Path]::GetFileName($entry.path)) }
+                if ([IO.FileInfo]::new($source).Length -ne $entry.bytes) { throw 'Package size changed after review.' }
+                $raw = [IO.File]::ReadAllBytes($source)
+            }
             if ($raw.Length -ne $entry.bytes -or (BytesDigest $raw) -cne $entry.sha256) { throw 'Package changed after review; incomplete additions retained.' }
             $receipt.files += V4WriteNew $entry.path $raw
         }
@@ -698,7 +814,7 @@ try {
         throw $failure
     }
     $verified = $true; $problem = ''
-    try { V4Engine $target; V4Inputs $target 'Installed'; V4Payloads $target $false }
+    try { V4Engine $target; V4Inputs $target 'Installed'; V4Payloads $target $false; V4SelectorInstalled $target }
     catch { $verified = $false; $problem = $_.Exception.Message }
     $check = [ordered]@{format_version=4;status=$(if ($verified) { 'verified' } else { 'failed' });receipt_sha256=$receiptRecord.sha256;problem=$problem}
     try { $null = V4WriteNew ($package.metadata_folder+'/post-check.json') ([Text.UTF8Encoding]::new($false).GetBytes(($check | ConvertTo-Json -Depth 4))) }

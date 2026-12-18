@@ -1,6 +1,6 @@
 {
   "format": "unitytranslator-renpy-runtime-families",
-  "format_version": 1,
+  "format_version": 2,
   "normalization": {
     "python": "python-ast-v1",
     "python-module-globals": "python-module-globals-v1",
@@ -442,6 +442,161 @@
           "note": "Startup labels that re-apply the selected language (label-level script)."
         }
       ],
+      "selector_contracts": [
+        {
+          "file": "renpy/display/behavior.py",
+          "kind": "python",
+          "name": "compile_event",
+          "sha256": "5b615a854e3a3e0137f8856ceba97ff33aa0885e62eb84d3ba057d3e9f76664e",
+          "note": "Selector: Alt+L keysym compilation."
+        },
+        {
+          "file": "renpy/display/behavior.py",
+          "kind": "python",
+          "name": "map_event",
+          "sha256": "b6a3bb91fbc0f642556ca58fc664053b0df8fe2a2381648632367038774a632e"
+        },
+        {
+          "file": "renpy/display/behavior.py",
+          "kind": "python",
+          "name": "run",
+          "sha256": "5c0f45546eb9176701e52eb1deeaf4e47e591c391fbf3df9d1475d647bb77cd8"
+        },
+        {
+          "file": "renpy/display/behavior.py",
+          "kind": "python",
+          "name": "Keymap",
+          "sha256": "8ffc78e723e0a125577873ab8f6284dee88cbc6a910d4292856a331546899c43",
+          "note": "Selector: underlay keymap dispatch."
+        },
+        {
+          "file": "renpy/display/behavior.py",
+          "kind": "python-module-globals",
+          "name": "module",
+          "sha256": "34a34f011435de979f4fb61e0d18f34b27d2d491f94d656c1aa1df527e36a0f6"
+        },
+        {
+          "file": "renpy/display/core.py",
+          "kind": "python",
+          "name": "Interface.interact",
+          "sha256": "ecc8d55e5d4a7267980a978023724564c40e45dbbb8089e1ddea2d0bbaa0e9f6",
+          "note": "Selector: calls check_language after a switch in every interaction."
+        },
+        {
+          "file": "renpy/display/core.py",
+          "kind": "python",
+          "name": "Interface.interact_core",
+          "sha256": "ec30be43330a57970f2f25923c506c5e9d1689f513c9391198901890be6cc343",
+          "note": "Selector: adds config.underlay to every interaction."
+        },
+        {
+          "file": "renpy/display/core.py",
+          "kind": "python-module-globals",
+          "name": "module",
+          "sha256": "232fa6489460a4386c2e5e2338e8f98f6d806b0d354aa97512db17d151ebd35e"
+        },
+        {
+          "file": "renpy/display/layout.py",
+          "kind": "python",
+          "name": "MultiBox.event",
+          "sha256": "86f7f8023dc949761b09f43298a9798945339e14172c0928f705818df5a9f7eb",
+          "note": "Selector: modal layers stop at the layers root; the underlay still gets events."
+        },
+        {
+          "file": "renpy/display/layout.py",
+          "kind": "python-module-globals",
+          "name": "module",
+          "sha256": "54632892c630bff2555174550402a3d57d245ac8273a8cabc9bea91e8081f918"
+        },
+        {
+          "file": "renpy/preferences.py",
+          "kind": "python",
+          "name": "Preferences",
+          "sha256": "4064128e8155d2a93c5d6f3f5b2a0fbab8bed640d4029e1a051f98b8cfdf7481",
+          "note": "Selector: stored language preference."
+        },
+        {
+          "file": "renpy/preferences.py",
+          "kind": "python-module-globals",
+          "name": "module",
+          "sha256": "31dc6855f836529c1d15ec9cffe0d1d08abeae636efba95ad7fe69b6862cef22"
+        },
+        {
+          "file": "renpy/python.py",
+          "kind": "python",
+          "name": "wrap_hide",
+          "sha256": "a56b61a670688c494478dc53ce27afa4e6982cde577af278809deacc5fe4f31e",
+          "note": "Selector: hidden init execution."
+        },
+        {
+          "file": "renpy/python.py",
+          "kind": "python",
+          "name": "py_exec_bytecode",
+          "sha256": "cd5c3fa1405745a8726bacdfc62a969e94a40e993d4b98b706169ae17e731e7f"
+        },
+        {
+          "file": "renpy/python.py",
+          "kind": "python",
+          "name": "py_compile",
+          "sha256": "1e7160a8c56de46e0c7c4130486d3be3fd8a9ead4bb39e5b0a21c6b993734d06"
+        },
+        {
+          "file": "renpy/python.py",
+          "kind": "python-module-globals",
+          "name": "module",
+          "sha256": "96b7e5af184b14a36066395a26f4f4b017e95552b396cd1f316e9831be72ddb3"
+        },
+        {
+          "file": "renpy/defaultstore.py",
+          "kind": "python",
+          "name": "_Config",
+          "sha256": "2d4f308953aba1e422ef644bfe203aad89db1fdfcdf106f061c2444df720d5c6"
+        },
+        {
+          "file": "renpy/defaultstore.py",
+          "kind": "python-module-globals",
+          "name": "module",
+          "sha256": "b9463b94abdc5131a5917e73825a7c61656b13bdb800b09d212a592b5a8527ad",
+          "note": "Selector: store config and renpy names."
+        },
+        {
+          "file": "renpy/ast.py",
+          "kind": "python",
+          "name": "PyCode",
+          "sha256": "c8169099dadf2f5e2ce094794480982fcba159b5813446f946aaad9328cb2506"
+        },
+        {
+          "file": "renpy/ast.py",
+          "kind": "python",
+          "name": "Python",
+          "sha256": "829017a22d798569a673853fb66526e38a66b88461f0e81d1c1efb59960059d3"
+        },
+        {
+          "file": "renpy/ast.py",
+          "kind": "python",
+          "name": "Init",
+          "sha256": "dd611cdcb268a77267a275fa2fa126a0edb190da9769dca9e679c9abceecd8d7"
+        },
+        {
+          "file": "renpy/parser.py",
+          "kind": "python",
+          "name": "init_statement",
+          "sha256": "37051e802825d3659c84085d962e8e68f8f06380d046aa2f21cbcf79c0f46ba0"
+        },
+        {
+          "file": "renpy/parser.py",
+          "kind": "python",
+          "name": "python_statement",
+          "sha256": "dbae716e3eee7db2d7e0623d77f62c4c4638d38d2bcfdea5872f991eb6fe41ee"
+        },
+        {
+          "file": "renpy/common/00keymap.rpy",
+          "kind": "rpy-file",
+          "name": "file",
+          "sha256": "a8a032bbb4795c402ab0d1006a9b801b25218a32c4898e4c04f5e351665ca0c7",
+          "note": "Selector: engine underlay keymap."
+        }
+      ],
       "provenance": [
         {
           "kind": "bundled-engine-source",
@@ -453,7 +608,12 @@
             "renpy/bootstrap.py": "09a946492aeb3d4845c0ed60f4f3aca7d43fdb46922119a95a78bd814c300e95",
             "renpy/common/00action_other.rpy": "92858b217ea1e97f993a6751b17ef52db8614bd2e19baa9fce238f848caae2f4",
             "renpy/common/00compat.rpy": "75b853767eceefb6a4ad5bf5b103a3a9531f4123e7f210315e017c865250df54",
+            "renpy/common/00keymap.rpy": "4db122518fe8372feff7b9caa8f83e9a808a1b8787353ce474d49636fbec726e",
             "renpy/common/00start.rpy": "d1616afd18f4287ee448087d5a9c8182dec7098c974130ad0cf8e9cb6a5bf126",
+            "renpy/defaultstore.py": "d8142d074a5814eb2a60ab1270c11add3b34a523bef8dbce996e5f9739ec0a31",
+            "renpy/display/behavior.py": "b29d3884c685ece8816daab55006803ee7db86c38529508a30a692e73fa04126",
+            "renpy/display/core.py": "f1dd7d14f47fada68e79187d42e6b6bf37dee0e63f39c8eee705a5fcd9b264fa",
+            "renpy/display/layout.py": "a99f675268bbbb594c1254b08ed54d98a2c98e710c30e9c2254450f15a0c8762",
             "renpy/exports/__init__.py": "f77b5f612e47ae2cf6f7a1fb11b3ee26bd5734a816d82c2dbe294ee7a2846d72",
             "renpy/exports/loaderexports.py": "b44611368e3ff0e88ee49f56d4b90e6f4b8d290296bd9d4fedeee77bb970f606",
             "renpy/exports/menuexports.py": "0ef8c83409eb1571c4d617a4179ebfea1966087612a22b37f07bd0cc84e25c41",
@@ -461,6 +621,8 @@
             "renpy/loader.py": "c1e425e2870d16b7fa1c706581d96f054b5f18e2e1c84749e450a7f7d8309815",
             "renpy/main.py": "68d5ab9251115c21c7aa3a11673574c257b15109caa7ba22f7d90adfcdab4968",
             "renpy/parser.py": "ff19a15a5fbd6bf4f6dc29463b0feaea3b8dcb516557150a3819958e1aef452a",
+            "renpy/preferences.py": "c02b6367a7ffff6e8d71dbc7eb6a259092855cc8fc49ab6df37ee2d79e1e37c3",
+            "renpy/python.py": "6f7af848400cf2451bc40b7246a8cb2ef1ff748c01e54e2e4251f0aef1c80141",
             "renpy/script.py": "f4e6cf08aed1e642d884b980ed189a597c736ba2f6b0a75ccece9a6de48c639e",
             "renpy/substitutions.py": "7425f8bb107586cc6979b03549dbf2b1561ca278edf7b9c415b7a4ed23cfd9d0",
             "renpy/translation/__init__.py": "ec9b1b5861e52c3d44dc5165a55f402e963fd433410a66dd9d70c7b48e0f7287",
@@ -478,7 +640,8 @@
             "renpy/translation/__init__.py:change_language",
             "renpy/translation/__init__.py:check_language",
             "renpy/common/00start.rpy:_init_language",
-            "renpy/common/00start.rpy:file"
+            "renpy/common/00start.rpy:file",
+            "renpy/python.py:py_compile"
           ]
         },
         {
@@ -499,7 +662,13 @@
             "renpy/main.py:run",
             "renpy/main.py:main",
             "renpy/substitutions.py:substitute",
-            "renpy/common/00compat.rpy:_set_script_version"
+            "renpy/common/00compat.rpy:_set_script_version",
+            "renpy/display/behavior.py:compile_event",
+            "renpy/display/behavior.py:map_event",
+            "renpy/display/core.py:Interface.interact_core",
+            "renpy/display/core.py:module",
+            "renpy/preferences.py:module",
+            "renpy/common/00keymap.rpy:file"
           ]
         },
         {
@@ -545,7 +714,19 @@
             "root-launcher.py:path_to_common",
             "root-launcher.py:predefined_searchpath",
             "renpy/common/00compat.rpy:_set_script_version",
-            "renpy/common/00start.rpy:file"
+            "renpy/common/00start.rpy:file",
+            "renpy/display/behavior.py:compile_event",
+            "renpy/display/behavior.py:map_event",
+            "renpy/display/behavior.py:Keymap",
+            "renpy/display/core.py:Interface.interact_core",
+            "renpy/display/core.py:module",
+            "renpy/display/layout.py:module",
+            "renpy/preferences.py:Preferences",
+            "renpy/preferences.py:module",
+            "renpy/python.py:py_compile",
+            "renpy/python.py:module",
+            "renpy/defaultstore.py:module",
+            "renpy/common/00keymap.rpy:file"
           ]
         }
       ],
@@ -985,6 +1166,161 @@
           "note": "Startup labels that re-apply the selected language (label-level script)."
         }
       ],
+      "selector_contracts": [
+        {
+          "file": "renpy/display/behavior.py",
+          "kind": "python",
+          "name": "compile_event",
+          "sha256": "5b615a854e3a3e0137f8856ceba97ff33aa0885e62eb84d3ba057d3e9f76664e",
+          "note": "Selector: Alt+L keysym compilation."
+        },
+        {
+          "file": "renpy/display/behavior.py",
+          "kind": "python",
+          "name": "map_event",
+          "sha256": "b6a3bb91fbc0f642556ca58fc664053b0df8fe2a2381648632367038774a632e"
+        },
+        {
+          "file": "renpy/display/behavior.py",
+          "kind": "python",
+          "name": "run",
+          "sha256": "5c0f45546eb9176701e52eb1deeaf4e47e591c391fbf3df9d1475d647bb77cd8"
+        },
+        {
+          "file": "renpy/display/behavior.py",
+          "kind": "python",
+          "name": "Keymap",
+          "sha256": "8ffc78e723e0a125577873ab8f6284dee88cbc6a910d4292856a331546899c43",
+          "note": "Selector: underlay keymap dispatch."
+        },
+        {
+          "file": "renpy/display/behavior.py",
+          "kind": "python-module-globals",
+          "name": "module",
+          "sha256": "34a34f011435de979f4fb61e0d18f34b27d2d491f94d656c1aa1df527e36a0f6"
+        },
+        {
+          "file": "renpy/display/core.py",
+          "kind": "python",
+          "name": "Interface.interact",
+          "sha256": "ecc8d55e5d4a7267980a978023724564c40e45dbbb8089e1ddea2d0bbaa0e9f6",
+          "note": "Selector: calls check_language after a switch in every interaction."
+        },
+        {
+          "file": "renpy/display/core.py",
+          "kind": "python",
+          "name": "Interface.interact_core",
+          "sha256": "ec30be43330a57970f2f25923c506c5e9d1689f513c9391198901890be6cc343",
+          "note": "Selector: adds config.underlay to every interaction."
+        },
+        {
+          "file": "renpy/display/core.py",
+          "kind": "python-module-globals",
+          "name": "module",
+          "sha256": "232fa6489460a4386c2e5e2338e8f98f6d806b0d354aa97512db17d151ebd35e"
+        },
+        {
+          "file": "renpy/display/layout.py",
+          "kind": "python",
+          "name": "MultiBox.event",
+          "sha256": "86f7f8023dc949761b09f43298a9798945339e14172c0928f705818df5a9f7eb",
+          "note": "Selector: modal layers stop at the layers root; the underlay still gets events."
+        },
+        {
+          "file": "renpy/display/layout.py",
+          "kind": "python-module-globals",
+          "name": "module",
+          "sha256": "54632892c630bff2555174550402a3d57d245ac8273a8cabc9bea91e8081f918"
+        },
+        {
+          "file": "renpy/preferences.py",
+          "kind": "python",
+          "name": "Preferences",
+          "sha256": "4064128e8155d2a93c5d6f3f5b2a0fbab8bed640d4029e1a051f98b8cfdf7481",
+          "note": "Selector: stored language preference."
+        },
+        {
+          "file": "renpy/preferences.py",
+          "kind": "python-module-globals",
+          "name": "module",
+          "sha256": "31dc6855f836529c1d15ec9cffe0d1d08abeae636efba95ad7fe69b6862cef22"
+        },
+        {
+          "file": "renpy/python.py",
+          "kind": "python",
+          "name": "wrap_hide",
+          "sha256": "a56b61a670688c494478dc53ce27afa4e6982cde577af278809deacc5fe4f31e",
+          "note": "Selector: hidden init execution."
+        },
+        {
+          "file": "renpy/python.py",
+          "kind": "python",
+          "name": "py_exec_bytecode",
+          "sha256": "cd5c3fa1405745a8726bacdfc62a969e94a40e993d4b98b706169ae17e731e7f"
+        },
+        {
+          "file": "renpy/python.py",
+          "kind": "python",
+          "name": "py_compile",
+          "sha256": "ddda75a44dfcea5085de6318e63e7eef4f20c659821e8df889aa6f9474e3fbd2"
+        },
+        {
+          "file": "renpy/python.py",
+          "kind": "python-module-globals",
+          "name": "module",
+          "sha256": "96b7e5af184b14a36066395a26f4f4b017e95552b396cd1f316e9831be72ddb3"
+        },
+        {
+          "file": "renpy/defaultstore.py",
+          "kind": "python",
+          "name": "_Config",
+          "sha256": "2d4f308953aba1e422ef644bfe203aad89db1fdfcdf106f061c2444df720d5c6"
+        },
+        {
+          "file": "renpy/defaultstore.py",
+          "kind": "python-module-globals",
+          "name": "module",
+          "sha256": "b9463b94abdc5131a5917e73825a7c61656b13bdb800b09d212a592b5a8527ad",
+          "note": "Selector: store config and renpy names."
+        },
+        {
+          "file": "renpy/ast.py",
+          "kind": "python",
+          "name": "PyCode",
+          "sha256": "c8169099dadf2f5e2ce094794480982fcba159b5813446f946aaad9328cb2506"
+        },
+        {
+          "file": "renpy/ast.py",
+          "kind": "python",
+          "name": "Python",
+          "sha256": "829017a22d798569a673853fb66526e38a66b88461f0e81d1c1efb59960059d3"
+        },
+        {
+          "file": "renpy/ast.py",
+          "kind": "python",
+          "name": "Init",
+          "sha256": "dd611cdcb268a77267a275fa2fa126a0edb190da9769dca9e679c9abceecd8d7"
+        },
+        {
+          "file": "renpy/parser.py",
+          "kind": "python",
+          "name": "init_statement",
+          "sha256": "37051e802825d3659c84085d962e8e68f8f06380d046aa2f21cbcf79c0f46ba0"
+        },
+        {
+          "file": "renpy/parser.py",
+          "kind": "python",
+          "name": "python_statement",
+          "sha256": "dbae716e3eee7db2d7e0623d77f62c4c4638d38d2bcfdea5872f991eb6fe41ee"
+        },
+        {
+          "file": "renpy/common/00keymap.rpy",
+          "kind": "rpy-file",
+          "name": "file",
+          "sha256": "a8a032bbb4795c402ab0d1006a9b801b25218a32c4898e4c04f5e351665ca0c7",
+          "note": "Selector: engine underlay keymap."
+        }
+      ],
       "provenance": [
         {
           "kind": "bundled-engine-source",
@@ -996,7 +1332,8 @@
             "renpy/translation/__init__.py:change_language",
             "renpy/translation/__init__.py:check_language",
             "renpy/common/00start.rpy:_init_language",
-            "renpy/common/00start.rpy:file"
+            "renpy/common/00start.rpy:file",
+            "renpy/python.py:py_compile"
           ],
           "note": "Engine source bundled with a locally inspected game build; parsed as text only; no game data recorded."
         },
@@ -1010,7 +1347,12 @@
             "renpy/bootstrap.py": "09a946492aeb3d4845c0ed60f4f3aca7d43fdb46922119a95a78bd814c300e95",
             "renpy/common/00action_other.rpy": "92858b217ea1e97f993a6751b17ef52db8614bd2e19baa9fce238f848caae2f4",
             "renpy/common/00compat.rpy": "9129f9a7fbbc65228b920b459222a6d19539296c5cd04330551a7287045f34ad",
+            "renpy/common/00keymap.rpy": "4db122518fe8372feff7b9caa8f83e9a808a1b8787353ce474d49636fbec726e",
             "renpy/common/00start.rpy": "6d9c9cb879c761ac0df135ad1c9c88461cfe74cba30200676458d44b0935f4ca",
+            "renpy/defaultstore.py": "d8142d074a5814eb2a60ab1270c11add3b34a523bef8dbce996e5f9739ec0a31",
+            "renpy/display/behavior.py": "b29d3884c685ece8816daab55006803ee7db86c38529508a30a692e73fa04126",
+            "renpy/display/core.py": "f1dd7d14f47fada68e79187d42e6b6bf37dee0e63f39c8eee705a5fcd9b264fa",
+            "renpy/display/layout.py": "a99f675268bbbb594c1254b08ed54d98a2c98e710c30e9c2254450f15a0c8762",
             "renpy/exports/__init__.py": "f77b5f612e47ae2cf6f7a1fb11b3ee26bd5734a816d82c2dbe294ee7a2846d72",
             "renpy/exports/loaderexports.py": "b44611368e3ff0e88ee49f56d4b90e6f4b8d290296bd9d4fedeee77bb970f606",
             "renpy/exports/menuexports.py": "0ef8c83409eb1571c4d617a4179ebfea1966087612a22b37f07bd0cc84e25c41",
@@ -1018,6 +1360,8 @@
             "renpy/loader.py": "c1e425e2870d16b7fa1c706581d96f054b5f18e2e1c84749e450a7f7d8309815",
             "renpy/main.py": "68d5ab9251115c21c7aa3a11673574c257b15109caa7ba22f7d90adfcdab4968",
             "renpy/parser.py": "ff19a15a5fbd6bf4f6dc29463b0feaea3b8dcb516557150a3819958e1aef452a",
+            "renpy/preferences.py": "c02b6367a7ffff6e8d71dbc7eb6a259092855cc8fc49ab6df37ee2d79e1e37c3",
+            "renpy/python.py": "974fb4b3cae0d1d8d12fedf1b997715b3d6403ba9177fa19a11cfa638a4b4f22",
             "renpy/script.py": "f4e6cf08aed1e642d884b980ed189a597c736ba2f6b0a75ccece9a6de48c639e",
             "renpy/substitutions.py": "7425f8bb107586cc6979b03549dbf2b1561ca278edf7b9c415b7a4ed23cfd9d0",
             "renpy/translation/__init__.py": "211c03ddaeeafcbfffa38f49877281b41c8890664bf36dfd3334111c1844da56",
@@ -1047,7 +1391,14 @@
             "renpy/substitutions.py:substitute",
             "renpy/common/00start.rpy:_init_language",
             "renpy/common/00compat.rpy:_set_script_version",
-            "renpy/common/00start.rpy:file"
+            "renpy/common/00start.rpy:file",
+            "renpy/display/behavior.py:compile_event",
+            "renpy/display/behavior.py:map_event",
+            "renpy/display/core.py:Interface.interact_core",
+            "renpy/display/core.py:module",
+            "renpy/preferences.py:module",
+            "renpy/python.py:py_compile",
+            "renpy/common/00keymap.rpy:file"
           ]
         },
         {
@@ -1096,7 +1447,19 @@
             "root-launcher.py:predefined_searchpath",
             "renpy/common/00start.rpy:_init_language",
             "renpy/common/00compat.rpy:_set_script_version",
-            "renpy/common/00start.rpy:file"
+            "renpy/common/00start.rpy:file",
+            "renpy/display/behavior.py:compile_event",
+            "renpy/display/behavior.py:map_event",
+            "renpy/display/behavior.py:Keymap",
+            "renpy/display/core.py:Interface.interact_core",
+            "renpy/display/core.py:module",
+            "renpy/display/layout.py:module",
+            "renpy/preferences.py:Preferences",
+            "renpy/preferences.py:module",
+            "renpy/python.py:py_compile",
+            "renpy/python.py:module",
+            "renpy/defaultstore.py:module",
+            "renpy/common/00keymap.rpy:file"
           ]
         }
       ],

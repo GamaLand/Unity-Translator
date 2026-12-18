@@ -62,7 +62,7 @@ def main() -> int:
         "renpy-copy.ps1",
         "renpy-additive.ps1",
         "renpy-additive-v4.ps1",
-        "renpy-runtime-families-v1.json",
+        "renpy-runtime-families-v2.json",
     ):
         assert "src/unitytranslator/resources/" + script in files
     for code in LANGUAGES:

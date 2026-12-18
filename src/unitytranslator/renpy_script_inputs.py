@@ -5,21 +5,25 @@ the engine loads, not a generic walk: script discovery skips dot names like the 
 ``loader.walkdir``; archive and extension discovery list every top-level name of the
 game root and each search-path root, dot names included. Ignored files (assets, saves,
 caches, logs, private tooling folders) are never listed or hashed. Game scripts are
-read as text only.
+read as text only; the selector conflict scan also parses Python blocks with ``ast``
+to find their scopes, and never compiles or runs them.
 """
 
+import ast
 import os
 import re
 import stat
+import warnings
 from collections.abc import Iterable
 from functools import lru_cache
 from hashlib import sha256
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 from unitytranslator.diagnostics import Diagnostic
 from unitytranslator.filesystem import ambiguous_windows_name, checked_path
 from unitytranslator.renpy_archive import read_index
+from unitytranslator.renpy_language_selector import SELECTOR_STEM, SELECTOR_SUFFIXES
 
 POLICY = "renpy-script-inputs-v1"
 SEARCH_ROOTS = ("game", "renpy/common")
@@ -74,6 +78,65 @@ _REPORTED_OVERRIDES = (
     r"\b_?preferences\s*\.\s*language\s*=(?!=)",
     r"RENPY_LANGUAGE|RENPY_SEARCHPATH|RENPY_UPDATE_STRINGS|RENPY_UPDATE_TRANSLATIONS",
 )
+# Language selector conflicts (a separate capability: the package omits the selector and
+# names the first conflict). An Alt+L keysym is matched on raw text, strings and trailing
+# comments included (comment-only lines are skipped), because keysyms are string
+# literals: ``alt`` or ``anymod`` with ``K_l``, ``l`` or ``L``. ``config.underlay``
+# rebinding, item or slice writes and emptying, and any ``config.key_aliases`` use (it
+# renames keys) also conflict; appending does not.
+_ALT_L = re.compile(
+    r"(?<![A-Za-z0-9_])((?:(?:keydown|keyup|repeat|anyrepeat|anymod|any|alt|meta|shift"
+    r"|noshift|ctrl|osctrl|caps|nocaps|num|nonum)_)+)(?:K_l|l|L)(?![A-Za-z0-9_])"
+)
+_SELECTOR_CODE = re.compile(
+    r"\bconfig\s*\.\s*underlay\s*(?:=(?!=)|\[|\.\s*(?:clear|remove|pop)\b)"
+    r"|\bdel\s+(?:renpy\s*\.\s*)?config\s*\.\s*underlay\b"
+    r"|\bconfig\s*\.\s*key_aliases\b"
+    # The store's ``renpy`` is ``renpy.exports``, which re-exports the contracted
+    # ``Keymap`` class: a write through that alias patches or replaces the class the
+    # selector instantiates. Rebinding ``renpy.config`` replaces the selector's config.
+    r"|\brenpy\s*\.\s*Keymap\b(?:\s*\.\s*\w+)*\s*=(?!=)"
+    r"|\brenpy\s*\.\s*config\s*=(?!=)"
+)
+# Store names the selector reads (``_preferences`` and ``config``): a store binding,
+# optionally ``store.``-qualified, changes what Alt+L reads or extends. As with the
+# refused store names, only top-level code binds; a plain Python module binds only the
+# qualified form. A bare name binds the store only in store scope: not in a function or
+# class body (unless it declares the name ``global``), a ``python hide`` block (same
+# exception), a ``python in <store>`` block or a screen (``default``, ``$`` and
+# ``python`` there are screen-local). A Python block that does not parse counts as
+# store scope.
+_SELECTOR_STORE = re.compile(
+    r"(?<![\w.])(?:(?:renpy\s*\.\s*)?store\s*\.\s*)?(?:_preferences|config)\s*=(?!=)"
+)
+_SELECTOR_MODULE_STORE = re.compile(
+    r"(?<![\w.])(?:renpy\s*\.\s*)?store\s*\.\s*(?:_preferences|config)\s*=(?!=)"
+)
+_SELECTOR_STORE_NAMES = frozenset({"_preferences", "config"})
+# Ren'Py python block headers (``init [priority] python [early] [hide] [in name]:``,
+# ``translate <language> python:``) and screen headers.
+_PYTHON_HEADER = re.compile(
+    r"[ \t]*(?:init(?:[ \t]+[-+]?\d+)?[ \t]+|translate[ \t]+\w+[ \t]+)?python"
+    r"(?:[ \t]+early)?([ \t]+hide)?([ \t]+in[ \t]+[\w.]+)?[ \t]*:[ \t]*(?:#.*)?\r?\Z"
+)
+_SCREEN_HEADER = re.compile(r"[ \t]*screen[ \t]+[A-Za-z_]")
+_SCOPES = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
+# A game script that sets its own default language (or language autodetection) makes
+# the first-run language differ from the untranslated script language (``None``) that
+# Alt+L returns to, so the selector is omitted. Setting them to None or False changes
+# nothing and is accepted.
+_SELECTOR_DEFAULT = re.compile(
+    r"\bconfig\s*\.\s*(?:default_language|enable_language_autodetect)\s*=(?!=)"
+    r"(?!\s*(?:None|False)\s*(?:#.*)?$)"
+)
+# A game script that sets ``config.language`` other than None fixes the language:
+# ``_init_language`` prefers it to the stored choice at every start, load and return to
+# the main menu, so an Alt+L choice would not last and the selector is omitted.
+_SELECTOR_FIXED = re.compile(
+    r"\bconfig\s*\.\s*language\s*=(?!=)(?!\s*None\s*(?:#.*)?$)"
+)
+_SELECTOR_NAMES = frozenset(SELECTOR_STEM + suffix for suffix in SELECTOR_SUFFIXES)
+MAX_SELECTOR_CONFLICTS = 16
 _REFUSED_IN_STORE = re.compile("|".join(f"(?:{p})" for p in _REFUSED_STORE))
 _REFUSED_IN_MODULE = re.compile("|".join(f"(?:{p})" for p in _REFUSED_MODULE_STORE))
 _REPORTED = re.compile("|".join(f"(?:{p})" for p in _REPORTED_OVERRIDES))
@@ -358,10 +421,130 @@ def _hash(path: Path, *, keep_text: bool = False) -> tuple[str, int, bytes | Non
     return digest.hexdigest(), size, bytes(keep) if keep is not None else None
 
 
+def selector_conflict(line: str, writes: re.Pattern[str] | None = None) -> bool:
+    """True when one script line conflicts with the fixed Alt+L language selector.
+
+    Store rebinding of ``_preferences`` or ``config`` needs the file context and is
+    checked by the scan, not here.
+    """
+    for found in _ALT_L.finditer(line):
+        if {"alt", "anymod"} & set(found[1].split("_")):
+            return True
+    return bool(_SELECTOR_CODE.search(line) or (writes is not None and writes.search(line)))
+
+
+def selector_default_language(line: str) -> bool:
+    """True when a game script line sets its own default or autodetected language."""
+    return _SELECTOR_DEFAULT.search(line) is not None
+
+
+def selector_fixed_language(line: str) -> bool:
+    """True when a game script line sets ``config.language`` to a language."""
+    return _SELECTOR_FIXED.search(line) is not None
+
+
+def _declares_global(scope: ast.AST) -> bool:
+    """True when this scope itself (not a nested one) declares a selector name global."""
+    todo = list(ast.iter_child_nodes(scope))
+    while todo:
+        node = todo.pop()
+        if isinstance(node, ast.Global) and _SELECTOR_STORE_NAMES & set(node.names):
+            return True
+        if not isinstance(node, (*_SCOPES, ast.Lambda)):
+            todo.extend(ast.iter_child_nodes(node))
+    return False
+
+
+def _python_scopes(
+    lines: list[str], header: int, end: int, kind: str, local: dict[int, bool],
+) -> None:
+    """Mark lines ``header + 1`` .. ``end`` of one Python block local or store scope."""
+    if kind == "named":
+        local.update(dict.fromkeys(range(header + 1, end + 1), True))
+        return
+    body = lines[header:end]
+    indents = [len(raw) - len(raw.lstrip(" \t")) for raw in body]
+    base = next((indent for raw, indent in zip(body, indents, strict=True)
+                 if raw.strip() and not raw.lstrip().startswith("#")), None)
+    if base is None:
+        return
+    source = "\n".join(raw[min(base, indent):] for raw, indent in zip(body, indents, strict=True))
+    try:
+        with warnings.catch_warnings():  # Game escapes are not our warnings.
+            warnings.simplefilter("ignore")
+            tree = ast.parse(source)
+    except (SyntaxError, ValueError, RecursionError):
+        return  # Unparsed code counts as store scope.
+    block_local = kind == "hide" and not _declares_global(tree)
+    local.update(dict.fromkeys(range(header + 1, end + 1), block_local))
+    scopes = sorted(
+        ((node.lineno, node.end_lineno or node.lineno, not _declares_global(node))
+         for node in ast.walk(tree) if isinstance(node, _SCOPES)),
+        key=lambda scope: (scope[0], -scope[1]),
+    )
+    for first, last, scope_local in scopes:  # Outer scopes first; inner ones override.
+        local.update(dict.fromkeys(range(first + header, last + header + 1), scope_local))
+
+
+def _local_store_lines(text: str, mask: bytearray, *, python_file: bool) -> frozenset[int]:
+    """Lines where a bare ``_preferences`` or ``config`` binding is not a store binding.
+
+    A ``_ren.py`` file is one module-level Python block. In other scripts, Python blocks
+    and screens are found by indentation over logical lines (``mask`` marks code outside
+    strings, comments and brackets); every other line is store scope.
+    """
+    lines = text.split("\n")
+    local: dict[int, bool] = {}
+    if python_file:
+        _python_scopes(lines, 0, len(lines), "store", local)
+        return frozenset(number for number, value in local.items() if value)
+    block: tuple[int, str, int] | None = None  # Indent, kind and header line.
+
+    def close(end: int) -> None:
+        assert block is not None
+        _, kind, header = block
+        if kind == "screen":
+            local.update(dict.fromkeys(range(header + 1, end + 1), True))
+        else:
+            _python_scopes(lines, header, end, kind, local)
+
+    offset = 0
+    for number, line in enumerate(lines, 1):
+        start, offset = offset, offset + len(line) + 1
+        code = line.lstrip(" \t")
+        if not code.strip() or code.startswith("#") or (start and not mask[start - 1]):
+            continue  # Blank, comment-only or continuation lines.
+        indent = len(line) - len(code)
+        if block is not None and indent <= block[0]:
+            close(number - 1)
+            block = None
+        if block is not None:
+            continue
+        header = _PYTHON_HEADER.match(line)
+        if header:
+            block = (indent, "named" if header[2] else "hide" if header[1] else "store", number)
+        elif _SCREEN_HEADER.match(line):
+            block = (indent, "screen", number)
+    if block is not None:
+        close(len(lines))
+    return frozenset(number for number, value in local.items() if value)
+
+
+class _SelectorScan(NamedTuple):
+    """Selector scan state: module write pattern, accepted spans and the findings."""
+
+    writes: re.Pattern[str]
+    spans: list[list[int]]
+    conflicts: list[str]
+    defaults: list[str]
+    fixed: list[str]
+
+
 def _scan(
     text: str, label: str, *, game_script: bool, covered: list[list[int]],
     overrides: list[dict[str, Any]], store: bool = True,
     refused: re.Pattern[str] = _REFUSED,
+    selector: _SelectorScan | None = None,
 ) -> None:
     """Refuse language-delivery redefinitions; record reported game overrides.
 
@@ -370,10 +553,16 @@ def _scan(
     is False for plain Python modules, where only ``store.``-qualified bindings count.
     A store-name match binds only as top-level code: inside a string literal, a comment
     or an open call or literal (a keyword argument or key, also on a continuation line)
-    it rebinds nothing.
+    it rebinds nothing. ``selector`` holds the selector module write pattern, the
+    ``renpy/common`` spans its own and the delivery contracts verify, and the lists that
+    collect selector conflicts and game default- and fixed-language settings as
+    ``label:line``. A bare ``_preferences`` or ``config`` binding counts only in store
+    scope (see ``_local_store_lines``).
     """
     bindings = _REFUSED_IN_STORE if store else _REFUSED_IN_MODULE
+    selector_store = _SELECTOR_STORE if store else _SELECTOR_MODULE_STORE
     mask: bytearray | None = None
+    local: frozenset[int] | None = None
     offset = 0
     for number, line in enumerate(text.split("\n"), 1):
         line_start, offset = offset, offset + len(line) + 1
@@ -393,6 +582,33 @@ def _scan(
                 "A game script redefines Ren'Py language delivery code: {p0}",
                 p0=f"{label}:{number}",
             )
+        if selector is not None and len(selector.conflicts) < MAX_SELECTOR_CONFLICTS and (
+            game_script or not any(start <= number <= end for start, end in selector.spans)
+        ):
+            conflict = selector_conflict(line, selector.writes)
+            for found in () if conflict else selector_store.finditer(line):
+                if mask is None:
+                    mask = top_level_code(text)
+                if not mask[line_start + found.start()]:
+                    continue
+                if store and not found[0].startswith(("store", "renpy")):
+                    if local is None:
+                        local = _local_store_lines(
+                            text, mask, python_file=ascii_lower(label).endswith("_ren.py"),
+                        )
+                    if number in local:
+                        continue
+                conflict = True
+                break
+            if conflict:
+                selector.conflicts.append(f"{label}:{number}")
+        if selector is not None and game_script:
+            if len(selector.defaults) < MAX_SELECTOR_CONFLICTS and selector_default_language(
+                line,
+            ):
+                selector.defaults.append(f"{label}:{number}")
+            if len(selector.fixed) < MAX_SELECTOR_CONFLICTS and selector_fixed_language(line):
+                selector.fixed.append(f"{label}:{number}")
         if not game_script:
             continue
         match = _REPORTED.search(line)
@@ -401,9 +617,22 @@ def _scan(
                               "target": re.sub(r"\s+", "", match[0]).rstrip("=")})
 
 
+def selector_paths(game: Path) -> list[str]:
+    """Top-level entries of ``game`` and ``renpy/common`` named like the selector script."""
+    found = []
+    for root in SEARCH_ROOTS:
+        base = checked_path(game / root)
+        if base.is_dir():
+            found += [root + "/" + name for name in sorted(os.listdir(base))
+                      if ascii_lower(name) in _SELECTOR_NAMES]
+    return found
+
+
 def script_inventory(
     game: Path, language: str, *, covered: dict[str, list[list[int]]],
     contract_files: Iterable[str] = (),
+    selector_covered: dict[str, list[list[int]]] | None = None,
+    selector_files: Iterable[str] = (),
 ) -> dict[str, Any]:
     """Hash every engine-loaded input once and apply the namespace and override rules.
 
@@ -413,10 +642,26 @@ def script_inventory(
     archive members) cannot be scanned and are counted as a static-evidence gap.
     ``covered`` holds the ``renpy/common`` line spans that the matched runtime family's
     contract digests verify; ``contract_files`` (its contract file names) add their
-    engine modules to the refused write patterns.
+    engine modules to the refused write patterns. ``selector_covered`` (the delivery and
+    selector contract spans) and ``selector_files`` enable the language selector
+    conflict scan; its findings (conflicts and game scripts that set their own default
+    or fixed language) are returned, never raised. A script named like the selector at the top
+    of a script root, loose or archived, always refuses.
     """
     game = checked_path(game)
     refused = refused_patterns(contract_modules(contract_files))
+    conflicts: list[str] = []
+    defaults: list[str] = []
+    fixed: list[str] = []
+    selector: _SelectorScan | None = None
+    if selector_covered is not None:
+        selector = _SelectorScan(
+            refused_patterns(contract_modules(selector_files)), [], conflicts, defaults, fixed,
+        )
+    taken = selector_paths(game)
+    if taken:
+        raise Diagnostic("The language selector path is already used by the game: {p0}",
+                         p0=taken[0])
     found = walk(game, language)
     for kind, path in found["refusals"]:
         if kind == "extension":
@@ -450,9 +695,12 @@ def script_inventory(
         text = raw.decode("utf-8", "replace")
         if role == "script" and header.search(text):
             raise Diagnostic("Existing translate blocks for the target language: {p0}", p0=relative)
+        spans = None if selector is None else selector._replace(
+            spans=(selector_covered or {}).get(relative, []),
+        )
         _scan(text, relative, game_script=relative.startswith("game/"),
               covered=covered.get(relative, []), overrides=overrides,
-              store=role == "script", refused=refused)
+              store=role == "script", refused=refused, selector=spans)
     archives = []
     folded = ascii_lower(language)
     loose = {ascii_lower(path) for path in found["roles"]}
@@ -471,6 +719,11 @@ def script_inventory(
         for member in index.members:
             name = ascii_lower(member.name)
             base = name.rsplit("/", 1)[-1]
+            if name in _SELECTOR_NAMES:
+                raise Diagnostic(
+                    "The language selector path is already used by the game: {p0}",
+                    p0=relative + ":" + member.name,
+                )
             if name.startswith("tl/" + folded + "/") or base == folded + ".rpt":
                 raise Diagnostic(
                     "The target language namespace already exists: {p0}",
@@ -504,7 +757,7 @@ def script_inventory(
                     "Existing translate blocks for the target language: {p0}", p0=label,
                 )
             _scan(text, label, game_script=root == "game", covered=[], overrides=overrides,
-                  store=name.endswith(_SOURCE_MEMBERS), refused=refused)
+                  store=name.endswith(_SOURCE_MEMBERS), refused=refused, selector=selector)
         # Asset archives are bound by size and index digest, as in the manifest; only
         # script-bearing archives are read in full for their content digest.
         if script_bearing:
@@ -523,4 +776,7 @@ def script_inventory(
         "policy": POLICY, "inputs": inputs, "archives": archives,
         "overrides": overrides,
         "unscanned_compiled": unscanned,
+        "selector_conflicts": conflicts,
+        "selector_default_language": defaults,
+        "selector_fixed_language": fixed,
     }

@@ -89,6 +89,48 @@ class ExportController(PageController):
                 "game folder. Review with Install.cmd -ReviewOnly, then install into the copy "
                 "with Install-Pilot.cmd and type PILOT."
             )
+        selector = result.get("language_selector")
+        omitted = result.get("language_selector_omitted")
+        if selector:
+            text += "\n" + tr(
+                "In game, Alt+L switches between the original, untranslated script language and "
+                "{language}; it is based on engine source only and has not been tested in a "
+                "running game yet. Ren'Py remembers the choice for normal launches; "
+                "Play-Translated.cmd selects {language} again whenever Ren'Py restarts the game "
+                "(start, return to the main menu, end of the game), after each load and on "
+                "replay. Switch back with Alt+L and close the game before removing the patch.",
+                language=selector["language"],
+            )
+        elif omitted and omitted.get("reason") == "contracts":
+            text += "\n" + tr(
+                "No Alt+L language selector was added because its engine code is not verified "
+                "for this build: {p0}. Ren'Py keeps the translated language for normal launches "
+                "until the patch is removed.",
+                p0=omitted["detail"],
+            )
+        elif omitted and omitted.get("reason") == "fixed_language":
+            text += "\n" + tr(
+                "No Alt+L language selector was added because a game script sets a fixed "
+                "language ({p0}) that Ren'Py prefers to the stored choice at every start, load "
+                "and return to the main menu, so normal launches may use the game's language. "
+                "Play-Translated.cmd selects the translated language.",
+                p0=omitted["detail"],
+            )
+        elif omitted and omitted.get("reason") == "default_language":
+            text += "\n" + tr(
+                "No Alt+L language selector was added because a game script sets its own default "
+                "language ({p0}); Alt+L could only return to the untranslated script language. "
+                "Ren'Py keeps the translated language for normal launches until the patch is "
+                "removed.",
+                p0=omitted["detail"],
+            )
+        elif omitted:
+            text += "\n" + tr(
+                "No Alt+L language selector was added because a game script conflicts with it: "
+                "{p0}. Ren'Py keeps the translated language for normal launches until the patch "
+                "is removed.",
+                p0=omitted["detail"],
+            )
         if result.get("engine_overrides"):
             text += "\n" + tr(
                 "Game scripts change {p0} language or string settings; the package records "

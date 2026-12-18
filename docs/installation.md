@@ -179,8 +179,9 @@ status before the ZIP is built.
 3. Review the exact create-new file plan and type `INSTALL`.
 4. Explicitly launch `Play-Translated.cmd` in the game folder to select the package language.
 
-Only approved `game/tl/<language>/*.rpy`, a small launcher and per-package ownership
-records are added. No game assets are copied or distributed. No existing file is
+Only approved `game/tl/<language>/*.rpy`, a small launcher, per-package ownership
+records and, for format 4 when listed, the fixed language selector
+`game/unitytranslator_language_selector.rpy` are added. No game assets are copied or distributed. No existing file is
 replaced, so no original-file backup is needed; an occupied path or language
 namespace refuses installation. Package/source hashes, native grammar and token
 structure, build fingerprints and script/archive membership are checked again at
@@ -196,14 +197,19 @@ output-folder prompt and no full-game disk-space requirement.
 ### Gameplay and removal
 
 The launcher sets `RENPY_LANGUAGE` for that process and uses normal game saves.
-The original language remains available; no startup Python is injected. Playing
+Format 3 injects no startup Python. A format-4 package may add the fixed language
+selector, an init block that only registers Alt+L on every launch (see
+[Language selector and the way back](#format-4-runtime-family-packages)); Ren'Py
+stores the selected language, so the untranslated language needs that key or the
+removal steps below. Playing
 may update saves, caches, logs, paired Python bytecode and compiled translation
 sidecars normally. These runtime changes are not backed up or rolled back by the
 patch. Do not restore old saves/caches as an uninstall operation.
 
 Keep the extracted ZIP. Close the game, run `Remove.cmd`, select that same game
 folder, review the removal plan and type `REMOVE`. Only unchanged receipt-owned
-translation files and the launcher are removed, with directory identity, single-link
+translation files, the launcher and the format-4 language selector are removed, with
+directory identity, single-link
 and file identity/hash checks. Modified, linked or unknown files are preserved;
 partial removal is reported as such. Small audit/support records remain under
 `.unitytranslator/renpy-additive/<package-id>`.
@@ -212,8 +218,9 @@ partial removal is reported as such. Small audit/support records remain under
 A same-name file or matching source footer is not sufficient ownership evidence.
 If those unowned sidecars exist, automatic removal stops before deleting any patch
 files, because orphaned `.rpyc` files can keep translations active. The reviewed
-plan names the exact blockers. Review/remove only those generated translation
-sidecars manually, then rerun removal; never delete unrelated game `.rpyc` files.
+plan names the exact blockers. Review/remove only those generated translation and
+language selector sidecars manually, then rerun removal; never delete unrelated game
+`.rpyc` files.
 An empty owned language directory can be removed by identity; unknown contents
 are retained. Existing files are never adopted or overwritten during updates.
 
@@ -281,10 +288,57 @@ compares case-insensitively, as the folder may be typed, picked or taken from th
 launcher's location, and its volume and file ID bind it), clears `RENPY_SEARCHPATH`, `RENPY_UPDATE_STRINGS` and
 `RENPY_UPDATE_TRANSLATIONS`, and sets `RENPY_LANGUAGE`.
 
-After one translated launch Ren'Py stores the language in its persistent data, so
-normal launches also use the patch until it is removed; those launches are not
-checked. Removal uses `Remove.cmd` and `REMOVE` (no pilot switch), stops while
-unowned compiled sidecars exist, and removes empty created directories by identity.
+**Language selector and the way back.** Ren'Py stores the selected language in its
+persistent data, and no launcher can select Ren'Py language `None` (the untranslated
+script language): `RENPY_LANGUAGE` empty falls back to the stored choice and `None`
+names a language literally called `None`. An unused name would show untranslated text,
+but Ren'Py would store that non-existent name past removal and skip the game's
+`translate None` content, `None` language callbacks and `Language(None)` state, so no
+such launcher is shipped. When the selector's own contracts match and no game script
+conflicts with it or sets its own default or fixed language, the ZIP therefore adds
+the fixed file `game/unitytranslator_language_selector.rpy`
+([Development](development.md#language-selector)). The plan lists it in `files`
+(after the payloads) and in a `language_selector` entry with its template, key
+(Alt+L), the two switch targets, its contracts digest and its runtime sidecar; the
+receipt owns it. In game, Alt+L switches between the untranslated script language
+(Ren'Py language `None`) and the patch language, never to another translation the
+game ships or a language chosen earlier; like the engine's Language action it clears dialogue history, blocks
+rollback and shows the current line again. Ren'Py remembers the choice, so normal
+launches use the last selected language (a game `config.language` would win, which is
+why it omits the selector); those launches are not checked.
+`Play-Translated.cmd` selects the patch language again whenever Ren'Py restarts the
+game (start, return to the main menu, end of the game), after each load and on replay.
+There is no original-language launcher: press Alt+L and close the game
+normally. The installer renders the selector itself, refuses a ZIP copy or manifest
+digest that differs, refuses an existing `unitytranslator_language_selector` script,
+compiled script or folder at the top of `game` or `renpy/common`, and checks the
+exact bytes after installation and before each translated launch. A ZIP exported
+without the selector (its engine code is not verified for the build; a game script
+binds Alt+L, rebinds or empties `config.underlay`, uses `config.key_aliases`, writes
+into the selector's engine modules or through `renpy.Keymap`, or rebinds the store's
+`_preferences` or `config` (a function, class, `python hide`, `python in` or screen
+local of that name does not count); a game script sets `config.default_language` or
+`config.enable_language_autodetect`, whose first-run language Alt+L could not return
+to; or a game script sets `config.language` other than `None`, which Ren'Py prefers to
+the stored choice at every start, load and return to the main menu, so normal launches
+may use the game's language while `Play-Translated.cmd` still selects the patch
+language) names the reason in the export result and README and installs as before. Its runtime behavior is unverified until a separately
+authorized pilot.
+
+Removal uses `Remove.cmd` and `REMOVE` (no pilot switch), stops while unowned
+compiled sidecars exist, and removes empty created directories by identity. Before
+removal, switch back with Alt+L and close the game.
+`Remove.cmd -GameFolder "<copy>" -ReviewOnly` prints the removal plan without writing;
+delete only the `.rpyc` files its `unowned_compiled_sidecars` lists, including
+`game/unitytranslator_language_selector.rpyc` (an orphan selector `.rpyc` would keep
+the key active). A blocked `Remove.cmd` names the same files, and the plan's
+`language_preference` note repeats these steps. The selector is deleted last, only
+when unchanged and only when the language folder is gone or empty; while modified,
+partial or unknown entries stay there (Ren'Py would still load them) the selector stays
+as the way back, `language_selector_retained` names it and running `Remove.cmd` again
+after those entries are gone deletes it. A modified selector is preserved with exit
+code 2. If the patch is removed while its language is selected, Ren'Py keeps that
+stored name and shows the original text.
 Entries it finds left in the language folder (Ren'Py would still load them) are named
 in `unknown_entries_retained`, and removal then reports
 `partial_removal_unknown_entries_retained` with exit code 2.

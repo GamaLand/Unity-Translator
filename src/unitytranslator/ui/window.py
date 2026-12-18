@@ -1939,7 +1939,8 @@ class MainWindow(QMainWindow):
         native_note = QLabel(tr(
             "Enter the Ren'Py identifier for the project's target language, for example turkish. "
             "A language code is not mapped automatically. Native files stay in the project. "
-            "The installation ZIP adds only approved translation files to the selected game."
+            "The installation ZIP adds approved translation files and fixed helpers to the "
+            "selected game; format-4 ZIPs can also add an Alt+L language selector."
         ))
         native_note.setWordWrap(True)
         native_layout.addWidget(native_note)

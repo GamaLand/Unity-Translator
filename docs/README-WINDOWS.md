@@ -77,6 +77,7 @@ Preview and confirm exact-source approval or return empty translations to Pendin
 the latter preserves history and leaves starting a translation job to you.
 
 New Ren'Py installation ZIPs select the original game folder once and add only
-approved text, a launcher and ownership records; the game is not copied. Normal
+approved text, a launcher, ownership records and, in format 4 when listed, a fixed
+Alt+L language selector; the game is not copied. Normal
 saves are used. See the ZIP's README and [installation guide](installation.md)
 for collision checks, removal and generated `.rpyc` sidecar limits.

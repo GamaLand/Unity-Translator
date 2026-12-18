@@ -818,8 +818,9 @@ pinned build and format 4 for a build matching a runtime family
 `unitytranslator-renpy-additive`; the fixed `renpy-copy.ps1` dispatches only to the
 hash-checked bundled `renpy-additive.ps1`, sharing its path/identity/native-grammar
 checks. The recipient selects the original game once. A concrete plan lists only
-native payloads, `Play-Translated.cmd` and per-package records under
-`.unitytranslator/renpy-additive/<id>`. No game assets are copied and no existing
+native payloads, `Play-Translated.cmd`, per-package records under
+`.unitytranslator/renpy-additive/<id>` and, for format 4 when exported, the fixed
+language selector `game/unitytranslator_language_selector.rpy`. No game assets are copied and no existing
 file is backed up or replaced: collisions refuse installation. Root/directory
 identity, source hashes, script/archive membership, payload grammar, approval
 snapshots and the reviewed plan are rechecked. Create-new handles, held parent
@@ -830,11 +831,13 @@ Build verification explicitly omits ordinary saves, caches, logs, receipt metada
 and paired Python bytecode; source `.py` files and source-less `.pyc` modules stay
 verified. These are the new package's verification scope, not changes to an existing
 original-file inventory. `Play-Translated.cmd` selects `RENPY_LANGUAGE` only when
-explicitly invoked, using normal saves without startup Python injection. Gameplay
+explicitly invoked, using normal saves. Format 3 injects no startup Python; the only
+format-4 exception is the fixed language selector, an init block that registers
+Alt+L on every launch ([Language selector](#language-selector)). Gameplay
 may update runtime files as usual; the installer never starts the game.
 
 Removal validates the receipt, directory identities and immutable start/plan proof.
-Only unchanged receipt-owned text and the launcher are removed, with identity,
+Only unchanged receipt-owned text, the format-4 language selector and the launcher are removed, with identity,
 single-link and hash checks on the deletion handle. Unknown compiled translation
 sidecars block removal before any deletion. Modified/linked additions are preserved
 with a partial-removal report; saves and runtime caches are never restored or
@@ -929,7 +932,7 @@ Items are in priority order; C1 runs alongside the others.
 | --- | --- |
 | C1 Engine family matrix | A developer-side step outside the app, after explicit user authorization for each download, license activation, SDK or Editor run and synthetic-game launch: build small synthetic games with pinned official Ren'Py SDKs across 7.x and 8.x and with Unity Editor LTS versions under the user's own license (Mono first). The app itself never runs a Ren'Py launcher, compiler or translation generator. Contract digests per release become validated data with provenance, summarized in Compatibility. Only derived vectors, fingerprints and minimal synthetic data whose license permits redistribution enter the repository, with notices; engine or player binaries and Unity built-in resources never do. CI never downloads SDKs or uses real games. Acceptance: at least one pinned release per claimed family. |
 | C2 Ren'Py compiled-ID cross-check | For sources with a paired `.rpyc`, a data-only opcode scan, never unpickling, confirms that each computed dialogue ID occurs exactly once in the compiled file, using the slot and string forms C1 records per family. This is additional evidence for dialogue identity; it does not replace engine-source contracts for string keys, escapes, block grouping or source order. Sources without a paired `.rpyc` keep the current checks. Ren'Py 7 dialogue becomes readable only after C1 establishes its family, and Python 2 string semantics stay unsupported until separately verified. The persisted `renpy-script-8.1.2-v1` parser label stays unchanged as source identity, and a separate versioned dialect record names the verified family. Acceptance: synthetic vectors with a shifted serial fail. |
-| C3 Ren'Py runtime family gate | A new recipient ZIP format binds to the script-bearing files whose IDs were computed and to a runtime family whose translation loading, language selection and `.rpyc` sidecar/cache behavior C1 verified with synthetic and separately authorized pilot evidence, instead of one build string and every build file. **Design change:** C1 has not run, so builds that only match the static contract now get an experimental pilot route on a full game copy (as the contract-based expansion text above allows), while the runtime-verified installation that this item requires stays pending C1. Recipient checks still require a clean target namespace and refuse conflicts across loose files and archives. Formats 1-3 keep their checks. Installation still needs the package's frozen current approvals and a reviewed create-new plan. Acceptance: synthetic recipients with the same runtime contract and unchanged script files pass; a changed loader function or script file is refused with a reason. **Implemented as package format 4 with static evidence:** `export-renpy-zip` and the Export page produce format 4 when the build matches a family of the validated, versioned table `renpy-runtime-families-v1.json` ([Ren'Py runtime families](#renpy-runtime-families)); the pinned 8.1.2 build keeps format 3, and other builds are refused with the changed function's name. The package binds script-bearing inputs under policy `renpy-script-inputs-v1`, the root EXE that has a `<stem>.py` launcher, that launcher (whose game-folder, common-folder and search-path functions are family contracts) and the family's engine files (including `renpy/bootstrap.py`), refuses a Python 2 runtime layout and a game root that would redirect the engine's base or game folder or run `environment.txt`, and binds the approval selection by count and SHA-256 of `evidence/approvals.json`. Both families are `static`: a package and `-ReviewOnly` are available, but installation needs `Install-Pilot.cmd` (`-Pilot`) plus the typed word PILOT, is documented as a pilot on a full game copy, and records `runtime_family_status: static` and the notice in plan and receipt; removal keeps REMOVE. A `runtime` status needs recorded C1 runtime evidence in the table and a recipient that lists that family; none exists yet. |
+| C3 Ren'Py runtime family gate | A new recipient ZIP format binds to the script-bearing files whose IDs were computed and to a runtime family whose translation loading, language selection and `.rpyc` sidecar/cache behavior C1 verified with synthetic and separately authorized pilot evidence, instead of one build string and every build file. **Design change:** C1 has not run, so builds that only match the static contract now get an experimental pilot route on a full game copy (as the contract-based expansion text above allows), while the runtime-verified installation that this item requires stays pending C1. Recipient checks still require a clean target namespace and refuse conflicts across loose files and archives. Formats 1-3 keep their checks. Installation still needs the package's frozen current approvals and a reviewed create-new plan. Acceptance: synthetic recipients with the same runtime contract and unchanged script files pass; a changed loader function or script file is refused with a reason. **Implemented as package format 4 with static evidence:** `export-renpy-zip` and the Export page produce format 4 when the build matches a family of the validated, versioned table `renpy-runtime-families-v2.json` ([Ren'Py runtime families](#renpy-runtime-families)); the pinned 8.1.2 build keeps format 3, and other builds are refused with the changed function's name. The package binds script-bearing inputs under policy `renpy-script-inputs-v1`, the root EXE that has a `<stem>.py` launcher, that launcher (whose game-folder, common-folder and search-path functions are family contracts) and the family's engine files (including `renpy/bootstrap.py`), refuses a Python 2 runtime layout and a game root that would redirect the engine's base or game folder or run `environment.txt`, and binds the approval selection by count and SHA-256 of `evidence/approvals.json`. Both families are `static`: a package and `-ReviewOnly` are available, but installation needs `Install-Pilot.cmd` (`-Pilot`) plus the typed word PILOT, is documented as a pilot on a full game copy, and records `runtime_family_status: static` and the notice in plan and receipt; removal keeps REMOVE. A `runtime` status needs recorded C1 runtime evidence in the table and a recipient that lists that family; none exists yet. **Language selection (B6):** Ren'Py stores the selected language, so after one translated launch normal launches stay translated and no environment value restores the original. Format-4 packages therefore add a fixed, app-authored language selector (Alt+L) as the in-game way back to the untranslated script language when its separate selector contracts match and the game neither conflicts nor sets its own default or fixed language; otherwise the package is exported without it and names the reason ([Language selector](#language-selector)). Its runtime behavior is unverified until a separately authorized pilot. |
 | C4 Ren'Py input breadth | Template input reports unsupported blocks such as `extend`, `voice` and `nvl clear` as counted exclusions and is never presented as complete. A new text-rule version may protect balanced unknown source tags as opaque tokens with a per-tag review diagnostic; allowlisted tags keep their pairing rules, and self-closing or unbalanced custom tags stay excluded. As in F3, existing units keep their rule until explicit re-extraction, which invalidates only affected approvals. Voice/nvl groups and say suffixes follow verified vectors. Discovery budgets count only relevant files. New snapshots store source bytes in content-addressed storage through a numbered migration; existing snapshots move only with verified byte and hash equality or stay as they are. Last, a data-only `.rpyc` reader for compiled-only games maps an allowlist of class names to plain records and never constructs objects. Acceptance: each unsupported block is counted, and tag vectors pass in the exporter and recipient validators. **In progress: parser side and tag text rule implemented.** Template input excludes recognised unsupported blocks whole and counts them by kind (voice/nvl groups, `extend`, literal speaker expressions, `with`/`id`/argument clauses, dialogue with unsupported text syntax, and language `python`/`style` blocks skipped as data); string pairs with unsupported text or an empty key are counted alone. Excluded blocks keep the one-comment-per-statement check and unrecognised statements still refuse the file. Reports gain per-file and total `exclusion_counts` and `coverage_state: partial`, the extraction capability becomes `native_templates_extracted_partial` with `coverage=partial` and per-kind evidence, the parent re-derives the counts, staged manifests record them, the desktop says coverage is partial, and generated output must reparse without exclusions. Files without exclusions keep their previous snapshots and report keys. Original-source menu headers follow the audited `menu_statement`/label-name grammar; menu names resolve like label statements (a local name keeps the global label, an underscore name only sets the alternate, and a nested label or named menu changes the global label only for its own block, as `Lexer.subblock_lexer` does), a primary name outside the ASCII subset is counted like an unsupported label statement, and other shapes the grammar rejects refuse the member. Only the audited translatable registrations (`voice`, `voice sustain`, `nvl clear`) start a voice/nvl group, and a group ends with the block of its head; `nvl show`/`nvl hide` are ordinary statements, and an `nvl "..."` menu item is counted as an unsupported say prefix. Template comments count as generated statements only in generated voice/nvl/extend shapes, so free-text notes stay ignored. `_ren.py` prelude lines and empty literals are reported as `ignored:` evidence and never make coverage or a template report's `coverage_state` partial. `tests/fixtures/renpy-say-vectors-v1.json` pins say-clause and voice/nvl group vectors from an independent restatement of the audited ID rules for both readers; group IDs are not reproduced, since the `UserStatement` code is unaudited. Ren'Py discovery budgets count directories and script, compiled-script and archive files (templates: directories and `.rpy`); every entry still counts against hard bounds of 1,000,000 entries and 30 s (templates: 50,000), which fail closed. A `renpy-text-v3` descriptor rule protects balanced custom tags as opaque tokens with one `custom_tag_review:<name>` review code per tag ([Ren'Py text protection](#renpy-text-protection)); new projects use it, existing projects keep their rule until an explicit re-extraction that invalidates only failing translations, readers accept custom tags only under v3, and the exporter and recipient share `tests/fixtures/renpy-format-v3.json`. Read-only evidence is in [Compatibility](compatibility.md#next-support-boundary). **Original-source breadth implemented in source:** record, occurrence, byte and token bounds sized for about 250,000 records (fail-closed, with a synthetic 250,000-record test), and `renpy-symbolic-say-v3` dotted/indexed/glued speakers, call-from and label whitespace, underscore call-from alternates and Python docstrings as ignored evidence ([Original-source behavior family](#original-source-behavior-family)). Remaining: content-addressed snapshot storage, the `.rpyc` reader, template input under v3, and package/manifest budgets at that scale (the additive package manifest stays capped at 32 MiB, unmeasured at this scale, and portable files at 64 MiB). |
 | C5 Unity content-based selection | Each bundled reader exposes a cheap static detector, and a bounded scan of serialized candidates, including StreamingAssets bundles, reports detected content without extracting it. For new selections, reader choice follows that content; company/product profiles remain hints. A different detected reader for an existing project is reported and needs explicit re-selection that preserves history. Detection never grants extraction or installation. Acceptance: a synthetic I2 object read through the type-tree path reports the same GameObject name as the managed fallback; the suspected empty-name failure, found by code reading only, is confirmed by that test first. |
 | C6 Unity static type-tree generator | `managed_schema` replaces its Unity 2017-only gate with explicit Unity version dialects. It resolves inheritance and type references across `Managed/*.dll`, Unity built-in structs, more primitives, non-int32 enums, object references, serialized references and generic fields beyond `List<T>`. It reads both I2 layout families, ScriptableObject sources and text fields of `UI.Text`, TextMeshPro and `TextMesh` in scenes and prefabs without executing game code. Exact byte consumption remains the per-object contract; unknown layouts fail with reasons. Acceptance: synthetic stub assemblies and serialized vectors per dialect, including rejected layouts. |
@@ -1101,8 +1104,9 @@ Installation rather than creating a parallel roadmap or progress diary.
 A runtime family names engine behavior that a format-4 package relies on: translation
 loading and string tables, language selection and its stored preference, script
 discovery, `.rpyc` read/write and the root launch path. The bundled table
-`renpy-runtime-families-v1.json` is data: a format and table version, then per family
-an `evidence_status`, contracts and provenance. Each contract is a file, a
+`renpy-runtime-families-v2.json` is data: a format and table version, then per family
+an `evidence_status`, contracts, `selector_contracts` (a separate gate for the
+[language selector](#language-selector)) and provenance. Each contract is a file, a
 normalization kind, a declaration name and a SHA-256:
 
 - `python-ast-v1`: `ast.dump(include_attributes=False)` of one direct module-level
@@ -1136,8 +1140,16 @@ decides. A refused build reports the first differing `file:name`.
 
 Two static families exist, both from the 8.3 line: `renpy-8.3-tl-v1` agrees with the
 8.3.6.25022803 engine source and `renpy-8.3-tl-v2` with the official 8.3.7.25031702
-SDK; they differ in five contracts (`init_translation`, `change_language`,
-`check_language`, `_init_language` and the `00start.rpy` text). Digest agreement is in
+SDK; they differ in five delivery contracts (`init_translation`, `change_language`,
+`check_language`, `_init_language` and the `00start.rpy` text) and one selector
+contract (`py_compile`). Table version 2 keeps the 69 version-1 delivery contracts and
+their digests and adds 24 selector contracts per family; a family id and its
+`contracts_sha256` describe only the delivery contracts, so runtime evidence recorded
+for a family covers delivery, and selector runtime evidence must name the selector
+`contracts_sha256` that packages record. The table is generated by applying
+`engine_digests` to the listed contract files of each pinned source root (bundled 8.3.6
+engine source, official 8.3.7, 8.2.3 and 8.1.3 SDKs) and recording one agreeing
+provenance with file digests per family. Digest agreement is in
 [Compatibility](compatibility.md#renpy-runtime-family-evidence). A future table
 version adds families only from new pinned evidence; a family moves to `runtime`
 status only with recorded C1 runtime observations, and only a recipient that lists
@@ -1188,6 +1200,103 @@ case-insensitively like Windows while the folder's volume and file ID bind it; i
 which clears `RENPY_SEARCHPATH`, `RENPY_UPDATE_STRINGS` and
 `RENPY_UPDATE_TRANSLATIONS` and sets `RENPY_LANGUAGE`. One additive language patch
 per game folder is supported.
+
+#### Language selector
+
+Ren'Py stores the selected language in its preferences, and
+`_init_language` (common `00start.rpy`) selects `RENPY_LANGUAGE or config.language or
+_preferences.language` whenever Ren'Py restarts the game (`main.run` calls
+`init_translation` at start, on return to the main menu and at the end of the game),
+after each load and on replay (8.3.7 also after warp). An empty value
+falls through to the stored choice and `None` names a language literally called
+`None`, so no launcher can select Ren'Py language `None`. An unused or sentinel name
+would render untranslated text (an unknown language has no translations), but
+`change_language` stores any name, so that non-existent name would outlive removal in
+the persistent preferences, and it skips the `translate None` python, style and block
+content and the `None` language callbacks and differs from the game's own
+`Language(None)` state. Format-4 packages therefore add a fixed, app-authored selector
+instead of an original-language launcher.
+`game/unitytranslator_language_selector.rpy` (template `renpy-language-selector-v1`,
+ASCII, LF) sits outside `game/tl/<language>` so it also loads in the original
+language; its only variable is the validated identifier (`\A[A-Za-z_][A-Za-z0-9_]{0,127}\z`,
+not `None`, `python`, `style`, `default` or `strings`) inside fixed double-quoted
+literals and one comment. An `init 999 python hide:` block defines a local function
+and appends one `renpy.Keymap(alt_K_l=...)` to `config.underlay`, the engine's own
+hotkey mechanism: no store name, label, screen or persistent value is defined, nothing
+is shown, saves never reference it and nothing changes until the key is pressed.
+Alt+L calls `renpy.change_language(None)` when the package language is selected,
+otherwise the package language when `renpy.known_languages()` lists it. "Original"
+therefore means the untranslated script language (`None`), not another translation
+the game ships or a language chosen earlier; like the
+engine's `Language` action this clears dialogue history, blocks rollback and, through
+`check_language` in `Interface.interact`, shows the current line again. There is no
+notification, because the game's `notify` screen is not an engine contract. The
+underlay is part of every interaction except those with `suppress_underlay` (internal
+render and screenshot prompts). By engine source, modal screens stop events only at
+the layers root, so the underlay should still receive Alt+L under modal screens, and
+the selector's keymap, appended last, sees Alt+L before earlier underlay keymaps. An
+`Input` in a screen gets the key first and passes it on only for left Alt without
+SDL text, so Alt+L in text input depends on SDL's text events; it and AltGr exclusion
+are unverified.
+
+The selector is a second capability gate. `selector_contracts` cover keysym
+compilation and dispatch (`compile_event`, `map_event`, `run`, `Keymap`),
+`MultiBox.event`, `Interface.interact` and `interact_core`, `00keymap.rpy`, hidden init
+execution (`PyCode`, `Python`, `Init`, the init and python statement parsers,
+`py_compile`, `wrap_hide`, `py_exec_bytecode`), the store `config` and `renpy` names
+(`defaultstore`) and the language preference. They pin the selected call path, not its
+transitive closure: `restart_interaction`, `block_rollback` and the style rebuild in
+`change_language` stay uncontracted, as for delivery, and persistent-data saving is
+not contracted, so close the game normally after switching. When the selector
+contracts match and the inventory scan finds no conflict and no game default or
+fixed language, the package adds the selector, its `language_selector` manifest entry with the selector `contracts_sha256`,
+and binds the selector contract files as `language-selector` engine files. Otherwise
+it is exported without the selector and the result, README and Export page name the
+reason. Conflicts are an Alt+L keysym (`alt` or `anymod` with `K_l`, `l` or `L`,
+matched on text including strings and trailing comments), rebinding, item or slice writes,
+`clear`, `remove`, `pop` or `del` of `config.underlay`, any `config.key_aliases` use,
+writes into the selector's engine modules (`display.behavior`, `display.core`,
+`display.layout`, `preferences`, `python`, `defaultstore`) or through the store's
+`renpy.Keymap` alias (`renpy` is `renpy.exports`, which re-exports the contracted
+class) and `renpy.config`, and store rebinding of `_preferences` or `config` (only
+the `store.`-qualified form in plain Python modules). A bare name binds the store only
+in store scope: `define`, top-level `default`, `$` outside screens and module-level
+code of Python blocks and `_ren.py` files; function and class bodies (unless they
+declare the name `global`), `python hide` blocks (same exception), `python in` blocks
+and screens are local. Python blocks are parsed with `ast` for these scopes and never
+compiled; a block that does not parse counts as store scope. In `renpy/common` only
+lines that a verified contract covers are accepted. A game script that sets
+`config.default_language` or `config.enable_language_autodetect` (other than `None`
+or `False`) also omits the selector, with reason `default_language`:
+`_apply_default_preferences` (`00defaults.rpy`) applies that language on first run,
+and Alt+L could not return to it. A game script that sets `config.language` other
+than `None` omits it with reason `fixed_language`, named before the other reasons:
+`_init_language` prefers it to the stored choice, so an Alt+L choice would not last,
+normal launches may use the game's language and only `RENPY_LANGUAGE`
+(`Play-Translated.cmd`) wins over it; the package notice, README and Export page say
+so. The scan is best-effort text: compiled-only
+scripts, dynamically built keysyms, `setattr` or other dynamic writes, raw key
+handlers in creator-defined displayables and macOS `osctrl` are not seen, and the selector would shadow such an
+underlay binding. A script, compiled script, folder or archive member already named
+`unitytranslator_language_selector` at the top of `game` or `renpy/common` refuses the
+export, because Ren'Py merges script names by stem; this replaces screen and label
+collision checks, since the selector defines no such names.
+
+The recipient renders the template from its own copy, requires equal bytes in the ZIP
+and the manifest digest, writes its own rendering, lists the file and a
+`language_selector` entry in the reviewed plan, owns it in the receipt, refuses
+existing selector paths, verifies the exact bytes after installation and before each
+translated launch, and removes it last, only unchanged and only when the language
+folder is gone or empty; while kept, partial or unknown entries remain there it stays,
+and the removal report names it in `language_selector_retained`. Its runtime `.rpyc`
+blocks removal like the translation sidecars, because an orphan `.rpyc` would keep the
+key active; the blocked removal names the sidecars. `Play-Translated.cmd` is
+unchanged; within its session Alt+L to the untranslated language lasts until the next restart to
+the main menu, load or replay. An app-side init hook could force the
+original language at start, but it would write the persistent preference at init,
+read the environment in a fixed file and still lose to `RENPY_LANGUAGE` and
+`config.language`, so it is not shipped. Runtime behavior is unverified until a
+separately authorized pilot on a full copy.
 
 ### Deferred engine expansion
 

@@ -450,10 +450,11 @@ attempted. Other text, glyphs, scenes and image-menu localization remain unverif
 ## Ren'Py runtime family evidence
 
 Static engine-source evidence only; no game, SDK launcher or compiler was run.
-Table `renpy-runtime-families-v1.json` (format version 1) holds 69 contracts per
-family across 16 files: 12 engine Python files (including `renpy/bootstrap.py` and
+Table `renpy-runtime-families-v2.json` (format version 2) holds 69 delivery contracts
+per family across 16 files: 12 engine Python files (including `renpy/bootstrap.py` and
 `renpy/exports/__init__.py`), 3 common `.rpy` files and the root launcher script
-(`root-launcher.py`: the game's `<stem>.py` or the SDK's `renpy.py`). Agreement of the
+(`root-launcher.py`: the game's `<stem>.py` or the SDK's `renpy.py`). The delivery
+contracts and their digests are those of the version-1 table, the B5 record. Agreement of the
 normalized digests, read-only:
 
 | Build | `renpy-8.3-tl-v1` (`1d815a9b68946d24...`) | `renpy-8.3-tl-v2` (`8e04754406eab55b...`) |
@@ -475,8 +476,24 @@ refused with the first differing function; the pinned 8.1.2 build keeps format 3
 Both families have `static` status: no runtime observation is recorded, so
 installation is a pilot on a full game copy.
 
+Version 2 adds 24 language selector contracts per family (7 more files: 6 engine
+Python files and `00keymap.rpy`, so 23 contract files in all). They are a separate gate
+and never decide the family:
+
+| Build | `renpy-8.3-tl-v1` selector (`dd6cf0df01bcbe79...`) | `renpy-8.3-tl-v2` selector (`af7abc32ce140f09...`) |
+| --- | --- | --- |
+| 8.3.6.25022803 engine source bundled with a local game | 24/24 | 23/24 |
+| Official SDK 8.3.7.25031702 | 23/24 | 24/24 |
+| Official SDK 8.2.3.24061702 | 18/24 | 17/24 |
+| Official SDK 8.1.3.23091805 | 12/24 | 12/24 |
+
+The two 8.3 builds differ only in `python.py` `py_compile`; `display/behavior.py`,
+`display/core.py`, `display/layout.py`, `preferences.py`, `defaultstore.py`, `ast.py`,
+`parser.py` and `00keymap.rpy` are byte-identical between them.
+
 The official 7.7.3 (Python 2) and 8.2.3 SDKs ship the same `renpy/` source apart from
-`vc_version.py` and identical launcher contracts, so all 69 contract results are identical; only the runtime
+`vc_version.py` and identical launcher contracts, so all 93 delivery and selector
+contract results are identical; only the runtime
 folders differ (`lib/py2-*` with `python2.7` against `lib/py3-*` with `python3.9`).
 The runtime-line check refuses the 7.7.3 layout before digests are compared; its
 `version = u'7.7.3.24061702'` literal is recorded as evidence.
@@ -489,11 +506,30 @@ family match, now including the root launcher contracts, took under 1 s. One gam
 (3 reported `engine_overrides`), so string substitution there is game-defined and
 stays a static-evidence gap.
 
+Language selector observations on the same game (read-only text scan): the selector
+contracts match `renpy-8.3-tl-v1`, which binds 23 engine contract files. Three cheat
+scripts set `config.keymap` entries for plain `x`/`X`, `p`/`P` and `t`/`T` and append
+`renpy.Keymap` objects to `config.underlay`; no Alt+L keysym, no `config.underlay`
+rebinding outside the contracted `00keymap.rpy`, no `config.key_aliases` use, no
+write into the selector's engine modules or through `renpy.Keymap`, no `_preferences`
+or `config` rebinding (the game scripts have no bare top-level binding of either name,
+local or not) and no game `config.default_language`, language autodetection or
+non-`None` `config.language` were found, so the selector scan reports no conflict and
+no default or fixed language (about 7 s with the full inventory). The game defines its own `notify` screen, has
+no `translate None` blocks and has 39 `modal True` screen statements; by engine
+source the underlay keymap should still receive keys under modal screens, while a
+screen `Input` passes Alt+L on only for left Alt without SDL text. Missing evidence:
+Alt+L at the main menu, in the game menu, during dialogue, inside a modal call-screen
+UI and in text input, a switch followed by save and load, AltGr+L on a layout that
+uses it, the stored preference after a normal exit, and removal after switching back.
+These need a separately authorized pilot on a full copy.
+
 ## Additive Ren'Py ZIP checks
 
 New installation ZIPs use one original-game selection and add only reviewed text,
-a fixed launcher and per-package receipt/support records. Synthetic Windows checks
-cover unchanged original bytes, exact new-file plans, normal-save launch review
+a fixed launcher, per-package receipt/support records and, in format 4 when listed,
+the fixed language selector `game/unitytranslator_language_selector.rpy`. Synthetic
+Windows checks cover unchanged original bytes, exact new-file plans, normal-save launch review
 without starting a game, build/input conflicts, ownership-safe removal and refusal
 when unowned compiled translation sidecars could keep a removed translation active.
 Format-4 synthetic checks also cover names that differ from reviewed inputs only by

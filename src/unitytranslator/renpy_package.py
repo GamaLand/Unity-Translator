@@ -30,6 +30,13 @@ from unitytranslator.renpy_export import (
     _sources,
     export_native,
 )
+from unitytranslator.renpy_language_selector import (
+    SELECTOR_KEY_LABEL,
+    SELECTOR_PATH,
+    SELECTOR_ZIP_FILE,
+    selector_bytes,
+    selector_manifest,
+)
 from unitytranslator.renpy_runtime_family import ROOT_LAUNCHER, match_runtime_family
 from unitytranslator.renpy_script_inputs import POLICY as INPUT_POLICY
 from unitytranslator.renpy_script_inputs import (
@@ -45,9 +52,18 @@ ADDON_V4 = "renpy-additive-v4.ps1"
 APPROVALS = "evidence/approvals.json"
 PILOT_NOTICE = (
     "Static engine-source evidence only. Install only into a full copy of the game folder "
-    "and keep the original untouched. After one translated launch, normal launches also "
-    "use the patch until it is removed. Source inputs are bound; engine and script "
-    "bytecode caches are not."
+    "and keep the original untouched. Ren'Py remembers the selected language, so normal "
+    "launches use the last selected language until the patch is removed. Source inputs "
+    "are bound; engine and script bytecode caches are not."
+)
+# The notice for a game script that fixes config.language, which Ren'Py prefers to the
+# stored choice; only RENPY_LANGUAGE (Play-Translated.cmd) wins over it.
+PILOT_NOTICE_FIXED_LANGUAGE = (
+    "Static engine-source evidence only. Install only into a full copy of the game folder "
+    "and keep the original untouched. A game script sets config.language, which Ren'Py "
+    "prefers to the stored choice, so normal launches may use the game's language; "
+    "Play-Translated.cmd selects the patch language. Source inputs are bound; engine and "
+    "script bytecode caches are not."
 )
 INSTALLER = "renpy-copy.ps1"
 METADATA = ".unitytranslator/renpy-copy"
@@ -482,13 +498,21 @@ def _cmd_v4(action: str) -> bytes:
 
 
 def _engine_files(
-    game: Path, family: dict[str, Any], executable: Path,
+    game: Path, family: dict[str, Any], executable: Path, *, selector: bool = False,
 ) -> list[dict[str, Any]]:
-    """Engine files bound by bytes: family contracts, dialect contracts, version, launcher."""
+    """Engine files bound by bytes: family contracts, dialect contracts, version, launcher.
+
+    With the language selector, its contract files are bound too: files that only the
+    selector needs have the role ``language-selector``.
+    """
     roles: dict[str, tuple[str, list[str]]] = {}
     for name, contracts in family["contract_files"].items():
         if name != ROOT_LAUNCHER:
             roles[name] = ("runtime-family", list(contracts))
+    if selector:
+        for name, contracts in family["selector"]["contract_files"].items():
+            role, known = roles.get(name, ("language-selector", []))
+            roles[name] = (role, sorted({*known, *contracts}))
     for name, contracts in _DIALECT_CONTRACTS.items():
         relative = "renpy/" + name
         if relative not in roles:
@@ -524,7 +548,8 @@ def manifest_v4(
     family: dict[str, Any], engine: list[dict[str, Any]], overrides: list[dict[str, Any]],
     unscanned: int, payloads: dict[str, bytes], evidence: bytes, records: int, installer: bytes,
     addon: bytes, launcher: bytes, native: dict[str, Any], source_language: str,
-    target_language: str,
+    target_language: str, selector: dict[str, Any] | None = None,
+    fixed_language: bool = False,
 ) -> bytes:
     """Serialize a format-4 package.json; approvals stay in their evidence file."""
     package: dict[str, Any] = {
@@ -565,14 +590,28 @@ def manifest_v4(
     if native.get("format_rules", "renpy-text-v1") != "renpy-text-v1":
         package["format_rules"] = native["format_rules"]
     if family["evidence_status"] == "static":
-        package["installation_notice"] = PILOT_NOTICE
+        package["installation_notice"] = (
+            PILOT_NOTICE_FIXED_LANGUAGE if fixed_language else PILOT_NOTICE
+        )
+    if selector is not None:
+        package["language_selector"] = selector
     encoded = (json.dumps(package, ensure_ascii=False, separators=(",", ":")) + "\n").encode()
     if len(encoded) > 32 * 1024 * 1024:
         raise ValueError("Translated-copy manifest size limit exceeded.")
     return encoded
 
 
-def _readme_v4(family: dict[str, Any]) -> bytes:
+_OMITTED_README = {
+    "contracts": "its engine code is not verified for this build",
+    "conflict": "the game conflicts with it",
+    "default_language": "the game sets its own default language",
+    "fixed_language": "the game sets a fixed language",
+}
+
+
+def _readme_v4(
+    family: dict[str, Any], language: str, omitted: dict[str, str] | None = None,
+) -> bytes:
     static = family["evidence_status"] == "static"
     lines = [
         "UnityTranslator Ren'Py additive language patch (format 4)",
@@ -598,21 +637,70 @@ def _readme_v4(family: dict[str, Any]) -> bytes:
     lines += [
         "4. Run Play-Translated.cmd in the game folder to start the translated language.",
         "",
-        "Only approved game/tl/<language>/*.rpy files, a launcher and small installer and",
-        "ownership records are added. Original files are never replaced or overwritten.",
+        "Only approved game/tl/<language>/*.rpy files, fixed helpers (a launcher and, if",
+        "listed below, a language selector) and small installer and ownership records",
+        "are added. Original files are never replaced or overwritten.",
         "The installer verifies the reviewed game scripts, archives, executable and the",
         "Ren'Py engine files of this runtime family; a changed build is refused.",
         "Play-Translated.cmd repeats these checks before each translated launch.",
-        "After one translated launch Ren'Py remembers the language, so normal launches",
-        "also use the patch until it is removed. Those launches are not checked.",
         "Source inputs are bound; engine and script bytecode caches are not.",
         "One additive language patch per game folder is supported.",
         "",
-        "To uninstall: close the game, run Remove.cmd, review the plan and type REMOVE.",
-        "Only unchanged receipt-owned additions are removed. Ren'Py creates compiled .rpyc",
-        "files beside the translations at launch; they are not claimed as owned, so",
-        "removal stops BEFORE deleting translations while they exist. Review and remove",
-        "only those sidecars manually, then rerun Remove.cmd.",
+    ]
+    if omitted is None:
+        lines += [
+            "Language selector: in game, Alt+L switches between the original, untranslated",
+            f"script language and {language}. It does not return to another translation",
+            "the game ships or to a language chosen earlier. The fixed file",
+            "game/unitytranslator_language_selector.rpy is added for this. Alt+L is based",
+            "on engine source only and has not been tested in a running game yet.",
+            "Ren'Py remembers the choice, so normal launches use the last selected",
+            "language; those launches are not checked. Play-Translated.cmd selects",
+            f"{language} again whenever Ren'Py restarts the game (start, return to the",
+            "main menu, end of the game), after each load and on replay. There is no",
+            "original-language launcher: press Alt+L, then close the game normally.",
+            "",
+            "To uninstall: press Alt+L to return to the untranslated language, close the game,",
+            "run Remove.cmd, review the plan and type REMOVE.",
+            "Only unchanged receipt-owned additions are removed. Ren'Py creates compiled .rpyc",
+            "files beside the translations and the language selector at launch; they are",
+            "not claimed as owned, so removal stops BEFORE deleting anything while they",
+            "exist and names them. Remove.cmd -GameFolder \"<game folder>\" -ReviewOnly",
+            "prints the removal plan without writing; remove only the files its",
+            "unowned_compiled_sidecars lists (including",
+            "game/unitytranslator_language_selector.rpyc), then rerun Remove.cmd.",
+            "The selector is removed last and stays while modified or unknown files remain",
+            "in the language folder, so Alt+L stays available; rerun Remove.cmd after",
+            "those files are gone.",
+            "If the patch is removed while its language is selected, Ren'Py keeps that",
+            "stored choice and shows the original text.",
+        ]
+    else:
+        detail = omitted["detail"].encode("ascii", "backslashreplace").decode("ascii")
+        lines += [
+            "No Alt+L language selector was added: " + _OMITTED_README[omitted["reason"]],
+            f"({detail}).",
+            *(["Alt+L could only return to the untranslated script language, not to the",
+               "game's default language."] if omitted["reason"] == "default_language" else []),
+            *([
+                "Ren'Py prefers config.language to the stored choice at every start, load",
+                "and return to the main menu, so an Alt+L choice would not last and normal",
+                "launches may use the game's language, not the patch. Play-Translated.cmd",
+                f"selects {language}. Those launches are not checked.",
+            ] if omitted["reason"] == "fixed_language" else [
+                "After one translated launch Ren'Py remembers the language, so normal launches",
+                "also use the patch until it is removed. Those launches are not checked.",
+            ]),
+            "",
+            "To uninstall: close the game, run Remove.cmd, review the plan and type REMOVE.",
+            "Only unchanged receipt-owned additions are removed. Ren'Py creates compiled .rpyc",
+            "files beside the translations at launch; they are not claimed as owned, so",
+            "removal stops BEFORE deleting translations while they exist and names them.",
+            "Remove.cmd -GameFolder \"<game folder>\" -ReviewOnly prints the removal plan",
+            "without writing. Review and remove only those sidecars manually, then rerun",
+            "Remove.cmd.",
+        ]
+    lines += [
         "Remove.cmd keeps this package's .unitytranslator metadata folder as an audit",
         "record, so installing again into the same game folder needs a newly exported ZIP.",
         "",
@@ -642,10 +730,39 @@ def _export_package_v4(
         raise ValueError("Ren'Py engine files changed during packaging.")
     report("namespace")
     covered = family["common_spans"]
-    inventory = script_inventory(
-        game, language, covered=covered, contract_files=family["contract_files"],
-    )
-    engine = _engine_files(game, family, executable_path)
+    selector_family = family["selector"]
+    selector_covered: dict[str, list[list[int]]] | None = None
+    if selector_family["available"]:
+        selector_covered = {name: sorted([*covered.get(name, []), *spans])
+                            for name, spans in selector_family["common_spans"].items()}
+        selector_covered = {**covered, **selector_covered}
+
+    def take_inventory() -> dict[str, Any]:
+        return script_inventory(
+            game, language, covered=covered, contract_files=family["contract_files"],
+            selector_covered=selector_covered,
+            selector_files=selector_family["contract_files"],
+        )
+
+    inventory = take_inventory()
+    # The language selector is a separate capability: a fixed game language that
+    # overrides its choice, unverified selector contracts, a conflicting game script or a
+    # game default language that Alt+L cannot return to omit it and the result names the
+    # reason. A fixed language comes first because it also changes what normal launches
+    # show, which the README and Export page then say.
+    omitted: dict[str, str] | None = None
+    if inventory["selector_fixed_language"]:
+        omitted = {"reason": "fixed_language",
+                   "detail": inventory["selector_fixed_language"][0]}
+    elif not selector_family["available"]:
+        omitted = {"reason": "contracts", "detail": ", ".join(selector_family["failed"])}
+    elif inventory["selector_conflicts"]:
+        omitted = {"reason": "conflict", "detail": inventory["selector_conflicts"][0]}
+    elif inventory["selector_default_language"]:
+        omitted = {"reason": "default_language",
+                   "detail": inventory["selector_default_language"][0]}
+    with_selector = omitted is None
+    engine = _engine_files(game, family, executable_path, selector=with_selector)
     report("native")
     staged = export_native(repo, language)
     native_root = checked_path(Path(staged["folder"]))
@@ -671,12 +788,10 @@ def _export_package_v4(
         )
     for relative in native["fingerprints"]:
         _visible_source(relative)
-    if script_inventory(
-        game, language, covered=covered, contract_files=family["contract_files"],
-    ) != inventory:
+    if take_inventory() != inventory:
         raise ValueError("Game script inputs changed during packaging.")
     if match_runtime_family(game) != family or _engine_files(
-        game, family, executable_path,
+        game, family, executable_path, selector=with_selector,
     ) != engine:
         raise ValueError("Ren'Py engine files changed during packaging.")
     _launch_root(game, executable_path)
@@ -718,6 +833,9 @@ def _export_package_v4(
     if not payloads:
         raise ValueError("No approved native payloads are available for packaging.")
     evidence = approval_evidence(native)
+    selector = selector_manifest(
+        language, selector_family["contracts_sha256"],
+    ) if with_selector else None
     report("zip")
     encoded = manifest_v4(
         identity=identity, language=language, executable=executable,
@@ -727,7 +845,8 @@ def _export_package_v4(
         payloads=payloads, evidence=evidence,
         records=len(selected), installer=installer, addon=addon, launcher=launcher,
         native=native, source_language=repo.source_language,
-        target_language=repo.target_language,
+        target_language=repo.target_language, selector=selector,
+        fixed_language=bool(inventory["selector_fixed_language"]),
     )
     staged_evidence = {key: native[key] for key in (
         "format_version", "parser_version", "syntax_version", "format_rules", "source_language",
@@ -739,7 +858,7 @@ def _export_package_v4(
     contents = {
         "package.json": encoded, INSTALLER: installer, ADDON_V4: addon,
         "Install.cmd": _cmd_v4("Install"), "Remove.cmd": _cmd_v4("Remove"),
-        "Play-Translated.cmd": launcher, "README.txt": _readme_v4(family),
+        "Play-Translated.cmd": launcher, "README.txt": _readme_v4(family, language, omitted),
         "LICENSE.txt": files("unitytranslator.resources").joinpath(
             "renpy-copy-LICENSE.txt"
         ).read_bytes(),
@@ -752,6 +871,8 @@ def _export_package_v4(
         APPROVALS: evidence,
         **{"payload/" + name: raw for name, raw in payloads.items()},
     }
+    if with_selector:
+        contents[SELECTOR_ZIP_FILE] = selector_bytes(language)
     if family["evidence_status"] == "static":
         contents["Install-Pilot.cmd"] = (
             '@echo off\r\nsetlocal\r\npowershell.exe -NoProfile -ExecutionPolicy Bypass '
@@ -774,12 +895,10 @@ def _export_package_v4(
             raise ValueError("Translated-copy ZIP content changed before publication.")
     if _rows(repo) != rows or _sources(repo) != sources:
         raise ValueError("Native source, approval or draft changed during packaging.")
-    if script_inventory(
-        game, language, covered=covered, contract_files=family["contract_files"],
-    ) != inventory:
+    if take_inventory() != inventory:
         raise ValueError("Game script inputs changed during packaging.")
     if match_runtime_family(game) != family or _engine_files(
-        game, family, executable_path,
+        game, family, executable_path, selector=with_selector,
     ) != engine or hash_file(executable_path) != executable["sha256"]:
         raise ValueError("Ren'Py engine files changed during packaging.")
     _launch_root(game, executable_path)
@@ -800,6 +919,11 @@ def _export_package_v4(
         "payload_bytes": sum(map(len, payloads.values())),
         "approvals_sha256": sha256(evidence).hexdigest(),
         "engine_overrides": len(inventory["overrides"]),
+        "language_selector": {
+            "path": SELECTOR_PATH, "key": SELECTOR_KEY_LABEL, "language": language,
+            "contracts_sha256": selector_family["contracts_sha256"],
+        } if with_selector else None,
+        "language_selector_omitted": omitted,
         "copy_files": 0, "copy_bytes": 0,
         "verified_build_files": len(inputs) + len(archives) + len(engine) + 1,
         "copy_omissions": {}, "requires_unitytranslator": False,

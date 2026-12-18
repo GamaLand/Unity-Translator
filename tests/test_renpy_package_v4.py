@@ -60,6 +60,7 @@ RPY_STUBS = {
     "renpy/common/00compat.rpy": (
         "init -1100 python:\n    def _set_script_version(version):\n" + NEVER
     ),
+    "renpy/common/00keymap.rpy": "init -1100 python:\n    config.underlay = [ ]\n",
 }
 
 
@@ -85,9 +86,10 @@ def stub_engine(game: Path) -> dict:
 
     The root launcher contracts describe ``Synthetic.py`` beside ``Synthetic.exe``.
     """
-    real = load_family_table()["families"][0]["contracts"]
+    family = load_family_table()["families"][0]
+    real, selector = family["contracts"], family["selector_contracts"]
     names: dict[str, list[str]] = {}
-    for contract in real:
+    for contract in [*real, *selector]:
         if contract["kind"] == "python":
             names.setdefault(contract["file"], []).append(contract["name"])
         elif contract["kind"] == "python-module-globals":
@@ -111,19 +113,23 @@ def stub_engine(game: Path) -> dict:
     )
     (game / "lib/py3-windows-x86_64").mkdir(parents=True, exist_ok=True)
     keys = [(c["file"], c["kind"], c["name"]) for c in real]
-    digests = engine_digests(game, keys, launcher=launcher)
+    selector_keys = [(c["file"], c["kind"], c["name"]) for c in selector]
+    digests = engine_digests(game, keys + selector_keys, launcher=launcher)
     assert None not in digests.values()
     contracts = [{"file": f, "kind": k, "name": n, "sha256": digests[(f, k, n)]}
                  for f, k, n in keys]
+    selector_contracts = [{"file": f, "kind": k, "name": n, "sha256": digests[(f, k, n)]}
+                          for f, k, n in selector_keys]
     table = {
-        "format": "unitytranslator-renpy-runtime-families", "format_version": 1,
+        "format": "unitytranslator-renpy-runtime-families", "format_version": 2,
         "normalization": renpy_runtime_family.NORMALIZATION,
         "families": [{
             "id": "renpy-8.3-tl-v1", "evidence_status": "static", "contracts": contracts,
+            "selector_contracts": selector_contracts,
             "provenance": [{"kind": "official-sdk", "version_evidence": "synthetic",
                             "agrees": True, "file_sha256": {
                                 f: hash_file(launcher if f == ROOT_LAUNCHER else game / f)
-                                for f in {c["file"] for c in contracts}
+                                for f in {c["file"] for c in contracts + selector_contracts}
                             }}],
             "runtime_evidence": [],
         }],
@@ -958,7 +964,8 @@ def test_review_only_prints_the_exact_plan_and_writes_nothing(package):
         assert review_cmd.returncode == 0, review_cmd.stderr
         assert json.loads(review_cmd.stdout)["plan"]["files"] == plan["plan"]["files"]
     body = plan["plan"]
-    assert len(body["files"]) == len(manifest["payloads"]) + 4
+    # Payloads, the language selector, the launcher, package.json and the two scripts.
+    assert len(body["files"]) == len(manifest["payloads"]) + 5
     assert len(body["generated_files"]) == 5
     assert body["installation_route"] == "pilot" and body["confirmation"] == "PILOT"
     assert body["runtime_family"] == "renpy-8.3-tl-v1"
@@ -1000,6 +1007,8 @@ def first_run(game: Path, manifest) -> None:
                 "renpy/__pycache__/script.cpython-311.pyc", "game/cache/bytecode-311.rpyb",
                 "game/saves/persistent", "log.txt", "traceback.txt"]
     sidecars += [entry["path"] + "c" for entry in manifest["payloads"]]
+    if "language_selector" in manifest:
+        sidecars.append(manifest["language_selector"]["path"] + "c")
     for relative in sidecars:
         path = game / relative
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -1158,8 +1167,12 @@ def test_removal_waits_for_sidecars_then_removes_owned_additions_without_pilot(p
     blocked = run_v4(root, "-Action", "Remove", "-InstallFolder", paths.game,
                      "-ReviewedPlanSha256", plan["sha256"])
     assert blocked.returncode != 0 and "sidecars" in blocked.stderr
-    for entry in manifest["payloads"]:
-        (paths.game / (entry["path"] + "c")).unlink()  # Synthetic sidecars only.
+    assert plan["plan"]["unowned_compiled_sidecars"] == [
+        *(entry["path"] + "c" for entry in manifest["payloads"]),
+        "game/unitytranslator_language_selector.rpyc",
+    ]
+    for relative in plan["plan"]["unowned_compiled_sidecars"]:
+        (paths.game / relative).unlink()  # Synthetic sidecars only.
     review_removal = run_v4(root, "-Action", "Remove", "-InstallFolder", paths.game,
                             "-ReviewOnly")
     plan = json.loads(review_removal.stdout)
@@ -1298,6 +1311,15 @@ def test_desktop_states_family_and_pilot_route_before_and_after_packaging(world)
         wait_for(app, lambda: "renpy_package" in results)
         status = window.export_status.toPlainText()
         assert "renpy-8.3-tl-v1" in status and "PILOT" in status and not errors
+        assert tr(
+            "In game, Alt+L switches between the original, untranslated script language and "
+            "{language}; it is based on engine source only and has not been tested in a "
+            "running game yet. Ren'Py remembers the choice for normal launches; "
+            "Play-Translated.cmd selects {language} again whenever Ren'Py restarts the game "
+            "(start, return to the main menu, end of the game), after each load and on "
+            "replay. Switch back with Alt+L and close the game before removing the patch.",
+            language="turkish",
+        ) in status
     finally:
         window.close()
         wait_for(app, lambda: window.backend_closed)

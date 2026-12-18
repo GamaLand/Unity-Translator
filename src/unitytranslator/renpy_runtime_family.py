@@ -7,6 +7,11 @@ registration for ``game/tl/<language>``, language selection from ``RENPY_LANGUAG
 ``change_language``/``Language``, translate-block execution identity, string
 application and the compiled-sidecar format. A build matches a family only when every
 contract digest matches; the version string is evidence, never authority.
+
+Each family also lists ``selector_contracts``, a second capability gate for the fixed
+language selector (keysym dispatch, the interaction underlay, hidden init execution and
+the stored language preference). They never decide the family; when one differs the
+package is exported without the selector and names the differing contract.
 """
 
 import ast
@@ -24,7 +29,8 @@ from unitytranslator.filesystem import checked_path
 from unitytranslator.renpy_dialects import without_docs
 from unitytranslator.renpy_script_inputs import launch_executable
 
-TABLE = "renpy-runtime-families-v1.json"
+TABLE = "renpy-runtime-families-v2.json"
+TABLE_VERSION = 2
 TABLE_FORMAT = "unitytranslator-renpy-runtime-families"
 NORMALIZATION = {
     "python": "python-ast-v1",
@@ -314,46 +320,55 @@ def _text(value: Any, limit: int = 1024) -> bool:
     return isinstance(value, str) and 0 < len(value) <= limit
 
 
+def _contract_keys(contracts: Any, limit: int, keys: set[tuple[str, str, str]]) -> None:
+    """Validate one contract list; keys must be unique across the family's lists."""
+    _require(isinstance(contracts, list) and 1 <= len(contracts) <= limit)
+    for contract in contracts:
+        _require(isinstance(contract, dict) and set(contract) - {"note"} == {
+            "file", "kind", "name", "sha256",
+        })
+        _require(isinstance(contract["file"], str)
+                 and (_FILE.fullmatch(contract["file"]) is not None
+                      or contract["file"] == ROOT_LAUNCHER)
+                 and ".." not in contract["file"])
+        _require(contract["kind"] in NORMALIZATION
+                 and contract["file"].endswith(_KIND_SUFFIX[contract["kind"]]))
+        _require(isinstance(contract["name"], str)
+                 and _NAME.fullmatch(contract["name"]) is not None
+                 and contract["name"] == _FIXED_NAME.get(contract["kind"], contract["name"]))
+        _require(isinstance(contract["sha256"], str)
+                 and _DIGEST.fullmatch(contract["sha256"]) is not None)
+        _require("note" not in contract or _text(contract["note"], 300))
+        key = (contract["file"], contract["kind"], contract["name"])
+        _require(key not in keys)
+        keys.add(key)
+
+
 def _validate(table: Any) -> None:
     _require(isinstance(table, dict) and set(table) == {
         "format", "format_version", "normalization", "families",
     })
     _require(table["format"] == TABLE_FORMAT and type(table["format_version"]) is int
-             and table["format_version"] == 1 and table["normalization"] == NORMALIZATION)
+             and table["format_version"] == TABLE_VERSION
+             and table["normalization"] == NORMALIZATION)
     families = table["families"]
     _require(isinstance(families, list) and 1 <= len(families) <= 64)
     ids: set[str] = set()
     sets: list[frozenset[tuple[str, str, str, str]]] = []
     for family in families:
         _require(isinstance(family, dict) and set(family) == {
-            "id", "evidence_status", "contracts", "provenance", "runtime_evidence",
+            "id", "evidence_status", "contracts", "selector_contracts", "provenance",
+            "runtime_evidence",
         })
         _require(isinstance(family["id"], str) and _FAMILY_ID.fullmatch(family["id"]) is not None
                  and family["id"] not in ids)
         ids.add(family["id"])
         _require(family["evidence_status"] in ("static", "runtime"))
         contracts = family["contracts"]
-        _require(isinstance(contracts, list) and 1 <= len(contracts) <= 128)
-        keys = set()
-        for contract in contracts:
-            _require(isinstance(contract, dict) and set(contract) - {"note"} == {
-                "file", "kind", "name", "sha256",
-            })
-            _require(isinstance(contract["file"], str)
-                     and (_FILE.fullmatch(contract["file"]) is not None
-                          or contract["file"] == ROOT_LAUNCHER)
-                     and ".." not in contract["file"])
-            _require(contract["kind"] in NORMALIZATION
-                     and contract["file"].endswith(_KIND_SUFFIX[contract["kind"]]))
-            _require(isinstance(contract["name"], str)
-                     and _NAME.fullmatch(contract["name"]) is not None
-                     and contract["name"] == _FIXED_NAME.get(contract["kind"], contract["name"]))
-            _require(isinstance(contract["sha256"], str)
-                     and _DIGEST.fullmatch(contract["sha256"]) is not None)
-            _require("note" not in contract or _text(contract["note"], 300))
-            key = (contract["file"], contract["kind"], contract["name"])
-            _require(key not in keys)
-            keys.add(key)
+        keys: set[tuple[str, str, str]] = set()
+        _contract_keys(contracts, 128, keys)
+        # The selector's contracts are a separate gate; they never decide the family.
+        _contract_keys(family["selector_contracts"], 64, keys)
         current = frozenset(
             (c["file"], c["kind"], c["name"], c["sha256"]) for c in contracts
         )
@@ -374,13 +389,14 @@ def _validate(table: Any) -> None:
                 agreeing += 1
                 hashes = entry.get("file_sha256")
                 _require(isinstance(hashes, dict)
-                         and set(hashes) == {c["file"] for c in contracts}
+                         and set(hashes) == {c["file"] for c in [
+                             *contracts, *family["selector_contracts"]]}
                          and all(isinstance(v, str) and _DIGEST.fullmatch(v) is not None
                                  for v in hashes.values())
                          and "differs" not in entry)
             else:
                 differs = entry.get("differs")
-                _require(isinstance(differs, list) and 1 <= len(differs) <= 128
+                _require(isinstance(differs, list) and 1 <= len(differs) <= 192
                          and all(_text(item, 256) for item in differs)
                          and "file_sha256" not in entry)
         _require(agreeing == 1)
@@ -526,19 +542,23 @@ def match_runtime_family(game: Path, table: dict[str, Any] | None = None) -> dic
     line = runtime_line(game)
     executable = launch_executable(game)
     launcher = checked_path(game / (executable.stem + ".py"))
-    keys = {(c["file"], c["kind"], c["name"]) for f in table["families"] for c in f["contracts"]}
+    every = [c for f in table["families"] for c in [*f["contracts"], *f["selector_contracts"]]]
+    keys = {(c["file"], c["kind"], c["name"]) for c in every}
     actual = engine_digests(game, keys, launcher=launcher)
-    store_names = {c["name"] for f in table["families"] for c in f["contracts"]
-                   if c["kind"] == "rpy-python-block"}
+    store_names = {c["name"] for c in every if c["kind"] == "rpy-python-block"}
     duplicated = {name for name, count in common_definitions(game, store_names).items()
                   if count != 1}
-    matches, scored = [], []
-    for family in table["families"]:
-        failed = [
-            c["file"] + ":" + c["name"] for c in family["contracts"]
+
+    def differing(contracts: list[dict[str, Any]]) -> list[str]:
+        return [
+            c["file"] + ":" + c["name"] for c in contracts
             if actual[(c["file"], c["kind"], c["name"])] != c["sha256"]
             or (c["kind"] == "rpy-python-block" and c["name"] in duplicated)
         ]
+
+    matches, scored = [], []
+    for family in table["families"]:
+        failed = differing(family["contracts"])
         if failed:
             scored.append((len(family["contracts"]) - len(failed), family["id"], failed))
         else:
@@ -553,6 +573,11 @@ def match_runtime_family(game: Path, table: dict[str, Any] | None = None) -> dic
     contract_files: dict[str, list[str]] = {}
     for contract in family["contracts"]:
         contract_files.setdefault(contract["file"], []).append(contract["name"])
+    selector_contracts = family["selector_contracts"]
+    selector_failed = differing(selector_contracts)
+    selector_files: dict[str, list[str]] = {}
+    for contract in selector_contracts:
+        selector_files.setdefault(contract["file"], []).append(contract["name"])
     return {
         "id": family["id"], "evidence_status": family["evidence_status"],
         "table_version": table["format_version"],
@@ -562,4 +587,10 @@ def match_runtime_family(game: Path, table: dict[str, Any] | None = None) -> dic
         "runtime_line": line,
         "executable": executable.name,
         "common_spans": common_spans(game, family["contracts"]),
+        "selector": {
+            "available": not selector_failed, "failed": selector_failed[:5],
+            "contracts_sha256": contracts_digest(selector_contracts),
+            "contract_files": {name: sorted(values) for name, values in selector_files.items()},
+            "common_spans": {} if selector_failed else common_spans(game, selector_contracts),
+        },
     }

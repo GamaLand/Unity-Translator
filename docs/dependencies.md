@@ -77,9 +77,10 @@ Static Ren'Py behavior contracts and `_ren.py` conversion reference the official
 8.1.2.23090503 and 8.3.6.25022803 sources. The runtime family table stores SHA-256
 digests only: of normalized syntax trees (functions, classes and module globals) and
 normalized common `.rpy` text, plus whole-file digests of the agreeing builds' contract
-files, from the 8.3.6.25022803 engine source and the official 8.3.7.25031702 SDK, and
-the names of contracts that differ in the official 8.2.3.24061702 and 8.1.3.23091805
-SDKs. It holds no engine source text. No engine module is a runtime dependency
+files (including the language selector's contract files), from the 8.3.6.25022803
+engine source and the official 8.3.7.25031702 SDK, and the names of contracts that
+differ in the official 8.2.3.24061702 and 8.1.3.23091805 SDKs. It holds no engine
+source text; the fixed language selector script is app-authored. No engine module is a runtime dependency
 or executable reader plugin. Their original MIT notice is retained in
 [renpy-source-NOTICE.txt](../src/unitytranslator/resources/renpy-source-NOTICE.txt)
 and copied into Windows license notices and native-copy packages.
