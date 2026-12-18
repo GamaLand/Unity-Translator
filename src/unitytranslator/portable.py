@@ -176,7 +176,7 @@ class PortableService:
             "target_language": self.repository.target_language,
             "units": units,
             "glossary": [
-                rule.model_dump() for rule in policies.rules(policies.active_version("glossary"))
+                rule.document() for rule in policies.rules(policies.active_version("glossary"))
             ],
             "styles": styles,
             "history": history,

@@ -36,6 +36,7 @@ from unitytranslator.commands import (
     PagePayload,
     PilotProfilePayload,
     PolicyPayload,
+    PolicyTemplatePayload,
     PresentationTagPayload,
     ReadinessPayload,
     RecordsPayload,
@@ -48,7 +49,7 @@ from unitytranslator.commands import (
 )
 from unitytranslator.diagnostics import Diagnostic
 from unitytranslator.discovery import probe_source, save_report, scan, validate_source_selection
-from unitytranslator.domain import GenerationProfile, OperationCancelled
+from unitytranslator.domain import GenerationProfile, OperationCancelled, default_profile
 from unitytranslator.editor_drafts import EditorDraftStore
 from unitytranslator.filesystem import ProjectPaths
 from unitytranslator.game_process import inspect_game_processes
@@ -124,6 +125,8 @@ PRESENTATION_TAGS_IDLE: tuple[IdleScope, str] = (
 PRESENTATION_TAG_DETECT_IDLE: tuple[IdleScope, str] = (
     "extraction", "Wait for extraction to finish before finding presentation tags."
 )
+POLICY_TEMPLATE_IDENTITY = "Policy template request project identity does not match."
+POLICY_TEMPLATE_EXPIRED = "Policy template preview expired. Open it again."
 IMPORT_IDLE: tuple[IdleScope, str] = (
     "work", "Stop the running extraction or translation job before importing."
 )
@@ -150,6 +153,8 @@ class ApplicationSession:
         self.local_review_plan: dict[str, Any] | None = None
         self.local_review: LocalReviewRun | None = None
         self.local_review_task: asyncio.Task[Any] | None = None
+        # The pending policy template apply or restore preview.
+        self.policy_template: dict[str, Any] | None = None
 
     @property
     def repo(self) -> ProjectRepository:
@@ -188,6 +193,7 @@ class ApplicationSession:
         self.translation_memory = None
         self.bulk_plan = None
         self.local_review_plan = None
+        self.policy_template = None
 
     def operation_cancelled(self) -> bool:
         return self.shutdown_requested.is_set() or self.preparation_cancelled.is_set()
@@ -345,15 +351,29 @@ class ApplicationSession:
             raise ValueError("The project's linked game folder does not match.")
         if self.installation is None:
             self.installation = InstallationSession(self.repo)
-        latest = self.repo.db.execute(
-            "SELECT profile_json FROM jobs ORDER BY created_at DESC LIMIT 1"
-        ).fetchone()
         return {
             **self.repo.manifest(),
             "game_path": str(self.repo.paths.game),
             "project_path": str(self.repo.paths.project),
-            "last_profile": json.loads(latest[0]) if latest else None,
+            "last_profile": self.last_profile(),
         }
+
+    def last_profile(self) -> dict[str, Any] | None:
+        """The generation profile of the latest job, which the Model page shows on open."""
+        latest = self.repo.db.execute(
+            "SELECT profile_json FROM jobs ORDER BY created_at DESC LIMIT 1"
+        ).fetchone()
+        return json.loads(latest[0]) if latest else None
+
+    def budget_profile(self) -> tuple[GenerationProfile, bool]:
+        """The saved generation profile, or the Model page defaults a new job would use."""
+        saved = self.last_profile()
+        if saved is not None:
+            try:
+                return GenerationProfile(**saved), True
+            except TypeError:
+                pass  # A profile this build cannot read: estimate with the defaults.
+        return default_profile(), False
 
     def deployment_session(self) -> InstallationSession:
         if self.installation is None:
@@ -619,20 +639,15 @@ class ApplicationSession:
 
     @command("policies")
     async def command_policies(self, data: Mapping[str, Any]) -> dict[str, Any]:
+        from unitytranslator.policy_templates import available
+
         policy = PolicyStore(self.repo)
-        styles = {}
-        version = policy.active_version("style")
-        if version is not None:
-            styles = json.loads(
-                self.repo.db.execute(
-                    "SELECT styles_json FROM style_versions WHERE id=?", (version,)
-                ).fetchone()[0]
-            )
+        origins = policy.template_origins()
         return {
             "glossary": [
                 r.model_dump() for r in policy.rules(policy.active_version("glossary"))
             ],
-            "styles": styles,
+            "styles": policy.styles(policy.active_version("style")),
             "impacted": policy.impacted(),
             "control_markers": {
                 "version": self.repo.control_marker_version(),
@@ -641,6 +656,13 @@ class ApplicationSession:
             "presentation_tags": {
                 "version": self.repo.presentation_tag_version(),
                 "tags": list(self.repo.presentation_tags()),
+            },
+            "templates": [
+                {"id": t.id, "version": t.version, "title": t.title}
+                for t in available(self.repo.source_language, self.repo.target_language)
+            ],
+            "template_origin": {
+                kind: origins.get(kind) for kind in ("glossary", "style")
             },
         }
 
@@ -653,6 +675,203 @@ class ApplicationSession:
             )
             style = policy.set_styles(data["styles"])
         return {"glossary_version": glossary, "style_version": style}
+
+    def policy_template_plan(self, template_id: str) -> dict[str, Any]:
+        """The template, its plan against the saved active versions and impact counts."""
+        from unitytranslator.policy_templates import (
+            load_template,
+            matches_pair,
+            merged,
+            plan_template,
+            template_digest,
+        )
+
+        repo = self.repo
+        template = load_template(template_id)
+        if not matches_pair(template, repo.source_language, repo.target_language):
+            raise ValueError("This policy template does not match the project's language pair.")
+        policy = PolicyStore(repo)
+        base_glossary = policy.active_version("glossary")
+        base_style = policy.active_version("style")
+        rules = policy.rules(base_glossary)
+        styles = policy.styles(base_style)
+        categories = {
+            str(row[0]): int(row[1]) for row in repo.db.execute(
+                "SELECT s.category,count(*) FROM text_units u JOIN source_revisions s "
+                "ON s.id=u.source_revision WHERE u.active=1 GROUP BY s.category"
+            )
+        }
+        plan = plan_template(template, rules, styles, repo.source_language, categories)
+        new_rules, new_styles = merged(plan, rules, styles)
+        impacts = policy.impact_counts(
+            policy.glossary_impacts(
+                GlossaryRule.model_validate(value) for value in plan["added"]
+            ),
+            policy.style_impacts(styles, new_styles) if new_styles is not None else [],
+        )
+        return {
+            "template": template, "digest": template_digest(template), "plan": plan,
+            "base": {"glossary": base_glossary, "style": base_style},
+            "rules": new_rules, "styles": new_styles, "impacts": impacts,
+        }
+
+    def policy_template_budget(self, computed: dict[str, Any]) -> dict[str, Any]:
+        """Request headroom per template style key under the saved generation profile."""
+        from unitytranslator.policy_templates import style_budgets
+
+        repo = self.repo
+        # The record with the longest context (UTF-8 bytes) of each category: every
+        # record sends its own context, so the estimate is the category's worst case.
+        # SQLite takes the bare columns from the row of the maximum.
+        samples = {
+            str(row[0]): (str(row[1]), repo.format_rules(str(row[2])))
+            for row in repo.db.execute(
+                "SELECT s.category,s.context,u.unit_id,"
+                "max(length(CAST(s.context AS BLOB))) "
+                "FROM text_units u JOIN source_revisions s ON s.id=u.source_revision "
+                "WHERE u.active=1 GROUP BY s.category"
+            )
+        }
+        profile, saved = self.budget_profile()
+        styles = PolicyStore(repo).styles(computed["base"]["style"])
+        return {
+            "profile": {
+                "saved": saved, "provider": profile.provider,
+                "context_tokens": profile.context_tokens,
+                "output_tokens": profile.output_tokens,
+                "reasoning_effort": profile.reasoning_effort,
+            },
+            "styles": style_budgets(
+                computed["plan"], styles, profile, samples, repo.source_language,
+                repo.target_language,
+            ),
+        }
+
+    @command("policy_template_preview", identity=POLICY_TEMPLATE_IDENTITY)
+    async def command_policy_template_preview(
+        self, data: PolicyTemplatePayload,
+    ) -> dict[str, Any]:
+        """Read-only: what a bundled template would add; nothing is saved."""
+        computed = self.policy_template_plan(str(data.get("template", "")))
+        template = computed["template"]
+        budget = self.policy_template_budget(computed)
+        token = uuid4().hex
+        self.policy_template = {
+            "action": "apply", "project_id": self.repo.project_id, "token": token,
+            "template_id": template.id, "digest": computed["digest"],
+            "base": computed["base"], "plan": computed["plan"],
+        }
+        return {
+            "project_id": self.repo.project_id, "request_token": data.get("request_token"),
+            "token": token, "template": {
+                "id": template.id, "version": template.version, "title": template.title,
+                "description": template.description, "digest": computed["digest"],
+            },
+            "plan": computed["plan"], "base": computed["base"],
+            "impacts": computed["impacts"], "budget": budget, "job_running": self.busy("job"),
+        }
+
+    def pending_policy_template(self, data: PolicyTemplatePayload, action: str) -> dict[str, Any]:
+        pending, self.policy_template = self.policy_template, None
+        if pending is None or pending["action"] != action or (
+            pending["project_id"] != self.repo.project_id
+        ) or pending["token"] != data.get("token") or data.get("user_action") is not True:
+            raise ValueError(POLICY_TEMPLATE_EXPIRED)
+        return pending
+
+    @command("policy_template_apply", identity=POLICY_TEMPLATE_IDENTITY)
+    async def command_policy_template_apply(self, data: PolicyTemplatePayload) -> dict[str, Any]:
+        """Create new glossary/style versions from the previewed plan in one transaction."""
+        from unitytranslator.policy_templates import STYLE_CHANGES
+
+        pending = self.pending_policy_template(data, "apply")
+        policy = PolicyStore(self.repo)
+        result: dict[str, Any] = {"glossary_version": None, "style_version": None}
+        with self.repo.transaction():
+            computed = self.policy_template_plan(pending["template_id"])
+            if computed["base"] != pending["base"]:
+                raise ValueError(
+                    "The glossary or style changed after the preview. Open the template "
+                    "preview again."
+                )
+            if computed["plan"] != pending["plan"] or computed["digest"] != pending["digest"]:
+                raise ValueError(POLICY_TEMPLATE_EXPIRED)
+            if computed["plan"]["limit_exceeded"]:
+                raise ValueError("The glossary size limit was exceeded.")
+            template = computed["template"]
+            origin = {
+                "template": template.id, "template_version": template.version,
+                "template_digest": computed["digest"], "applied_at": now(),
+            }
+            plan = computed["plan"]
+            events: dict[str, dict[str, Any]] = {}
+            if computed["rules"] is not None:
+                version = policy.set_glossary(computed["rules"])
+                events["glossary"] = {
+                    **origin, "result_version": version,
+                    "base_version": pending["base"]["glossary"],
+                    "added": len(plan["added"]), "conflicts": len(plan["conflicts"]),
+                }
+                result["glossary_version"] = version
+            if computed["styles"] is not None:
+                version = policy.set_styles(computed["styles"])
+                events["style"] = {
+                    **origin, "result_version": version,
+                    "base_version": pending["base"]["style"],
+                    "added": sum(e["status"] in STYLE_CHANGES for e in plan["styles"]),
+                    "conflicts": sum(e["status"] in ("conflict", "precedence_conflict")
+                                     for e in plan["styles"]),
+                }
+                result["style_version"] = version
+            if events:
+                # After both changes: this apply alone is the one a restore undoes.
+                policy.record_template_apply(events)
+        return {
+            **result, "project_id": self.repo.project_id,
+            "request_token": data.get("request_token"), "impacts": computed["impacts"],
+            "changed": result["glossary_version"] is not None
+            or result["style_version"] is not None,
+        }
+
+    def template_restore_versions(self) -> dict[str, str | None]:
+        """Pre-apply versions of the kinds the latest restorable template apply changed."""
+        origins = PolicyStore(self.repo).template_origins()
+        if not origins:
+            raise ValueError("No template version to restore.")
+        return {kind: origin["base_version"] for kind, origin in origins.items()}
+
+    @command("policy_template_restore_preview", identity=POLICY_TEMPLATE_IDENTITY)
+    async def command_policy_template_restore_preview(
+        self, data: PolicyTemplatePayload,
+    ) -> dict[str, Any]:
+        """Read-only: the versions a restore would select and the records it would mark."""
+        versions = self.template_restore_versions()
+        impacts = PolicyStore(self.repo).restore_impacts(versions)
+        token = uuid4().hex
+        self.policy_template = {
+            "action": "restore", "project_id": self.repo.project_id, "token": token,
+            "versions": versions,
+        }
+        return {
+            "project_id": self.repo.project_id, "request_token": data.get("request_token"),
+            "token": token, "versions": versions, "impacts": impacts,
+            "job_running": self.busy("job"),
+        }
+
+    @command("policy_template_restore", identity=POLICY_TEMPLATE_IDENTITY)
+    async def command_policy_template_restore(
+        self, data: PolicyTemplatePayload,
+    ) -> dict[str, Any]:
+        """Select the stored pre-template versions again; template versions stay stored."""
+        pending = self.pending_policy_template(data, "restore")
+        with self.repo.transaction():
+            if self.template_restore_versions() != pending["versions"]:
+                raise ValueError(POLICY_TEMPLATE_EXPIRED)
+            restored = PolicyStore(self.repo).restore_versions(pending["versions"])
+        return {
+            "project_id": self.repo.project_id, "request_token": data.get("request_token"),
+            "versions": restored,
+        }
 
     @command("set_control_markers", idle=CONTROL_MARKERS_IDLE)
     async def command_set_control_markers(self, data: ControlMarkerPayload) -> dict[str, Any]:

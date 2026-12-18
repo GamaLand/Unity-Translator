@@ -403,6 +403,23 @@ see Development), and showing `%%` as a plain `%` to the model then translated t
 `%%` lines in 12 of 12 attempts with the Turkish order (`%%10`); with an opaque marker
 one of them had failed every attempt.
 
+On 19 December 2026, the same 346 records were translated again on fresh copies of a
+rebuilt equivalent project (same records and policies) after the `tr-adult-visual-novel`
+template was applied with the user's all-text `date` row removed and the user's styles cleared
+(same server and profile: 8192 context, 2048 output tokens, adaptive reasoning). A first
+template draft with about 2,000-byte style texts made 35 records fail the `context`
+budget and dropped all 477 dialogue references, which led to the byte caps and the
+preview budget check. With the final template (527/663/544-byte composed styles; the
+preview reported 1,583 bytes of headroom for dialogue against a 1,564-byte margin)
+345 records were accepted; one failed all attempts on protected content, as in the
+reference run without the template (344 accepted). No request failed the `context`
+budget, and 1 of 484 dialogue references was dropped for budget. The `date` glossary
+false positive went from 1 to 0 and the censored words from 3 to 0, and the
+disabled-choice suffix was kept in 19 of 19 choices. Review hints fell from 11 to 7, and the 35
+speaker groups with two or more lines in the same scene each used one form of address.
+Menu choices were about as long as in the reference run: mean character ratio 1.12 against
+1.12, with 7 against 4 choices of 21 having more words than the source.
+
 An earlier Ren'Py expansion regression run passed Ruff, mypy, 880 Python tests (one skipped)
 and the relevant synthetic C# suites. The eight guides and public document links
 were checked. This is development-checkout evidence, not a newly published binary.

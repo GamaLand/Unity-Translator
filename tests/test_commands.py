@@ -34,6 +34,9 @@ LEGACY_COMMANDS = {
     "set_presentation_tags", "presentation_tag_candidates",
     # Added with the Ren'Py runtime family gate (B5): read-only package route.
     "renpy_package_route",
+    # Added with glossary scopes and bundled policy templates (Q3).
+    "policy_template_preview", "policy_template_apply", "policy_template_restore_preview",
+    "policy_template_restore",
 }
 NO_PROJECT = {
     "cancel_preparation", "cancel_extract", "open", "models", "connection_test", "run_job",
@@ -65,6 +68,11 @@ EXPECTED_IDENTITY = {
     "runtime_export": "Trial request project identity does not match.",
     "bulk_job_preview": "Bulk job request project identity does not match.",
     "shareable_export": "Distribution request project identity does not match.",
+    **dict.fromkeys(
+        ("policy_template_preview", "policy_template_apply", "policy_template_restore_preview",
+         "policy_template_restore"),
+        "Policy template request project identity does not match.",
+    ),
 }
 EXPECTED_IDLE = {
     "open": ("extraction", "Extraction is running; wait for it to finish."),

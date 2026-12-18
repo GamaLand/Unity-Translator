@@ -5,6 +5,7 @@ import json
 import logging
 from contextlib import AsyncExitStack
 from copy import copy
+from dataclasses import dataclass
 from hashlib import sha256
 from importlib.resources import files
 from time import perf_counter
@@ -21,6 +22,7 @@ from unitytranslator.validation import (
     PROTECTED_FORMAT_VERSION,
     REVIEW_CHECKS_VERSION,
     Envelope,
+    MaskedText,
     join_plural_branches,
     marker_kinds,
     mask,
@@ -68,6 +70,190 @@ def reasoning_supported(provider: str, mode: str) -> bool:
     return mode == "default" or (mode == "none" and provider in ("lm-studio", "llama-cpp")) or (
         mode == "adaptive" and provider == "llama-cpp"
     )
+
+
+def safe_context_tokens(context_tokens: int) -> int:
+    """The share of the context window a request may fill (prompt, output, thinking)."""
+    return int(context_tokens * 0.8)
+
+
+def request_bytes(context_payload: dict[str, Any]) -> int:
+    """Conservative size of the messages and schema: one UTF-8 byte counts as a token."""
+    return len(json.dumps(context_payload, ensure_ascii=False).encode("utf-8"))
+
+
+@dataclass
+class PreparedRequest:
+    """One record's chat request before dialogue references and thinking budget."""
+
+    branches: dict[str, str]
+    markers: tuple[ControlMarker, ...]
+    protected: dict[str, MaskedText]
+    ids: dict[str, str]
+    format_prompt: str
+    prompt: str
+    input_data: dict[str, Any]
+    encoded_input: str
+    payload: dict[str, Any]
+    # The parts the context budget counts: the messages and the response schema.
+    context_payload: dict[str, Any]
+
+
+def prepare_request(
+    provider: str,
+    structured_output: bool,
+    model: str,
+    text: str,
+    request_id: str,
+    source_language: str,
+    target_language: str,
+    *,
+    output_tokens: int,
+    temperature: float,
+    context: str,
+    style: str,
+    glossary: list[dict[str, Any]] | None,
+    prompt_version: str,
+    format_rules: str,
+    reasoning_effort: str,
+    control_markers: tuple[ControlMarker, ...],
+) -> PreparedRequest:
+    """Build the chat request of one record; the only builder of the request bytes."""
+    branches = (
+        {"Plural": text}
+        if format_rules == "literal-lines-v1" or format_rules in RENPY_FORMATS
+        else plural_branches(text)
+    )
+    markers = control_markers if format_rules in RENPY_FORMATS else ()
+    protected = {
+        form: mask(branch, rules=format_rules, markers=markers)
+        for form, branch in branches.items()
+    }
+    ids = {
+        form: request_id if len(branches) == 1 else request_id + ":" + form for form in branches
+    }
+    format_prompt = "translate-plural-v2" if len(branches) > 1 else prompt_version
+    if format_rules == "literal-lines-v1":
+        format_prompt = "translate-lines-v1"
+    prompt = (
+        files("unitytranslator.resources")
+        .joinpath(format_prompt + ".txt")
+        .read_text(encoding="utf-8")
+    )
+    if format_prompt == "translate-v2" and primary_language(target_language) == "tr":
+        prompt += TURKISH_SUFFIX_RULE
+    input_data: dict[str, Any] = {
+        "id": request_id,
+        "source": protected["Plural"].text,
+        "source_language": source_language,
+        "target_language": target_language,
+        "context": context,
+        "style": style,
+        "glossary": glossary or [],
+    }
+    if format_prompt == "translate-v2":
+        input_data["markers"] = marker_kinds(protected["Plural"])
+    if len(branches) > 1:
+        del input_data["id"]
+        del input_data["source"]
+        input_data["branches"] = [
+            {"id": ids[form], "plural_form": form, "source": item.text}
+            for form, item in protected.items()
+        ]
+    encoded_input = json.dumps(input_data, ensure_ascii=False)
+    # No tool definitions; source text is JSON data. One record per attempt.
+    payload: dict[str, Any] = {
+        "model": model,
+        "temperature": temperature,
+        "max_tokens": output_tokens,
+        "stream": False,
+        "messages": [
+            {
+                "role": "system",
+                "content": prompt,
+            },
+            {
+                "role": "user",
+                "content": encoded_input,
+            },
+        ],
+    }
+    if reasoning_effort == "none":
+        payload["reasoning_effort"] = "none"
+        if provider == "llama-cpp":
+            # Chat templates such as Gemma's switch thinking on for any system prompt.
+            payload["chat_template_kwargs"] = {"enable_thinking": False}
+    if structured_output:
+        schema = Envelope.model_json_schema()
+        schema["properties"]["translations"].update(
+            {"minItems": len(branches), "maxItems": len(branches)}
+        )
+        schema["$defs"]["Translation"]["properties"]["id"] = {
+            "type": "string",
+            "enum": list(ids.values()),
+        }
+        if len(branches) > 1:
+            schema["properties"]["translations"]["items"] = [
+                {
+                    "type": "object",
+                    "properties": {
+                        "id": {"type": "string", "enum": [identifier]},
+                        "text": {"type": "string"},
+                    },
+                    "required": ["id", "text"],
+                    "additionalProperties": False,
+                }
+                for identifier in ids.values()
+            ]
+            schema["properties"]["translations"]["additionalItems"] = False
+            schema.pop("$defs", None)
+        if provider == "lm-studio":
+            payload["response_format"] = {
+                "type": "json_schema",
+                "json_schema": {
+                    "name": "translation_response",
+                    "strict": True,
+                    "schema": schema,
+                },
+            }
+        else:
+            payload["response_format"] = {"type": "json_object", "schema": schema}
+    context_payload = {"messages": payload["messages"]}
+    if "response_format" in payload:
+        context_payload["response_format"] = payload["response_format"]
+    return PreparedRequest(
+        branches, markers, protected, ids, format_prompt, prompt, input_data, encoded_input,
+        payload, context_payload,
+    )
+
+
+# A job uses the first 12 hex characters of the run ID as the request ID.
+ESTIMATE_REQUEST_ID = "0" * 12
+# The minimal source of a fixed-size estimate (an empty I2 text has no branch).
+ESTIMATE_SOURCE = "x"
+
+
+def fixed_request_bytes(
+    provider: str,
+    structured_output: bool,
+    source_language: str,
+    target_language: str,
+    *,
+    style: str,
+    context: str = "",
+    prompt_version: str,
+    format_rules: str = PROTECTED_FORMAT_VERSION,
+) -> int:
+    """Request bytes of a minimal record (one-character source, no glossary rules or
+    dialogue references) with ``style``: built by ``prepare_request`` exactly as a job's
+    request, so the estimate and the job's budget check share one code path."""
+    request = prepare_request(
+        provider, structured_output, "", ESTIMATE_SOURCE, ESTIMATE_REQUEST_ID,
+        source_language, target_language, output_tokens=128, temperature=0.0,
+        context=context, style=style, glossary=None, prompt_version=prompt_version,
+        format_rules=format_rules, reasoning_effort="default", control_markers=(),
+    )
+    return request_bytes(request.context_payload)
 
 
 class ProviderError(Diagnostic):
@@ -435,111 +621,21 @@ class LocalProvider:
             raise ProviderError("unsupported_option", "Unsupported provider reasoning option.")
         if not 128 <= output_tokens <= 8192 or not 512 <= context_tokens <= 1_048_576:
             raise ProviderError("context", "The context or output token limit is invalid.")
-        branches = (
-            {"Plural": text}
-            if format_rules == "literal-lines-v1" or format_rules in RENPY_FORMATS
-            else plural_branches(text)
-        )
-        markers = control_markers if format_rules in RENPY_FORMATS else ()
-        protected = {
-            form: mask(branch, rules=format_rules, markers=markers)
-            for form, branch in branches.items()
-        }
-        ids = {
-            form: request_id if len(branches) == 1 else request_id + ":" + form for form in branches
-        }
-        format_prompt = "translate-plural-v2" if len(branches) > 1 else prompt_version
-        if format_rules == "literal-lines-v1":
-            format_prompt = "translate-lines-v1"
         started = perf_counter()
-        prompt = (
-            files("unitytranslator.resources")
-            .joinpath(format_prompt + ".txt")
-            .read_text(encoding="utf-8")
+        request = prepare_request(
+            self.provider, self.structured_output, model, text, request_id,
+            source_language, target_language, output_tokens=output_tokens,
+            temperature=temperature, context=context, style=style, glossary=glossary,
+            prompt_version=prompt_version, format_rules=format_rules,
+            reasoning_effort=reasoning_effort, control_markers=control_markers,
         )
-        if format_prompt == "translate-v2" and primary_language(target_language) == "tr":
-            prompt += TURKISH_SUFFIX_RULE
-        input_data: dict[str, Any] = {
-            "id": request_id,
-            "source": protected["Plural"].text,
-            "source_language": source_language,
-            "target_language": target_language,
-            "context": context,
-            "style": style,
-            "glossary": glossary or [],
-        }
-        if format_prompt == "translate-v2":
-            input_data["markers"] = marker_kinds(protected["Plural"])
-        if len(branches) > 1:
-            del input_data["id"]
-            del input_data["source"]
-            input_data["branches"] = [
-                {"id": ids[form], "plural_form": form, "source": item.text}
-                for form, item in protected.items()
-            ]
-        encoded_input = json.dumps(input_data, ensure_ascii=False)
-        # No tool definitions; source text is JSON data. One record per attempt.
-        payload: dict[str, Any] = {
-            "model": model,
-            "temperature": temperature,
-            "max_tokens": output_tokens,
-            "stream": False,
-            "messages": [
-                {
-                    "role": "system",
-                    "content": prompt,
-                },
-                {
-                    "role": "user",
-                    "content": encoded_input,
-                },
-            ],
-        }
-        if reasoning_effort == "none":
-            payload["reasoning_effort"] = "none"
-            if self.provider == "llama-cpp":
-                # Chat templates such as Gemma's switch thinking on for any system prompt.
-                payload["chat_template_kwargs"] = {"enable_thinking": False}
+        branches, protected, ids = request.branches, request.protected, request.ids
+        format_prompt, prompt = request.format_prompt, request.prompt
+        input_data, encoded_input = request.input_data, request.encoded_input
+        payload, context_payload = request.payload, request.context_payload
+        markers = request.markers
         reasoning_budget = 0
         reasoning_reduced = 0
-        if self.structured_output:
-            schema = Envelope.model_json_schema()
-            schema["properties"]["translations"].update(
-                {"minItems": len(branches), "maxItems": len(branches)}
-            )
-            schema["$defs"]["Translation"]["properties"]["id"] = {
-                "type": "string",
-                "enum": list(ids.values()),
-            }
-            if len(branches) > 1:
-                schema["properties"]["translations"]["items"] = [
-                    {
-                        "type": "object",
-                        "properties": {
-                            "id": {"type": "string", "enum": [identifier]},
-                            "text": {"type": "string"},
-                        },
-                        "required": ["id", "text"],
-                        "additionalProperties": False,
-                    }
-                    for identifier in ids.values()
-                ]
-                schema["properties"]["translations"]["additionalItems"] = False
-                schema.pop("$defs", None)
-            if self.provider == "lm-studio":
-                payload["response_format"] = {
-                    "type": "json_schema",
-                    "json_schema": {
-                        "name": "translation_response",
-                        "strict": True,
-                        "schema": schema,
-                    },
-                }
-            else:
-                payload["response_format"] = {"type": "json_object", "schema": schema}
-        context_payload = {"messages": payload["messages"]}
-        if "response_format" in payload:
-            context_payload["response_format"] = payload["response_format"]
         dialogue_metadata = None
         if dialogue_context is not None:
             from unitytranslator.dialogue_context import CONTEXT_VERSION, MAX_REFERENCE_BYTES
@@ -573,8 +669,8 @@ class LocalProvider:
                 )
                 payload["messages"][1]["content"] = json.dumps(input_data, ensure_ascii=False)
                 # References come first; an adaptive thinking budget fits around them.
-                size = len(json.dumps(context_payload, ensure_ascii=False).encode()) + output_tokens
-                if size <= int(context_tokens * 0.8):
+                size = request_bytes(context_payload) + output_tokens
+                if size <= safe_context_tokens(context_tokens):
                     break
                 references.remove(max(references, key=lambda r: (abs(r["offset"]), r["offset"])))
             if not references:
@@ -596,8 +692,8 @@ class LocalProvider:
             final_references = (input_data.get("dialogue_reference") or {}).get("utterances", [])
             wanted = adaptive_reasoning_budget(text, final_references)
             available = (
-                int(context_tokens * 0.8) - output_tokens
-                - len(json.dumps(context_payload, ensure_ascii=False).encode("utf-8"))
+                safe_context_tokens(context_tokens) - output_tokens
+                - request_bytes(context_payload)
             )
             # Never drop verified references or overrun the context for thinking room.
             reasoning_budget = max(0, min(wanted, available))
@@ -605,11 +701,8 @@ class LocalProvider:
             # Thinking gets its own budget so it cannot consume the answer's output budget.
             payload["thinking_budget_tokens"] = reasoning_budget
             payload["max_tokens"] = output_tokens + reasoning_budget
-        estimated = (
-            len(json.dumps(context_payload, ensure_ascii=False).encode("utf-8"))
-            + output_tokens + reasoning_budget
-        )
-        if estimated > int(context_tokens * 0.8):
+        estimated = request_bytes(context_payload) + output_tokens + reasoning_budget
+        if estimated > safe_context_tokens(context_tokens):
             raise ProviderError(
                 "context",
                 "The prompt and output schema exceed the safe context budget; "

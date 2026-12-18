@@ -1,0 +1,131 @@
+{
+  "schema": "policy-template-v1",
+  "id": "tr-adult-visual-novel",
+  "version": 1,
+  "title": "Turkish adult visual novel",
+  "description": "Starter style and glossary for English to Turkish adult visual novels: address form, narration tense, short menu choices, faithful explicit vocabulary and common Ren'Py interface terms.",
+  "source_language": "en",
+  "target_language": "tr",
+  "style_fields": [
+    {
+      "id": "tone_default",
+      "applies_to": ["default"],
+      "text": "Adult visual novel. Natural Turkish; keep the meaning, tone and intensity."
+    },
+    {
+      "id": "tone_dialogue",
+      "applies_to": ["dialogue"],
+      "text": "Adult visual novel: colloquial speech, plain narration."
+    },
+    {
+      "id": "tone_interface",
+      "applies_to": ["interface"],
+      "text": "Adult visual novel interface: standard Turkish terms."
+    },
+    {
+      "id": "explicit_content",
+      "applies_to": ["default", "dialogue", "interface"],
+      "text": "Be as explicit as the source; never censor, mask (s**) or soften; add nothing."
+    },
+    {
+      "id": "explicit_verbs",
+      "applies_to": ["default", "dialogue", "interface"],
+      "text": "fuck (the act) = sikmek; Fuck! (curse) = Siktir!"
+    },
+    {
+      "id": "address_form",
+      "applies_to": ["default", "dialogue", "interface"],
+      "text": "Singular you = sen (incl. the player); siz only with a formality cue (sir, ma'am, Mr./Ms.), kept in that exchange; plural you = siz."
+    },
+    {
+      "id": "narration_tense",
+      "applies_to": ["dialogue"],
+      "text": "Narration keeps the source person; present = -yor, not aorist (Odaya giriyorsun.); past = -dI."
+    },
+    {
+      "id": "names_markers",
+      "applies_to": ["default", "dialogue", "interface"],
+      "text": "Keep names; apostrophe before a suffix only on names and markers, not common nouns."
+    },
+    {
+      "id": "punctuation",
+      "applies_to": ["default", "dialogue"],
+      "text": "Write mi/mı/mu/mü and the conjunctions de/da/ki apart; suffixes -de/-da/-ki stay attached (evde, evdeki)."
+    },
+    {
+      "id": "menu_brevity",
+      "applies_to": ["interface"],
+      "text": "Menu choices: as short as the source; add no words, pronouns, objects or end punctuation. An imperative stays one (Lie: Yalan söyle, not Yalan)."
+    },
+    {
+      "id": "ambiguous_words",
+      "applies_to": ["dialogue"],
+      "text": "date = randevu (calendar: tarih; dating someone: çıkmak)."
+    }
+  ],
+  "glossary": [
+    {"source": "penis", "target": "penis", "kind": "preferred_translation"},
+    {"source": "penises", "target": "penis", "kind": "preferred_translation"},
+    {"source": "vagina", "target": "vajina", "kind": "preferred_translation"},
+    {"source": "vaginas", "target": "vajina", "kind": "preferred_translation"},
+    {"source": "clit", "target": "klitoris", "kind": "preferred_translation"},
+    {"source": "clits", "target": "klitoris", "kind": "preferred_translation"},
+    {"source": "clitoris", "target": "klitoris", "kind": "preferred_translation"},
+    {"source": "tits", "target": "meme", "kind": "preferred_translation"},
+    {"source": "boobs", "target": "meme", "kind": "preferred_translation"},
+    {"source": "breast", "target": "göğüs", "kind": "preferred_translation"},
+    {"source": "breasts", "target": "göğüs", "kind": "preferred_translation"},
+    {"source": "nipple", "target": "meme ucu", "kind": "preferred_translation"},
+    {"source": "blowjob", "target": "sakso", "kind": "preferred_translation"},
+    {"source": "blowjobs", "target": "sakso", "kind": "preferred_translation"},
+    {"source": "orgasm", "target": "orgazm", "kind": "preferred_translation"},
+    {"source": "orgasms", "target": "orgazm", "kind": "preferred_translation"},
+    {"source": "condom", "target": "kondom", "kind": "preferred_translation"},
+    {"source": "condoms", "target": "kondom", "kind": "preferred_translation"},
+    {"source": "panties", "target": "külot", "kind": "preferred_translation"},
+    {"source": "bra", "target": "sütyen", "kind": "preferred_translation"},
+    {"source": "bras", "target": "sütyen", "kind": "preferred_translation"},
+    {"source": "threesome", "target": "üçlü", "kind": "preferred_translation"},
+    {"source": "threesomes", "target": "üçlü", "kind": "preferred_translation"},
+    {"source": "slut", "target": "sürtük", "kind": "preferred_translation"},
+    {"source": "sluts", "target": "sürtük", "kind": "preferred_translation"},
+    {"source": "whore", "target": "orospu", "kind": "preferred_translation"},
+    {"source": "whores", "target": "orospu", "kind": "preferred_translation"},
+    {"source": "Start", "target": "Başla", "kind": "preferred_translation", "scope": "interface_label"},
+    {"source": "Load", "target": "Yükle", "kind": "preferred_translation", "scope": "interface_label"},
+    {"source": "Save", "target": "Kaydet", "kind": "preferred_translation", "scope": "interface_label"},
+    {"source": "Preferences", "target": "Ayarlar", "kind": "preferred_translation", "scope": "interface_label"},
+    {"source": "Prefs", "target": "Ayarlar", "kind": "preferred_translation", "scope": "interface_label"},
+    {"source": "Settings", "target": "Ayarlar", "kind": "preferred_translation", "scope": "interface_label"},
+    {"source": "History", "target": "Geçmiş", "kind": "preferred_translation", "scope": "interface_label"},
+    {"source": "Skip", "target": "Atla", "kind": "preferred_translation", "scope": "interface_label"},
+    {"source": "Auto", "target": "Otomatik", "kind": "preferred_translation", "scope": "interface_label"},
+    {"source": "Back", "target": "Geri", "kind": "preferred_translation", "scope": "interface_label"},
+    {"source": "Return", "target": "Geri Dön", "kind": "preferred_translation", "scope": "interface_label"},
+    {"source": "Q.Save", "target": "H.Kaydet", "kind": "preferred_translation", "scope": "interface_label"},
+    {"source": "Q.Load", "target": "H.Yükle", "kind": "preferred_translation", "scope": "interface_label"},
+    {"source": "Quick Save", "target": "Hızlı Kaydet", "kind": "preferred_translation", "scope": "interface_label"},
+    {"source": "Quick Load", "target": "Hızlı Yükle", "kind": "preferred_translation", "scope": "interface_label"},
+    {"source": "Quick Menu", "target": "Hızlı Menü", "kind": "preferred_translation", "scope": "interface_label"},
+    {"source": "Main Menu", "target": "Ana Menü", "kind": "preferred_translation", "scope": "interface_label"},
+    {"source": "Quit", "target": "Çıkış", "kind": "preferred_translation", "scope": "interface_label"},
+    {"source": "About", "target": "Hakkında", "kind": "preferred_translation", "scope": "interface_label"},
+    {"source": "Help", "target": "Yardım", "kind": "preferred_translation", "scope": "interface_label"},
+    {"source": "Yes", "target": "Evet", "kind": "preferred_translation", "scope": "interface_label"},
+    {"source": "No", "target": "Hayır", "kind": "preferred_translation", "scope": "interface_label"},
+    {"source": "Continue", "target": "Devam Et", "kind": "preferred_translation", "scope": "interface_label"},
+    {"source": "Gallery", "target": "Galeri", "kind": "preferred_translation", "scope": "interface_label"},
+    {"source": "Display", "target": "Ekran", "kind": "preferred_translation", "scope": "interface_label"},
+    {"source": "Window", "target": "Pencere", "kind": "preferred_translation", "scope": "interface_label"},
+    {"source": "Fullscreen", "target": "Tam Ekran", "kind": "preferred_translation", "scope": "interface_label"},
+    {"source": "Text Speed", "target": "Metin Hızı", "kind": "preferred_translation", "scope": "interface_label"},
+    {"source": "Auto-Forward Time", "target": "Otomatik İlerleme Süresi", "kind": "preferred_translation", "scope": "interface_label"},
+    {"source": "Unseen Text", "target": "Okunmamış Metin", "kind": "preferred_translation", "scope": "interface_label"},
+    {"source": "After Choices", "target": "Seçimlerden Sonra", "kind": "preferred_translation", "scope": "interface_label"},
+    {"source": "Transitions", "target": "Geçişler", "kind": "preferred_translation", "scope": "interface_label"},
+    {"source": "Music Volume", "target": "Müzik Sesi", "kind": "preferred_translation", "scope": "interface_label"},
+    {"source": "Sound Volume", "target": "Efekt Sesi", "kind": "preferred_translation", "scope": "interface_label"},
+    {"source": "Voice Volume", "target": "Seslendirme Sesi", "kind": "preferred_translation", "scope": "interface_label"},
+    {"source": "Mute All", "target": "Sesi Kapat", "kind": "preferred_translation", "scope": "interface_label"}
+  ]
+}

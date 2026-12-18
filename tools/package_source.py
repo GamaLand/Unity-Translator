@@ -63,6 +63,8 @@ def main() -> int:
         "renpy-additive.ps1",
         "renpy-additive-v4.ps1",
         "renpy-runtime-families-v2.json",
+        # Bundled data-only glossary/style template (policy_templates.BUNDLED_TEMPLATES).
+        "policy-template-tr-adult-visual-novel-v1.json",
     ):
         assert "src/unitytranslator/resources/" + script in files
     for code in LANGUAGES:

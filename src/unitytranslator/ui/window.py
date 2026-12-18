@@ -48,6 +48,7 @@ from PySide6.QtWidgets import (
 
 from unitytranslator import __version__
 from unitytranslator.diagnostics import Failure, describe
+from unitytranslator.domain import DEFAULT_ADDRESS, DEFAULT_CONTEXT_TOKENS
 from unitytranslator.jobs import MAX_PARALLEL_REQUESTS
 from unitytranslator.language import DEFAULT_STYLE, LANGUAGE_NAMES
 from unitytranslator.presentation_tags import MAX_TAGS as MAX_PRESENTATION_TAGS
@@ -94,6 +95,13 @@ from unitytranslator.ui.local_review import (
     review_lines,
 )
 from unitytranslator.ui.pages import STOP, CompletionRegistry, Page
+from unitytranslator.ui.policy_template import SCOPES as GLOSSARY_SCOPE_NAMES
+from unitytranslator.ui.policy_template import (
+    PolicyTemplateDialog,
+    impact_text,
+    restore_text,
+    scope_label,
+)
 from unitytranslator.ui.text_editor import DataTextEdit
 from unitytranslator.ui.theme import apply_theme
 from unitytranslator.ui.translation_memory import (
@@ -925,7 +933,13 @@ class MainWindow(QMainWindow):
         self.backend_closed = False
         self.import_path = None
         self.styles = {}
+        # The style map exactly as stored, so stored empty category texts are kept.
+        self.stored_styles: dict[str, str] = {}
         self.style_key = "default"
+        # The glossary rows and style map of the last policies result (unsaved-change test).
+        self.loaded_policy: dict[str, Any] = {"glossary": [], "styles": {}}
+        self.policy_templates: list[dict[str, Any]] = []
+        self.policy_template_token: str | None = None
         body = QWidget()
         shell = QHBoxLayout(body)
         shell.setContentsMargins(0, 0, 0, 0)
@@ -1183,7 +1197,7 @@ class MainWindow(QMainWindow):
         self.provider = QComboBox()
         self.provider.addItem("LM Studio", "lm-studio")
         self.provider.addItem("llama.cpp", "llama-cpp")
-        self.address = QLineEdit("http://127.0.0.1:1234")
+        self.address = QLineEdit(DEFAULT_ADDRESS)
         self.model = QComboBox()
         self.model.setEditable(True)
         form.addRow(tr("Provider"), self.provider)
@@ -1221,7 +1235,7 @@ class MainWindow(QMainWindow):
         advanced.toggled.connect(advanced_content.setVisible)
         self.context_tokens = QSpinBox()
         self.context_tokens.setRange(512, 1_048_576)
-        self.context_tokens.setValue(8192)
+        self.context_tokens.setValue(DEFAULT_CONTEXT_TOKENS)
         self.output_tokens = QSpinBox()
         self.output_tokens.setRange(128, 8192)
         self.output_tokens.setValue(2048)
@@ -1274,12 +1288,13 @@ class MainWindow(QMainWindow):
             )
         )
         terms = self.section(layout, tr("Terminology"))
-        self.glossary = QTableWidget(0, 4)
+        self.glossary = QTableWidget(0, 5)
         self.glossary.setHorizontalHeaderLabels(
             [
                 tr("Source term"),
                 tr("Translation / preserved name"),
                 tr("Rule"),
+                tr("Applies to"),
                 tr("Category (empty: all)"),
             ]
         )
@@ -1296,9 +1311,13 @@ class MainWindow(QMainWindow):
                 else None
             )
         )
+        self.template_button = QPushButton(tr("Apply template…"))
+        self.template_button.setEnabled(False)
+        self.template_button.clicked.connect(self.preview_policy_template)
         row = QHBoxLayout()
         row.addWidget(add)
         row.addWidget(remove)
+        row.addWidget(self.template_button)
         terms.addLayout(row)
         page_layout = layout
         layout = self.section(layout, tr("Style and policy"))
@@ -1316,6 +1335,14 @@ class MainWindow(QMainWindow):
         save = QPushButton(tr("Save glossary / style version"))
         save.clicked.connect(self.save_policy)
         layout.addWidget(save)
+        self.template_origin = QLabel("")
+        self.template_origin.setWordWrap(True)
+        self.template_origin.setVisible(False)
+        layout.addWidget(self.template_origin)
+        self.template_restore_button = QPushButton(tr("Restore previous glossary/style"))
+        self.template_restore_button.setVisible(False)
+        self.template_restore_button.clicked.connect(self.preview_template_restore)
+        layout.addWidget(self.template_restore_button)
         policy_note = QLabel(tr(
             "Save glossary/style changes to apply them to new requests without another pilot. "
             "Active requests keep their settings; existing translations are unchanged."
@@ -2351,36 +2378,155 @@ class MainWindow(QMainWindow):
         value = value or {}
         row = self.glossary.rowCount()
         self.glossary.insertRow(row)
-        for column, key in ((0, "source"), (1, "target"), (3, "category")):
+        for column, key in ((0, "source"), (1, "target"), (4, "category")):
             self.glossary.setItem(row, column, QTableWidgetItem(value.get(key) or ""))
+        # The loaded rule keeps fields the table does not show (case_sensitive,
+        # word_boundary), so saving never silently changes them.
+        table_item(self.glossary, row, 0).setData(Qt.ItemDataRole.UserRole, dict(value))
         combo = QComboBox()
         combo.addItem(tr("Preferred translation"), "preferred_translation")
         combo.addItem(tr("Keep the name unchanged"), "preserve_name")
         combo.setCurrentIndex(1 if value.get("kind") == "preserve_name" else 0)
         self.glossary.setCellWidget(row, 2, combo)
+        scope = QComboBox()
+        for name in GLOSSARY_SCOPE_NAMES:
+            scope.addItem(scope_label(name), name)
+        scope.setCurrentIndex(max(0, scope.findData(value.get("scope") or "all")))
+        self.glossary.setCellWidget(row, 3, scope)
 
-    def save_policy(self):
+    def policy_rows(self) -> list[dict[str, Any]]:
+        """The glossary table as rule dicts, keeping hidden fields of loaded rules."""
         rules = []
         for row in range(self.glossary.rowCount()):
-            # add_rule places a QComboBox in column 2; cellWidget() is typed as QWidget.
+            # add_rule places QComboBoxes in columns 2 and 3; cellWidget() is a QWidget.
             kind = cast(QComboBox, self.glossary.cellWidget(row, 2))
-            rules.append(
-                {
-                    "source": table_item(self.glossary, row, 0).text(),
-                    "target": table_item(self.glossary, row, 1).text(),
-                    "kind": kind.currentData(),
-                    "category": table_item(self.glossary, row, 3).text() or None,
-                    "case_sensitive": False,
-                    "word_boundary": True,
-                }
-            )
-        self.styles[self.style_key] = self.style_editor.toPlainText()
-        self.bridge.submit("set_policies", {"glossary": rules, "styles": self.styles.copy()})
+            scope = cast(QComboBox, self.glossary.cellWidget(row, 3))
+            loaded = table_item(self.glossary, row, 0).data(Qt.ItemDataRole.UserRole)
+            rule: dict[str, Any] = {"case_sensitive": False, "word_boundary": True}
+            if isinstance(loaded, dict):
+                rule |= loaded
+            rule |= {
+                "source": table_item(self.glossary, row, 0).text(),
+                "target": table_item(self.glossary, row, 1).text(),
+                "kind": kind.currentData(),
+                "category": table_item(self.glossary, row, 4).text() or None,
+                "scope": scope.currentData(),
+            }
+            rules.append(rule)
+        return rules
+
+    def current_styles(self) -> dict[str, str]:
+        """The style map with the editor's text.
+
+        Browsing an empty category creates no key, and a category text the user clears
+        falls back to the default. A stored empty category text is an effective empty
+        style (``PolicyStore.style``), so it is kept unchanged unless the user edits it.
+        """
+        styles = self.styles | {self.style_key: self.style_editor.toPlainText()}
+        return {
+            key: value for key, value in styles.items()
+            if key == "default" or value.strip() or self.stored_styles.get(key) == value
+        }
+
+    def policy_dirty(self) -> bool:
+        return bool(self.policy_rows() != self.loaded_policy["glossary"] or (
+            self.current_styles() != self.loaded_policy["styles"]
+        ))
+
+    def save_policy(self):
+        self.styles = self.current_styles()
+        self.bridge.submit(
+            "set_policies", {"glossary": self.policy_rows(), "styles": self.styles.copy()}
+        )
 
     def style_selected(self):
-        self.styles[self.style_key] = self.style_editor.toPlainText()
+        self.styles = self.current_styles()
         self.style_key = self.style_category.currentData() or "default"
         self.style_editor.setPlainText(self.styles.get(self.style_key, ""))
+
+    def set_policy_template_request(self, token: str | None) -> None:
+        """Track the one template request in flight; both template buttons wait for it."""
+        self.policy_template_token = token
+        self.template_button.setEnabled(token is None and bool(self.policy_templates))
+        self.template_restore_button.setEnabled(token is None)
+
+    def preview_policy_template(self) -> None:
+        if not self.project_open or not self.policy_templates or (
+            self.policy_template_token is not None
+        ):
+            return
+        if self.policy_dirty():
+            QMessageBox.information(
+                self, tr("Apply template…"),
+                tr("Save or discard the glossary and style changes before applying a template."),
+            )
+            return
+        self.set_policy_template_request(uuid4().hex)
+        self.bridge.submit("policy_template_preview", {
+            "project_id": self.current_project_id,
+            "request_token": self.policy_template_token,
+            "template": self.policy_templates[0]["id"],
+        })
+
+    def confirm_policy_template(self, result: dict[str, Any]) -> None:
+        dialog = PolicyTemplateDialog(result, self)
+        if dialog.exec() and dialog.changes and (
+            result["project_id"] == self.current_project_id and not self.policy_dirty()
+        ):
+            self.bridge.submit("policy_template_apply", {
+                "project_id": self.current_project_id,
+                "request_token": self.policy_template_token,
+                "token": result["token"], "user_action": True,
+            })
+        else:
+            self.set_policy_template_request(None)
+
+    def preview_template_restore(self) -> None:
+        if not self.project_open or self.policy_template_token is not None:
+            return
+        if self.policy_dirty():
+            QMessageBox.information(
+                self, tr("Restore previous glossary/style"),
+                tr(
+                    "Save or discard the glossary and style changes before restoring the "
+                    "previous versions."
+                ),
+            )
+            return
+        self.set_policy_template_request(uuid4().hex)
+        self.bridge.submit("policy_template_restore_preview", {
+            "project_id": self.current_project_id,
+            "request_token": self.policy_template_token,
+        })
+
+    def confirm_template_restore(self, result: dict[str, Any]) -> None:
+        parts = [
+            tr(
+                "Select the versions that were active before the latest template apply "
+                "again? The template versions stay stored; translations and approvals are "
+                "kept."
+            ),
+            restore_text(result["versions"]),
+            impact_text(result["impacts"]),
+        ]
+        if result.get("job_running"):
+            parts.append(tr(
+                "A translation job is running; its next requests will use the restored "
+                "versions."
+            ))
+        text = "\n\n".join(parts)
+        if QMessageBox.question(
+            self, tr("Restore previous glossary/style"), text,
+        ) == QMessageBox.StandardButton.Yes and (
+            result["project_id"] == self.current_project_id and not self.policy_dirty()
+        ):
+            self.bridge.submit("policy_template_restore", {
+                "project_id": self.current_project_id,
+                "request_token": self.policy_template_token,
+                "token": result["token"], "user_action": True,
+            })
+        else:
+            self.set_policy_template_request(None)
 
     def retranslate_selected(self):
         if self.current_item:
@@ -3351,6 +3497,10 @@ class MainWindow(QMainWindow):
         if command == "bulk_job_preview":
             self.bulk_plan_token = None
             self.schedule_bulk_readiness()
+        if command.startswith("policy_template_"):
+            self.set_policy_template_request(None)
+            if command in ("policy_template_apply", "policy_template_restore"):
+                self.bridge.submit("policies")
         if command in ("local_review_preview", "local_review_run"):
             self.set_local_review_running(False)
             self.local_review_token = None

@@ -16,7 +16,7 @@ from uuid import uuid4
 from unitytranslator.diagnostics import Diagnostic
 from unitytranslator.dialogue_context import DialogueContextStore
 from unitytranslator.domain import PROMPT_VERSIONS, GenerationProfile, OperationCancelled
-from unitytranslator.policy import CompiledGlossary, GlossaryRule, PolicyStore
+from unitytranslator.policy import CompiledGlossary, GlossaryRule, PolicyStore, prompt_rule
 from unitytranslator.providers import (
     REASONING_MODES,
     LocalProvider,
@@ -1229,7 +1229,7 @@ class TranslationJobService:
                 "profile": effective.to_dict(),
                 "parallel_requests": parallel_requests,
                 **slots,
-                "glossary_rules": [r.model_dump() for r in relevant],
+                "glossary_rules": [r.document() for r in relevant],
                 **({"control_markers_version": markers} if markers is not None else {}),
                 **({"presentation_tags_version": tags} if tags is not None else {}),
             }
@@ -1308,7 +1308,8 @@ class TranslationJobService:
                         temperature=profile.temperature,
                         context=item["context"],
                         style=policy.style(effective.style_version, item["category"]),
-                        glossary=[r.model_dump() for r in relevant],
+                        # Scope already selected the rules; the prompt keeps the legacy shape.
+                        glossary=[prompt_rule(r) for r in relevant],
                         prompt_version=profile.prompt_version,
                         category=item["category"],
                         **options,

@@ -152,6 +152,14 @@ class PolicyPayload(TypedDict):
     styles: dict[str, Any]
 
 
+class PolicyTemplatePayload(Identified, total=False):
+    # A bundled template ID (policy_templates.BUNDLED_TEMPLATES); preview only.
+    template: str
+    # The preview token of policy_template_apply or policy_template_restore.
+    token: str
+    user_action: bool
+
+
 class ControlMarkerPayload(TypedDict, total=False):
     markers: Required[list[dict[str, Any]]]
     request_token: Any

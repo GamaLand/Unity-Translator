@@ -48,6 +48,11 @@ def audit(archive: Path) -> list[str]:
             raise ValueError("Missing bundled Ren'Py additive installer.")
     if not any(name.endswith("/resources/renpy-runtime-families-v2.json") for name in names):
         raise ValueError("Missing bundled Ren'Py runtime family table.")
+    if not any(
+        name.endswith("/resources/policy-template-tr-adult-visual-novel-v1.json")
+        for name in names
+    ):
+        raise ValueError("Missing bundled policy template.")
     if not any(name.endswith("/resources/recipient-core.ps1") for name in names):
         raise ValueError("Missing bundled recipient installer core.")
     if not any(name.endswith("/locales/legacy-messages.json") for name in names):

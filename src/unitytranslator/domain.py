@@ -55,3 +55,17 @@ class GenerationProfile:
         if self.dialogue_context == "none":
             value.pop("dialogue_context")
         return value
+
+
+# The Model page's initial settings, used where no job profile is saved yet.
+DEFAULT_PROVIDER: Literal["lm-studio", "llama-cpp"] = "lm-studio"
+DEFAULT_ADDRESS = "http://127.0.0.1:1234"
+DEFAULT_CONTEXT_TOKENS = 8192
+
+
+def default_profile() -> GenerationProfile:
+    """The profile a new job gets from the Model page's initial settings."""
+    return GenerationProfile(
+        provider=DEFAULT_PROVIDER, address=DEFAULT_ADDRESS, model="",
+        context_tokens=DEFAULT_CONTEXT_TOKENS,
+    )
