@@ -10,7 +10,7 @@ from datetime import UTC, datetime
 from hashlib import sha256
 from importlib.resources import files
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any, NamedTuple
 from uuid import uuid4
 
 from unitytranslator.control_markers import (
@@ -39,9 +39,15 @@ from unitytranslator.validation import (
     review_issues,
 )
 
+if TYPE_CHECKING:
+    from unitytranslator.review_cache import ReviewCache
+    from unitytranslator.review_context_cache import ReviewContextCache
+
 LATEST_SCHEMA = 8
 # Records per review page; the interface, session and repository share it.
 REVIEW_PAGE_SIZE = 200
+# SQLite page cache of the project connections (negative: KiB), so review scans stay in memory.
+CACHE_SIZE_PRAGMA = "PRAGMA cache_size=-65536"
 SUPPORTED_SCHEMAS = frozenset(range(1, LATEST_SCHEMA + 1))
 # Each step applies resources/schema-v<new>.sql after a consistent backup, in order.
 MIGRATIONS = tuple((version, version + 1) for version in range(1, LATEST_SCHEMA))
@@ -136,6 +142,44 @@ def review_filters(filters: Any) -> dict[str, Any]:
     return result
 
 
+class SearchFold(NamedTuple):
+    """A SQL function registered on project connections and its Python definition."""
+
+    sql: str
+    fold: Callable[[str], str]
+
+
+class SearchNeedles(NamedTuple):
+    """Folded free-text search needles of the source, translation and key columns."""
+
+    source: str
+    target: str
+    key: str
+
+
+def search_folds(source_language: str, target_language: str) -> tuple[SearchFold, SearchFold]:
+    """Folds of the source and translation columns. Only the exact code "tr" selects the
+    Turkish fold (a regional tr-* code does not); this predates the review cache and is kept."""
+
+    def fold(language: str) -> SearchFold:
+        return (
+            SearchFold("tr_lower", turkish_lower) if language == "tr"
+            else SearchFold("unicode_fold", str.casefold)
+        )
+
+    return fold(source_language), fold(target_language)
+
+
+def search_needles(search: str, source_language: str, target_language: str) -> SearchNeedles:
+    source, target = search_folds(source_language, target_language)
+    return SearchNeedles(source.fold(search), target.fold(search), search.casefold())
+
+
+def like_contains(needle: str) -> str:
+    """A LIKE pattern (ESCAPE '\\') that matches ``needle`` literally anywhere."""
+    return "%" + needle.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+
+
 def descriptor_rules(descriptor_json: str | None) -> str:
     """The validated format rule of one source descriptor, before per-key adjustment."""
     if descriptor_json is None:
@@ -202,6 +246,7 @@ class ProjectRepository:
             )
         try:
             with sqlite3.connect(database.as_uri() + "?mode=ro", uri=True) as reader:
+                reader.execute(CACHE_SIZE_PRAGMA)
                 version = reader.execute("PRAGMA user_version").fetchone()[0]
                 if version not in SUPPORTED_SCHEMAS:
                     raise ValueError(
@@ -223,6 +268,10 @@ class ProjectRepository:
     ):
         self.paths = paths
         self.operation_cancelled: Callable[[], bool] = lambda: False
+        # total_changes of review-neutral transactions (editor drafts); see neutral_transaction.
+        self.neutral_changes = 0
+        self._review_cache: ReviewCache | None = None
+        self._review_context: ReviewContextCache | None = None
         self._control_markers: tuple[str, tuple[ControlMarker, ...]] | None = None
         self._presentation_tags: tuple[str, tuple[str, ...]] | None = None
         self.lock = ProjectLock(paths)
@@ -236,6 +285,7 @@ class ProjectRepository:
                     raise ValueError("Source and target languages must differ.")
             if database.exists():
                 with sqlite3.connect(database.as_uri() + "?mode=ro", uri=True) as preflight:
+                    preflight.execute(CACHE_SIZE_PRAGMA)
                     version = preflight.execute("PRAGMA user_version").fetchone()[0]
                     if version not in SUPPORTED_SCHEMAS:
                         raise ValueError("Unknown or newer project schema; writing was refused.")
@@ -250,6 +300,7 @@ class ProjectRepository:
             self.connection.execute("PRAGMA busy_timeout=5000")
             self.connection.execute("PRAGMA journal_mode=WAL")
             self.connection.execute("PRAGMA synchronous=FULL")
+            self.connection.execute(CACHE_SIZE_PRAGMA)
             if self.connection.execute("PRAGMA user_version").fetchone()[0] == 0:
                 sql = files("unitytranslator.resources").joinpath("schema-v1.sql").read_text()
                 self.connection.executescript(
@@ -348,6 +399,8 @@ class ProjectRepository:
             db.execute("UPDATE translation_runs SET status='interrupted' WHERE status='processing'")
 
     def close(self) -> None:
+        if self._review_context is not None:
+            self._review_context.close()
         if self.connection is not None:
             self.connection.close()
             self.connection = None
@@ -377,6 +430,38 @@ class ProjectRepository:
             else:
                 self.db.rollback()
             raise
+
+    @contextmanager
+    def neutral_transaction(self) -> Iterator[sqlite3.Connection]:
+        """A transaction that writes no review data (only editor drafts). As a top-level
+        transaction its changes are credited to neutral_changes, committed or rolled back, so
+        review cache entries stay valid; nested inside another transaction it credits nothing."""
+        top_level = not self.db.in_transaction
+        before = self.db.total_changes
+        try:
+            with self.transaction() as db:
+                yield db
+        finally:
+            if top_level and self.connection is not None:
+                self.neutral_changes += self.connection.total_changes - before
+
+    @property
+    def review_cache(self) -> "ReviewCache":
+        """In-memory review read cache of this connection (result lists, sidebar, search)."""
+        if self._review_cache is None:
+            from unitytranslator.review_cache import ReviewCache
+
+            self._review_cache = ReviewCache(self)
+        return self._review_cache
+
+    @property
+    def review_context(self) -> "ReviewContextCache":
+        """Persisted story order and dialogue windows of the review (opened on first use)."""
+        if self._review_context is None:
+            from unitytranslator.review_context_cache import ReviewContextCache
+
+            self._review_context = ReviewContextCache(self)
+        return self._review_context
 
     def ingest_reader_result(
         self, result: ReaderResult, *, format_rules: str | None = None,
@@ -692,9 +777,14 @@ class ProjectRepository:
         speaker: str = "",
         origin: str | None = None,
         local_review: str | None = None,
+        search_candidates: str | None = None,
     ) -> tuple[str, list[Any]]:
         """WHERE clause over u (text_units), s (current source), w (work) and t (current
-        translation). Prefixes and the speaker compare exact characters, never patterns."""
+        translation). Prefixes and the speaker compare exact characters, never patterns.
+
+        ``search_candidates`` (review cache only) is a JSON array of unit IDs that is a
+        superset of the search matches; it is ANDed before the unchanged search condition, so
+        the selected set never changes."""
         conditions = ["u.active=1"]
         parameters: list[Any] = []
         for column, prefix in (("u.source_file", file_prefix), ("u.original_key", key_prefix)):
@@ -747,24 +837,58 @@ class ProjectRepository:
             conditions.append("s.category=?")
             parameters.append(category)
         if search:
-            source_func = "tr_lower" if self.source_language == "tr" else "unicode_fold"
-            target_func = "tr_lower" if self.target_language == "tr" else "unicode_fold"
+            if search_candidates is not None:
+                conditions.append("u.unit_id IN (SELECT value FROM json_each(?))")
+                parameters.append(search_candidates)
+            source, target = search_folds(self.source_language, self.target_language)
             conditions.append(
-                f"({source_func}(s.source_text) LIKE ? ESCAPE '\\' OR "
-                f"{target_func}(COALESCE(t.text,'')) LIKE ? ESCAPE '\\' OR "
+                f"({source.sql}(s.source_text) LIKE ? ESCAPE '\\' OR "
+                f"{target.sql}(COALESCE(t.text,'')) LIKE ? ESCAPE '\\' OR "
                 "unicode_fold(u.original_key) LIKE ? ESCAPE '\\')"
             )
-            for normalized in (
-                turkish_lower(search) if source_func == "tr_lower" else search.casefold(),
-                turkish_lower(search) if target_func == "tr_lower" else search.casefold(),
-                search.casefold(),
-            ):
-                parameters.append(
-                    "%"
-                    + normalized.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-                    + "%"
-                )
+            parameters.extend(
+                like_contains(needle)
+                for needle in search_needles(search, self.source_language, self.target_language)
+            )
         return " AND ".join(conditions), parameters
+
+    def review_id_query(
+        self,
+        search: str = "",
+        status: str | None = None,
+        category: str | None = None,
+        affected: bool = False,
+        *,
+        source_order: bool = False,
+        search_candidates: str | None = None,
+        **narrowing: Any,
+    ) -> tuple[str, list[Any]]:
+        """Ordered unit IDs of a review listing (no LIMIT). The source order joins the
+        connection's temp.dialogue_order, which the caller prepares first."""
+        where, parameters = self.filters(
+            search, status, category, affected, search_candidates=search_candidates,
+            **narrowing,
+        )
+        # The review-order index serves unfiltered/status/category pages. Selective search,
+        # impact, prefix, speaker, origin and reviewer filters keep the schema-6 scan-and-sort
+        # plan; walking the index in key order for few matches would visit every row through
+        # random lookups.
+        ordering = (
+            "+u.original_key,u.unit_id"
+            if search or affected or any(value not in ("", None) for value in narrowing.values())
+            else "u.original_key,u.unit_id"
+        )
+        order_join = ""
+        if source_order:
+            order_join = "LEFT JOIN temp.dialogue_order o USING(unit_id) "
+            ordering = "o.position IS NULL,o.position,u.original_key,u.unit_id"
+        return (
+            "SELECT u.unit_id FROM text_units u "
+            "JOIN source_revisions s ON s.id=u.source_revision JOIN work_items w USING(unit_id) "
+            "LEFT JOIN translation_revisions t ON t.id=w.translation_revision "
+            f"{order_join}WHERE {where} ORDER BY {ordering}",
+            parameters,
+        )
 
     def page(
         self,
@@ -780,34 +904,36 @@ class ProjectRepository:
     ) -> list[dict[str, Any]]:
         if offset < 0 or not 1 <= limit <= REVIEW_PAGE_SIZE:
             raise ValueError("Invalid page limit.")
-        where, parameters = self.filters(search, status, category, affected, **narrowing)
-        # The review-order index serves unfiltered/status/category pages. Selective search,
-        # impact, prefix, speaker, origin and reviewer filters keep the schema-6 scan-and-sort
-        # plan; walking the index in key order for few matches would visit every row through
-        # random lookups.
-        ordering = (
-            "+u.original_key,u.unit_id"
-            if search or affected or any(value not in ("", None) for value in narrowing.values())
-            else "u.original_key,u.unit_id"
+        sql, parameters = self.review_id_query(
+            search, status, category, affected, source_order=source_order, **narrowing,
         )
-        order_join = ""
         if source_order:
             from unitytranslator.dialogue_context import DialogueContextStore
 
             DialogueContextStore(self).prepare_review_order()
-            order_join = "LEFT JOIN temp.dialogue_order o USING(unit_id) "
-            ordering = "o.position IS NULL,o.position,u.original_key,u.unit_id"
-        rows = self.db.execute(
-            "SELECT u.*,s.source_text,s.source_hash,s.category,s.context,w.status,w.version,"
-            "w.translation_revision,t.text AS translation,t.issues_json,"
-            "t.origin AS translation_origin FROM text_units u "
-            "JOIN source_revisions s ON s.id=u.source_revision JOIN work_items w USING(unit_id) "
-            "LEFT JOIN translation_revisions t ON t.id=w.translation_revision "
-            f"{order_join}WHERE {where} ORDER BY {ordering} LIMIT ? OFFSET ?",
-            (*parameters, limit, offset),
-        )
+        # Two steps: the sort carries only unit IDs, then the page's columns are fetched.
+        cursor = self.db.execute(f"{sql} LIMIT ? OFFSET ?", (*parameters, limit, offset))
+        return self.rows([row[0] for row in cursor])
+
+    def rows(self, unit_ids: Sequence[str]) -> list[dict[str, Any]]:
+        """Review page rows of the given units, in the given order, with the per-row review
+        additions (format rules, control marker mismatch, translation memory origin)."""
+        found: dict[str, sqlite3.Row] = {}
+        for start in range(0, len(unit_ids), 500):
+            chunk = unit_ids[start:start + 500]
+            found.update((row["unit_id"], row) for row in self.db.execute(
+                "SELECT u.*,s.source_text,s.source_hash,s.category,s.context,w.status,w.version,"
+                "w.translation_revision,t.text AS translation,t.issues_json,"
+                "t.origin AS translation_origin FROM text_units u "
+                "JOIN source_revisions s ON s.id=u.source_revision "
+                "JOIN work_items w USING(unit_id) "
+                "LEFT JOIN translation_revisions t ON t.id=w.translation_revision "
+                f"WHERE u.unit_id IN ({','.join('?' * len(chunk))})",
+                tuple(chunk),
+            ))
         result = [
-            {**dict(row), "format_rules": self.format_rules(row["unit_id"])} for row in rows
+            {**dict(found[unit_id]), "format_rules": self.format_rules(unit_id)}
+            for unit_id in unit_ids if unit_id in found
         ]
         markers = self.control_markers()
         for item in result:

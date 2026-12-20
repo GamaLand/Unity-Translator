@@ -19,6 +19,7 @@ Extraction never executes game assemblies.
 | `domain.py`, `repository.py`, `resources/schema-v*.sql` | Records, revisions, source ownership and migrations |
 | `jobs.py`, `providers.py`, `policy.py`, `validation.py` | Durable queue, local HTTP, glossary/style and format checks |
 | `dialogue_context.py` | Verified source segments, bounded reference windows and frozen job evidence |
+| `review_cache.py`, `review_context_cache.py` | Generation-keyed review listings and search prefilter; the disposable persisted story order and windows of the review |
 | `discovery.py`, `profiles.py`, `i2*.py`, `managed_schema.py` | Current Unity discovery and I2 reading |
 | `source_contracts.py`, `reader_adapters.py`, `capabilities.py` | Bundled readers, snapshots and independent capability reports |
 | `engines.py`, `renpy_dialects.py` | Bounded engine/input evidence and audited static source behavior; no engine execution |
@@ -365,10 +366,12 @@ source-only evidence, independent of previous translation completion. Changed
 neighbourhoods prevent resumed jobs and in-flight acceptance; a matching new pilot
 is required for bulk work. Identical re-extraction retains the context fingerprint.
 Context policy/evidence participate in pilot identity; request digests distinguish
-effective windows. Derived indexes and review order are connection-local caches,
-not source revisions. Stable IDs, historical context, drafts, translations,
-approvals, old job profiles, portable formats and installation receipts are not
-rewritten. Context changes never regenerate or approve existing work automatically.
+effective windows. Job indexes are connection-local caches, and the review's story
+order and windows are a disposable cache file (see [Review read path at
+scale](#review-read-path-at-scale)); neither is a source revision. Stable IDs,
+historical context, drafts, translations, approvals, old job profiles, portable
+formats and installation receipts are not rewritten. Context changes never
+regenerate or approve existing work automatically.
 
 **Evaluation and expansion gate.** Run `tests/test_dialogue_context.py` first, then
 shared Ruff/mypy/pytest, relevant C# checks and package/help audits. Fixtures cover
@@ -386,6 +389,48 @@ The scope follows official [Ren'Py translation units](https://www.renpy.org/doc/
 [control flow](https://www.renpy.org/doc/html/label.html) and the
 [I2 language-source model](https://www.inter-illusion.com/assets/I2LocalizationManual/LanguageSources.html).
 This feature adds no extraction, runtime or installation capability.
+
+### Review read path at scale
+
+Review pages of large projects (about 114,000 records) read through caches that return
+the same page content as the plain queries for the same database state. This adds no
+capability and changes no stored record.
+
+- **Generations.** `review_cache.py` keeps the complete ordered unit IDs of up to eight
+  filter/order combinations and the sidebar values (totals, adapters, shareable
+  availability, categories) per review data generation `(total_changes -
+  neutral_changes, PRAGMA data_version)`. Any write on the project connection, rolled
+  back or not, and any commit by another connection starts a new generation. A *warm*
+  page is a repeat within one generation: only the shown rows are read. Inside a
+  transaction the cache is bypassed and stores nothing. Editor draft put/discard run in
+  `neutral_transaction()`, which writes only `editor_drafts`, so autosave keeps pages
+  warm; draft commit and every other write invalidate. Project connections use a
+  64 MiB SQLite page cache.
+- **Search prefilter.** An in-memory index of casefolded or Turkish-folded source
+  revisions, translation revisions and keys returns a superset of the matching units;
+  the unchanged `LIKE` condition is still applied. Both folds never produce ASCII
+  uppercase and are idempotent, so the ASCII-case-insensitive `LIKE` over folded text
+  equals a substring test of the same folded strings. The plain scan is used inside a
+  transaction, for needles with NUL or patterns over 50,000 bytes (the same error
+  surfaces), without JSON1, above 20,000 candidate units, and when the index passes its
+  256 MiB budget (checked while it is read). Bulk previews and the local reviewer keep
+  the plain scan. This replaces the planned FTS5 trigram index: FTS5 would still need
+  Python-folded text for Turkish and `ß`, cannot serve needles shorter than three code
+  points, and needs schema triggers or a separate sync protocol.
+- **Persisted story order.** `<project>/cache/review-context.sqlite3` stores, per build
+  key, the exact `snapshot_windows()` result of each Ren'Py binding (zlib-compressed
+  windows and their run/position). The key covers the snapshot metadata text, the
+  binding descriptor text, the context version, the Unicode database, the interpreter
+  and the derivation code: source digests recorded when each derivation module is
+  imported (not the files as they are later) and `canonical()`'s loaded bytecode; a
+  standalone build uses its executable's digest. The file is disposable: WAL,
+  `user_version` 1, its own connections, never attached to the project database, and
+  not part of migrations, backups, portable files or packages. A file of another format
+  or project, or with damaged rows, is deleted (only its own names inside `cache/`) and
+  recreated; when that fails, the review uses the in-memory order of
+  `dialogue_context`. Missing builds run off the event loop, one per key; a closing
+  session cancels and awaits them and never reopens the file. Jobs keep their
+  connection-local evidence path.
 
 ## Ren'Py native-template integration
 

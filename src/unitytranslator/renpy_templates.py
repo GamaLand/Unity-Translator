@@ -12,6 +12,7 @@ from dataclasses import asdict, dataclass
 from hashlib import sha256
 from typing import Any
 
+from unitytranslator import record_loaded_source
 from unitytranslator.domain import TextUnitDraft
 from unitytranslator.renpy_format import RENPY_FORMAT, RENPY_TAG_FORMAT, tokens
 from unitytranslator.renpy_say import (
@@ -26,6 +27,8 @@ from unitytranslator.source_contracts import (
     SourceSnapshot,
     validate_relative_source,
 )
+
+record_loaded_source(__name__, __file__)
 
 PARSER_VERSION = "renpy-template-v1"
 ADAPTER_ID = "renpy-templates"

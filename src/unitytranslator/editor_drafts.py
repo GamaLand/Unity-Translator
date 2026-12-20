@@ -39,7 +39,9 @@ class EditorDraftStore:
         size = len(text.encode("utf-8"))
         if size > MAX_DRAFT_BYTES:
             raise ValueError("The edit draft exceeds the size limit.")
-        with self.repo.transaction() as db:
+        # Drafts are not review data: only editor_drafts is written, so cached review
+        # listings stay valid (pages read drafts per request).
+        with self.repo.neutral_transaction() as db:
             base = db.execute(
                 "SELECT w.version FROM work_items w JOIN source_revisions s "
                 "ON s.unit_id=w.unit_id WHERE w.unit_id=? AND s.id=?",
@@ -81,7 +83,7 @@ class EditorDraftStore:
     def discard(self, unit_id: str, expected_revision: int) -> None:
         if type(expected_revision) is not int or expected_revision <= 0:
             raise ValueError("Invalid draft token.")
-        with self.repo.transaction() as db:
+        with self.repo.neutral_transaction() as db:
             row = self.get(unit_id)
             if row is None or row["revision"] != expected_revision:
                 raise ValueError("The draft changed; removal was refused.")

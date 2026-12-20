@@ -433,6 +433,22 @@ reuses its format checks: two native exports took 49.3 and 37.4 s against 52.1 a
 Script lines name 17 of the files (39 string literals, 9 `{font=}` tags), 14 named
 files were not found and 1 tag is dynamic. Which fonts the game shows was not checked.
 
+On 21 December 2026, a copy of the 113,898-record LR2 project measured the review read
+path (see Development, Review read path at scale) in two separate processes; nothing was
+launched and the game folder was not written. Before, every page took 1.0-2.1 s and the
+first story-order page of a session 19.0 s. With the caches, repeated pages, deeper
+pages and the last page took 0.004-0.007 s in both processes; the first listing of a
+filter took 0.1-0.4 s and the first unfiltered page of a process 1.4 s (mostly the
+native Ren'Py context of the shown rows). The first search, including the 52.6 MB search
+index, took 0.26 s; a search matching 65,429 records used the plain scan in 0.37 s.
+The story order was built once in 20.1 s off the event loop into a 69.1 MB cache file; the
+second process reused it for a 0.36 s first story page, and every story offset took at
+most 0.008 s. After an edit, the next unfiltered and pending pages took 0.34 s and
+0.22 s; draft autosave kept pages warm. Counts, offsets and first records matched the
+previous code, and the project database schema and rows were unchanged apart from the
+run's own edit and draft. The working set ended at 413 MiB in the reusing process (peak
+676 MiB), against a 1,102 MiB peak while building.
+
 An earlier Ren'Py expansion regression run passed Ruff, mypy, 880 Python tests (one skipped)
 and the relevant synthetic C# suites. The eight guides and public document links
 were checked. This is development-checkout evidence, not a newly published binary.

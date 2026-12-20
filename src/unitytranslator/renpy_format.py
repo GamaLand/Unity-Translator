@@ -14,6 +14,10 @@ import re
 from collections import Counter
 from dataclasses import dataclass
 
+from unitytranslator import record_loaded_source
+
+record_loaded_source(__name__, __file__)
+
 RENPY_FORMAT = "renpy-text-v1"
 RENPY_STRING_FORMAT = "renpy-text-v2"
 RENPY_TAG_FORMAT = "renpy-text-v3"

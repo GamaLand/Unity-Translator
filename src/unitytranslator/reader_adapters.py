@@ -351,10 +351,13 @@ def _renpy_source_anchor(context: ReaderContext) -> str | None:
     import sqlite3
     from contextlib import closing
 
+    from unitytranslator.repository import CACHE_SIZE_PRAGMA
+
     database = checked_path(context.project / "project.sqlite3")
     if not database.is_file():
         return None
     with closing(sqlite3.connect(database.as_uri() + "?mode=ro", uri=True)) as reader:
+        reader.execute(CACHE_SIZE_PRAGMA)
         if reader.execute("PRAGMA user_version").fetchone()[0] < 5:
             return None
         rows = reader.execute(

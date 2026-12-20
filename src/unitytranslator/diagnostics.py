@@ -15,6 +15,10 @@ from importlib.resources import files
 from string import Formatter
 from typing import Any
 
+from unitytranslator import record_loaded_source
+
+record_loaded_source(__name__, __file__)
+
 MAX_PARAMETER_CHARACTERS = 4096
 
 

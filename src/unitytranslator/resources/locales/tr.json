@@ -145,6 +145,7 @@
   "Project opened. Continue in Texts.": "Proje açıldı. Metinler sekmesinden devam edebilirsiniz.",
   "Opening project…": "Proje açılıyor…",
   "The project changed; select the records again.": "Proje değişti; kayıtları yeniden seçin.",
+  "The project changed while the page was loading.": "Sayfa yüklenirken proje değişti.",
   "Open project folder": "Proje klasörünü aç",
   "Create / open project": "Proje oluştur / aç",
   "Runtime indicators: {p1} · {p3} source candidates. Text extraction: not yet verified. Game application: not yet verified. Report: {p5}": "Runtime göstergeleri: {p1}\n{p3} kaynak adayı. Metin çıkarma: henüz doğrulanmadı.\nOyuna uygulama: henüz doğrulanmadı.\nRapor: {p5}",

@@ -9,6 +9,7 @@ from hashlib import sha256
 from typing import Any
 from weakref import WeakKeyDictionary
 
+from unitytranslator import record_loaded_source
 from unitytranslator.domain import OperationCancelled
 from unitytranslator.renpy_format import reads_custom_tags
 from unitytranslator.renpy_python import python_source_view
@@ -17,6 +18,8 @@ from unitytranslator.renpy_scripts import ScriptDocument, lex, parse_scripts
 from unitytranslator.renpy_templates import TemplateDocument, parse_template
 from unitytranslator.repository import ProjectRepository, canonical
 from unitytranslator.source_contracts import SourceDescriptor, SourceSnapshot
+
+record_loaded_source(__name__, __file__)
 
 CONTEXT_VERSION = "source-window-v1"
 WINDOW_SIZE = 2
@@ -304,11 +307,12 @@ class DialogueContextStore:
         self.repo.check_cancelled()
         return ordered
 
-    def prepare_review_order(self) -> None:
+    def prepare_review_order(self) -> str:
+        """Fill the connection's temp.dialogue_order; returns the order's identity."""
         bindings = self.bindings()
         identity = canonical(bindings)
         if _ORDERS.get(self.repo) == identity:
-            return
+            return identity
         units = [unit for binding in bindings for unit in self._index(binding)]
         ordered = self.order(units)
         self.repo.db.execute(
@@ -321,6 +325,7 @@ class DialogueContextStore:
             [(unit, position) for position, unit in enumerate(ordered)],
         )
         _ORDERS[self.repo] = identity
+        return identity
 
     def current(self, job_id: str) -> bool:
         job = self.repo.db.execute("SELECT profile_json FROM jobs WHERE id=?", (job_id,)).fetchone()

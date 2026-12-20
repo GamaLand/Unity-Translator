@@ -6,6 +6,10 @@ characters and spans remain authoritative; see resources/renpy-source-NOTICE.txt
 
 from dataclasses import dataclass
 
+from unitytranslator import record_loaded_source
+
+record_loaded_source(__name__, __file__)
+
 PYTHON_BLOCKS_V1 = "renpy-python-blocks-v1"
 PYTHON_BLOCKS_V2 = "renpy-python-blocks-v2"
 

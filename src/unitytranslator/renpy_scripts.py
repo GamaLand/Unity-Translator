@@ -15,6 +15,7 @@ from dataclasses import dataclass, replace
 from hashlib import md5, sha256
 from typing import Any
 
+from unitytranslator import record_loaded_source
 from unitytranslator.diagnostics import Diagnostic
 from unitytranslator.renpy_format import RENPY_FORMAT, RENPY_TAG_FORMAT, tokens
 from unitytranslator.renpy_python import (
@@ -34,6 +35,8 @@ from unitytranslator.renpy_say import (
 )
 from unitytranslator.renpy_templates import TemplateDocument, TemplateRecord, quoted_literal
 from unitytranslator.source_contracts import SourceDescriptor, SourceSnapshot
+
+record_loaded_source(__name__, __file__)
 
 ADAPTER_ID = "renpy-scripts"
 PARSER_VERSION = "renpy-script-8.1.2-v1"

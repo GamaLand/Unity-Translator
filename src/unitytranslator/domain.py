@@ -3,7 +3,10 @@
 from dataclasses import asdict, dataclass
 from typing import Any, Literal
 
+from unitytranslator import record_loaded_source
 from unitytranslator.diagnostics import Diagnostic
+
+record_loaded_source(__name__, __file__)
 
 
 class OperationCancelled(Diagnostic):

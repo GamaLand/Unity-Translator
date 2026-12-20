@@ -145,6 +145,7 @@
   "Project opened. Continue in Texts.": "Проект открыт. Продолжите в текстах.",
   "Opening project…": "Открытие проекта…",
   "The project changed; select the records again.": "Проект изменился; выберите записи снова.",
+  "The project changed while the page was loading.": "Проект изменился во время загрузки страницы.",
   "Open project folder": "Открыть папку проекта",
   "Create / open project": "Создать / открыть проект",
   "Runtime indicators: {p1} · {p3} source candidates. Text extraction: not yet verified. Game application: not yet verified. Report: {p5}": "Индикаторы выполнения: {p1} · {p3} кандидатов исходного текста. Извлечение текста: еще не проверено. Игровое приложение: еще не проверено. Отчет: {p5}",

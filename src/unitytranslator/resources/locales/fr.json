@@ -145,6 +145,7 @@
   "Project opened. Continue in Texts.": "Projet ouvert. Continuer dans Textes.",
   "Opening project…": "Ouverture du projet…",
   "The project changed; select the records again.": "Le projet a changé ; sélectionnez à nouveau les enregistrements.",
+  "The project changed while the page was loading.": "Le projet a changé pendant le chargement de la page.",
   "Open project folder": "Ouvrir le dossier du projet",
   "Create / open project": "Créer / ouvrir un projet",
   "Runtime indicators: {p1} · {p3} source candidates. Text extraction: not yet verified. Game application: not yet verified. Report: {p5}": "Indicateurs d'exécution : {p1} · {p3} candidats de source. Extraction de texte : pas encore vérifiée. Application du jeu : pas encore vérifiée. Rapport : {p5}",

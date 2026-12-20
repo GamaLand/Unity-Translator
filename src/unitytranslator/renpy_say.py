@@ -12,6 +12,10 @@ import keyword
 import re
 from dataclasses import dataclass
 
+from unitytranslator import record_loaded_source
+
+record_loaded_source(__name__, __file__)
+
 SYNTAX_V2 = "renpy-symbolic-say-v2"
 SYNTAX_V3 = "renpy-symbolic-say-v3"
 # The historical constant: template snapshots and legacy original-source snapshots.

@@ -7,7 +7,7 @@ import threading
 from collections.abc import Callable, Mapping
 from dataclasses import asdict, replace
 from pathlib import Path
-from typing import Any, cast
+from typing import TYPE_CHECKING, Any, cast
 from uuid import uuid4
 
 from unitytranslator.commands import (
@@ -80,10 +80,13 @@ from unitytranslator.review_selection import (
     matching_review_preview,
 )
 from unitytranslator.runtime_export import export_selected_runtime
-from unitytranslator.shareable import export_shareable_patch, supports_shareable_patch
+from unitytranslator.shareable import export_shareable_patch
 from unitytranslator.translation_memory import apply as apply_translation_memory
 from unitytranslator.translation_memory import preview as translation_memory_preview
 from unitytranslator.translation_memory import representative_plan
+
+if TYPE_CHECKING:
+    from unitytranslator.review_context_cache import StoryOrder
 
 DEPLOYMENT_IDENTITY = "Installation request project identity does not match."
 DEPLOYMENT_IDLE = FAMILY_FALLBACKS["deployment_"][0].idle
@@ -113,6 +116,7 @@ LOCAL_REVIEW_PROJECT_CHANGED = (
     "The open project changed during the local review check. Open the local review again."
 )
 EXPORT_STATE = "Project changed or extraction is active; retry when it finishes."
+PAGE_PROJECT_CHANGED = "The project changed while the page was loading."
 CONTROL_MARKERS_IDLE: tuple[IdleScope, str] = (
     "work", "Wait for extraction or translation to finish before changing control markers."
 )
@@ -183,9 +187,14 @@ class ApplicationSession:
             self.jobs.suspend()
             if task is not None and task != asyncio.current_task():
                 await asyncio.gather(task, return_exceptions=True)
-        if self.repository is not None:
-            self.repository.close()
-            self.repository = None
+        while (repository := self.repository) is not None:
+            # Story page builds stop and are awaited before the repository closes. Another
+            # close or open may run during the await: only the awaited repository is closed,
+            # and a repository opened meanwhile is shut down the same way.
+            await repository.review_context.shutdown()
+            if self.repository is repository:
+                repository.close()
+                self.repository = None
         self.jobs = None
         self.installation = None
         self.all_approval = None
@@ -495,54 +504,71 @@ class ApplicationSession:
         filters = review_filters(
             {key: raw[key] for key in REVIEW_FILTER_DEFAULTS if key in raw}
         )
-        count = self.repo.count(**filters)
+        repo = self.repo
+        story = data.get("dialogue_context") == "source-window-v1"
+        order = None
+        if story:
+            # The only await: persisted story windows, built off the event loop when missing.
+            try:
+                order = await repo.review_context.story()
+            except OperationCancelled:
+                # Only closing the project cancels a story build.
+                raise ValueError(PAGE_PROJECT_CHANGED) from None
+        if self.repository is not repo:
+            raise ValueError(PAGE_PROJECT_CHANGED)
+        # The complete ordered listing is cached per review data generation.
+        ids = self.review_ids(repo, filters, story, order)
+        count = len(ids)
         last_offset = ((max(1, count) - 1) // REVIEW_PAGE_SIZE) * REVIEW_PAGE_SIZE
         offset = min(max(0, int(data.get("offset", 0))), last_offset)
-        rows = self.repo.page(
-            offset, **filters, source_order=data.get("dialogue_context") == "source-window-v1",
-        )
-        if data.get("dialogue_context") == "source-window-v1":
+        rows = repo.rows(ids[offset:offset + REVIEW_PAGE_SIZE])
+        if story and (order is None or not repo.review_context.preview(order, rows)):
             from unitytranslator.dialogue_context import DialogueContextStore
 
-            DialogueContextStore(self.repo).preview(rows)
+            DialogueContextStore(repo).preview(rows)
         if any(row["format_rules"] in RENPY_FORMATS for row in rows):
             from unitytranslator.renpy_export import add_review_context
 
-            add_review_context(self.repo, rows)
-        drafts = EditorDraftStore(self.repo)
+            add_review_context(repo, rows)
+        drafts = EditorDraftStore(repo)
         for row in rows:
             row["editor_draft"] = drafts.get(row["unit_id"])
         # Only the current revision's local reviewer codes apply to a row.
-        attach_local_reviews(rows, self.repo, "translation_revision")
+        attach_local_reviews(rows, repo, "translation_revision")
+        sidebar = repo.review_cache.sidebar()
         return {
-            "project_id": self.repo.project_id,
+            "project_id": repo.project_id,
             "request_token": data.get("request_token"),
-            "totals": dict(
-                self.repo.db.execute(
-                    "SELECT count(*) AS total, "
-                    "coalesce(sum(w.translation_revision IS NOT NULL),0) AS translated, "
-                    "coalesce(sum(w.status='approved'),0) AS approved, "
-                    "coalesce(sum(w.status!='approved' AND "
-                    "w.translation_revision IS NULL),0) AS pilot_eligible "
-                    "FROM text_units u JOIN work_items w USING(unit_id) WHERE u.active=1"
-                ).fetchone()
-            ),
-            "shareable_available": supports_shareable_patch(self.repo),
-            "source_adapters": [row[0] for row in self.repo.db.execute(
-                "SELECT DISTINCT d.adapter_id FROM text_units u "
-                "JOIN source_descriptors d ON d.id=u.logical_source_id "
-                "WHERE u.active=1 AND d.active=1 ORDER BY d.adapter_id"
-            )],
+            "totals": sidebar["totals"],
+            "shareable_available": sidebar["shareable_available"],
+            "source_adapters": sidebar["source_adapters"],
             "rows": rows,
             "count": count,
             "offset": offset,
-            "categories": [
-                r[0]
-                for r in self.repo.db.execute(
-                    "SELECT DISTINCT category FROM source_revisions ORDER BY category"
-                )
-            ],
+            "categories": sidebar["categories"],
         }
+
+    @staticmethod
+    def review_ids(
+        repo: ProjectRepository, filters: dict[str, Any], story: bool,
+        order: "StoryOrder | None" = None,
+    ) -> list[str]:
+        """Ordered unit IDs of the review listing (do not modify the result).
+
+        Story order uses the persisted story positions when available; otherwise the
+        in-memory dialogue order of the connection (prepared before the cache reads the
+        generation, because preparing fills a temp table).
+        """
+        if not story:
+            return repo.review_cache.ids(filters)
+        if order is not None:
+            return repo.review_cache.ids(
+                filters, story_order=order.identity, positions=order.positions,
+            )
+        from unitytranslator.dialogue_context import DialogueContextStore
+
+        identity = DialogueContextStore(repo).prepare_review_order()
+        return repo.review_cache.ids(filters, story_order=identity)
 
     @command("scan")
     async def command_scan(self, data: EnginePayload) -> dict[str, Any]:

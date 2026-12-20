@@ -5,7 +5,10 @@ from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any, Protocol
 
+from unitytranslator import record_loaded_source
 from unitytranslator.domain import TextUnitDraft
+
+record_loaded_source(__name__, __file__)
 
 
 def validate_relative_source(value: str) -> None:

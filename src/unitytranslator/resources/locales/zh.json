@@ -145,6 +145,7 @@
   "Project opened. Continue in Texts.": "项目已打开。在“文本”中继续。",
   "Opening project…": "正在打开项目…",
   "The project changed; select the records again.": "项目已更改；请重新选择记录。",
+  "The project changed while the page was loading.": "页面加载期间项目已更改。",
   "Open project folder": "打开项目文件夹",
   "Create / open project": "创建/打开项目",
   "Runtime indicators: {p1} · {p3} source candidates. Text extraction: not yet verified. Game application: not yet verified. Report: {p5}": "运行指标：{p1} · {p3} 个原文候选。文本提取：尚未验证。游戏应用：尚未验证。报告：{p5}",
