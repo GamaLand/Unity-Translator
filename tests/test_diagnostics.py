@@ -143,8 +143,9 @@ TURKISH = re.compile(
 DIAGNOSTIC_CLASSES = {
     "Diagnostic", "PolicyError", "ProviderError", "OperationCancelled", "GameNotClosedError",
 }
-# Process exits and OS error constructors carry no interface message.
-NON_MESSAGE_CLASSES = {"SystemExit", "WinError"}
+# Process exits and OS error constructors carry no interface message; font_cmap's
+# _Bad carries a fixed reason code that read_font turns into data and never raises.
+NON_MESSAGE_CLASSES = {"SystemExit", "WinError", "_Bad"}
 # Messages taken from declared command guards; test_commands checks they are catalogued.
 GUARD_MESSAGES = {
     ("application.py", "guard.identity"), ("application.py", "guard.idle[1]"),
@@ -160,7 +161,10 @@ LANGUAGE_EXEMPT_FILES = {
     "reports.py", "language.py", "validation.py", "glossary_match.py", "ui/verify.py",
     "ui/i18n.py",
 }
-LANGUAGE_EXEMPT_SCOPES = {("review_selection.py", "canonical_all_confirmation")}
+# The font check's per-language letter table is validated letter data, not text.
+LANGUAGE_EXEMPT_SCOPES = {
+    ("review_selection.py", "canonical_all_confirmation"), ("font_coverage.py", "TARGET_LETTERS"),
+}
 
 
 def call_name(node):

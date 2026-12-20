@@ -731,7 +731,7 @@ def test_fail_fast_refusals_happen_before_native_staging(world, monkeypatch, cha
     else:
         with (game / "game/extra.rpy").open("a", encoding="utf-8") as stream:
             stream.write("init python:\n    renpy.translation.change_language = None\n")
-    monkeypatch.setattr("unitytranslator.renpy_package.export_native", never_export)
+    monkeypatch.setattr("unitytranslator.renpy_package.export_preflighted", never_export)
     with ProjectRepository(world) as repo, pytest.raises(ValueError) as refused:
         export_install_package(repo, "turkish")
     assert reason in str(refused.value)
@@ -757,7 +757,7 @@ def test_extracted_source_in_hidden_folder_refuses(world, monkeypatch):
     hidden.parent.mkdir(exist_ok=True)
     hidden.write_text('label hidden:\n    "Hidden line."\n', encoding="utf-8")
     extract_to_project(world, "game/script.rpy")
-    monkeypatch.setattr("unitytranslator.renpy_package.export_native", never_export)
+    monkeypatch.setattr("unitytranslator.renpy_package.export_preflighted", never_export)
     with ProjectRepository(world) as repo, pytest.raises(
         ValueError, match="hidden folder is not loaded by the engine: game/.hidden/y.rpy",
     ):
@@ -864,7 +864,7 @@ def test_no_approvals_refuses_before_staging(tmp_path, stub_world, monkeypatch):
     stub_world["current"] = stub_engine(paths.game)
     (paths.game / "Synthetic.exe").write_bytes(b"never executed")
     extract_to_project(paths, "game/script.rpy")
-    monkeypatch.setattr("unitytranslator.renpy_package.export_native", never_export)
+    monkeypatch.setattr("unitytranslator.renpy_package.export_preflighted", never_export)
     with ProjectRepository(paths) as repo, pytest.raises(
         ValueError, match="No current approved Ren'Py translations to package.",
     ):
@@ -1989,3 +1989,89 @@ def test_route_check_reruns_after_a_failure_and_route_input_changes(monkeypatch)
     finally:
         window.renpy_route_timer.stop()
         window.close()
+
+
+# Fail fast (Q7) ---------------------------------------------------------------------------
+def no_inventory(*args, **kwargs):
+    raise AssertionError("Game inputs must not be hashed after a failed database preflight.")
+
+
+@pytest.mark.parametrize("change", ["approval", "format"])
+def test_database_refusals_precede_the_input_inventory(world, monkeypatch, change):
+    from unitytranslator.renpy_export import export_preflighted
+
+    with ProjectRepository(world) as repo:
+        if change == "approval":
+            repo.db.execute("UPDATE work_items SET approved_source=NULL WHERE status='approved'")
+        else:
+            repo.db.execute("UPDATE translation_revisions SET text='[injected()]'")
+        repo.db.commit()
+        with pytest.raises(ValueError) as full:
+            export_preflighted(repo, "turkish")
+        monkeypatch.setattr("unitytranslator.renpy_package.script_inventory", no_inventory)
+        monkeypatch.setattr("unitytranslator.renpy_package.export_preflighted", never_export)
+        with pytest.raises(ValueError) as early:
+            export_install_package(repo, "turkish")
+    assert str(early.value) == str(full.value) == (
+        "Native export approval, revision or protected format changed."
+    )
+    assert not list(world.project.glob("exports/*renpy*"))
+    assert not list(world.project.glob("exports/.pending-*"))
+
+
+@pytest.mark.parametrize(("relative", "message"), [
+    ("game/script.rpy", "Native source snapshot content is stale; extract locally again."),
+    ("game/extra.rpy", "Native source set changed; extract and review again before exporting."),
+])
+def test_a_game_update_after_extraction_refuses_before_native_staging(
+    world, monkeypatch, relative, message,
+):
+    from unitytranslator import renpy_export
+    from unitytranslator.renpy_export import export_preflighted
+
+    with (world.game / relative).open("a", encoding="utf-8") as stream:
+        stream.write("# Changed by a game update after extraction.\n")
+    with ProjectRepository(world) as repo:
+        with pytest.raises(ValueError) as full:
+            export_preflighted(repo, "turkish")
+        hashed = []
+        original = renpy_export.hash_file
+
+        def counted(path):
+            hashed.append(Path(path).relative_to(world.game).as_posix())
+            return original(path)
+
+        monkeypatch.setattr("unitytranslator.renpy_export.hash_file", counted)
+        monkeypatch.setattr("unitytranslator.renpy_package.export_preflighted", never_export)
+        with pytest.raises(ValueError) as early:
+            export_install_package(repo, "turkish")
+    assert str(early.value) == str(full.value) == message
+    # The inventory already hashed the scripts; only files outside it are hashed again.
+    assert not any(path.startswith("game/") for path in hashed)
+    assert not list(world.project.glob("exports/*renpy*"))
+
+
+def test_a_recorded_input_outside_the_bound_inputs_refuses_before_native_staging(
+    world, monkeypatch,
+):
+    from unitytranslator import renpy_package
+
+    original = renpy_package.script_inventory
+
+    def without_script(*args, **kwargs):
+        result = original(*args, **kwargs)
+        result["inputs"] = {key: value for key, value in result["inputs"].items()
+                            if key != "game/script.rpy"}
+        return result
+
+    monkeypatch.setattr(renpy_package, "script_inventory", without_script)
+    with ProjectRepository(world) as repo:
+        with monkeypatch.context() as late:
+            # Without the early check the same refusal follows the native export.
+            late.setattr(renpy_package, "recorded_fingerprints", lambda repo: {})
+            with pytest.raises(ValueError) as full:
+                export_install_package(repo, "turkish")
+        monkeypatch.setattr(renpy_package, "export_preflighted", never_export)
+        with pytest.raises(ValueError) as early:
+            export_install_package(repo, "turkish")
+    assert str(early.value) == str(full.value) == "Game script inputs changed during packaging."

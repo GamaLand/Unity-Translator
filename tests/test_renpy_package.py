@@ -533,3 +533,33 @@ def test_renpy_text_v3_custom_tags_pass_the_exporter_and_the_recipient(tmp_path)
         refused = run_ps(root, "-GameFolder", paths.game, "-OutputParent", output, "-ReviewOnly")
         assert refused.returncode != 0 and "Unsupported native text rules" in refused.stderr
     assert list(output.iterdir()) == []
+
+
+@pytest.mark.parametrize(("change", "message"), [
+    ("version", "Translated-copy packages require the pinned Ren'Py 8.1.2 build."),
+    ("executable", "Select a build with one unambiguous root game executable."),
+    ("namespace", "The target language namespace already exists in the supplied build."),
+])
+def test_legacy_copy_build_gate_refuses_before_native_staging(
+    tmp_path, monkeypatch, change, message,
+):
+    paths, _ = fixture(tmp_path)
+    (paths.game / "Synthetic.exe").write_bytes(b"Synthetic EXE; must never execute")
+    extract_to_project(paths, "game/script.rpy")
+    if change == "version":
+        (paths.game / "renpy/vc_version.py").write_text("version = '8.2.0.24012702'\n")
+    elif change == "executable":
+        (paths.game / "Other.exe").write_bytes(b"never executed")
+    else:
+        (paths.game / "game/tl/turkish").mkdir(parents=True)
+
+    def never(*args, **kwargs):
+        raise AssertionError("Native staging must not start after a failed build gate.")
+
+    monkeypatch.setattr("unitytranslator.renpy_package.export_preflighted", never)
+    with ProjectRepository(paths) as repo:
+        approve(repo, "Display", "Ekran")
+        with pytest.raises(ValueError) as refused:
+            export_copy_package(repo, "turkish")
+    assert str(refused.value) == message
+    assert not list(paths.project.glob("exports/*renpy*"))

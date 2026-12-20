@@ -12,7 +12,12 @@ from unitytranslator.discovery import extract_to_project
 from unitytranslator.editor_drafts import EditorDraftStore
 from unitytranslator.filesystem import ProjectPaths, hash_file
 from unitytranslator.portable import PortableService
-from unitytranslator.renpy_export import add_review_context, export_native, template_candidate
+from unitytranslator.renpy_export import (
+    _sources,
+    add_review_context,
+    export_native,
+    template_candidate,
+)
 from unitytranslator.renpy_templates import parse_template
 from unitytranslator.repository import ProjectRepository
 
@@ -471,3 +476,279 @@ def test_desktop_native_export_mapping_history_and_draft_flush(
         if unsaved_draft:
             assert repo.db.execute("SELECT count(*) FROM editor_drafts").fetchone()[0] == 1
         assert sum(row["status"] == "approved" for row in repo.page()) == 1
+
+
+# Fail fast (Q7): cheap refusals precede the source probe with unchanged messages. -------
+def no_probe(monkeypatch):
+    from unitytranslator import reader_adapters
+
+    def refuse(self, context, relative):
+        raise AssertionError("probe must not run")
+
+    monkeypatch.setattr(reader_adapters.RenpyTemplateReader, "probe", refuse)
+    monkeypatch.setattr(reader_adapters.RenpyScriptReader, "probe", refuse)
+
+
+def refusal(call):
+    with pytest.raises(ValueError) as caught:
+        call()
+    return str(caught.value)
+
+
+def early_and_full(repo, monkeypatch, records=None):
+    """The refusal with the probe forbidden equals the authoritative path's refusal."""
+    from unitytranslator.renpy_export import export_preflighted
+
+    full = refusal(lambda: export_preflighted(repo, "turkish", records))
+    with monkeypatch.context() as patched:
+        no_probe(patched)
+        early = refusal(lambda: export_native(repo, "turkish", records))
+    assert early == full
+    assert not list(repo.paths.project.glob("exports/renpy-*"))
+    assert not list(repo.paths.project.glob("exports/.pending-*"))
+    return early
+
+
+def revision(row):
+    return {key: row[key] for key in ("unit_id", "source_revision", "translation_revision",
+                                      "version")}
+
+
+@pytest.mark.parametrize(("change", "message"), [
+    ("none", "Select current approved native translations without duplicates."),
+    ("draft", "Finish or discard native source editor drafts before exporting."),
+    ("approval", "Native export approval, revision or protected format changed."),
+    ("format", "Native export approval, revision or protected format changed."),
+    ("rules", "Active Ren'Py sources use more than one text rule."),
+    ("stale", "Native source set changed; extract and review again before exporting."),
+])
+def test_cheap_refusals_precede_the_source_probe(tmp_path, monkeypatch, change, message):
+    paths = fixture_paths(tmp_path)
+    if change == "rules":
+        (paths.game / "game/tl/sample/other.rpy").write_text(
+            'translate sample other_id:\n    # "Other"\n    ""\n', encoding="utf-8",
+        )
+        extract_to_project(paths, "game/tl/sample/script.rpy")
+    with ProjectRepository(paths) as repo:
+        if change != "none":
+            row = approve(repo, "Start{#menu}", "Başla{#menu}")
+        if change == "draft":
+            EditorDraftStore(repo).put(
+                row["unit_id"], row["source_revision"], row["version"], "Draft{#menu}",
+            )
+        elif change == "approval":
+            repo.db.execute("UPDATE work_items SET approved_source=NULL")
+        elif change == "format":
+            repo.db.execute("UPDATE translation_revisions SET text='[injected()]' WHERE id=?",
+                            (row["translation_revision"],))
+        elif change == "rules":
+            current, = {source.format_rules for source in _sources(repo)}
+            other = "renpy-text-v1" if current != "renpy-text-v1" else "renpy-text-v2"
+            descriptor_id, raw = repo.db.execute(
+                "SELECT id,descriptor_json FROM source_descriptors WHERE active=1 "
+                "AND source_file LIKE '%other.rpy'"
+            ).fetchone()
+            repo.db.execute("UPDATE source_descriptors SET descriptor_json=? WHERE id=?",
+                            (raw.replace(current, other), descriptor_id))
+        elif change == "stale":
+            (paths.game / "game/tl/sample/script.rpy").write_text(
+                SOURCE.replace("Start", "Begin"), encoding="utf-8",
+            )
+        repo.db.commit()
+        assert early_and_full(repo, monkeypatch) == message
+
+
+@pytest.mark.parametrize("shape", ["empty", "duplicate", "type", "negative", "inactive",
+                                   "stale_version"])
+def test_explicit_selection_refusals_match_the_transaction(tmp_path, monkeypatch, shape):
+    paths = fixture_paths(tmp_path)
+    with ProjectRepository(paths) as repo:
+        frozen = revision(approve(repo, "Start{#menu}", "Başla{#menu}"))
+        records = {
+            "empty": [], "duplicate": [frozen, dict(frozen)],
+            "type": [{**frozen, "version": str(frozen["version"])}],
+            "negative": [{**frozen, "version": -1}],
+            "inactive": [{**frozen, "unit_id": "not-an-active-unit"}],
+            "stale_version": [{**frozen, "version": frozen["version"] + 1}],
+        }[shape]
+        message = early_and_full(repo, monkeypatch, records)
+    assert message in (
+        "Select current approved native translations without duplicates.",
+        "Native export approval, revision or protected format changed.",
+    )
+
+
+def test_conflicting_global_strings_refuse_before_the_probe(tmp_path, monkeypatch):
+    paths = fixture_paths(tmp_path)
+    (paths.game / "game/tl/sample/other.rpy").write_text(
+        'translate sample strings:\n    old "Start{#menu}"\n    new "Existing{#menu}"\n'
+    )
+    extract_to_project(paths, "game/tl/sample/script.rpy")
+    with ProjectRepository(paths) as repo:
+        rows = [row for row in repo.page() if row["source_text"] == "Start{#menu}"]
+        for index, row in enumerate(rows):
+            repo.edit(row["unit_id"], row["version"], ("Başla" if index else "Başlat") + "{#menu}")
+            current = next(item for item in repo.page() if item["unit_id"] == row["unit_id"])
+            repo.approve(current["unit_id"], current["version"])
+        assert early_and_full(repo, monkeypatch) == (
+            "Conflicting approved global Ren'Py string mappings."
+        )
+        frozen = [revision(next(r for r in repo.page() if r["unit_id"] == rows[0]["unit_id"]))]
+        assert early_and_full(repo, monkeypatch, frozen) == (
+            "Conflicting approved global Ren'Py string mappings."
+        )
+
+
+def test_string_conflict_preflight_leaves_order_dependent_nulls_to_the_transaction(tmp_path):
+    from unitytranslator.renpy_export import _string_conflict
+
+    paths = fixture_paths(tmp_path)
+    for name in ("other", "third"):
+        (paths.game / f"game/tl/sample/{name}.rpy").write_text(
+            'translate sample strings:\n    old "Start{#menu}"\n    new "Existing{#menu}"\n'
+        )
+    extract_to_project(paths, "game/tl/sample/script.rpy")
+    with ProjectRepository(paths) as repo:
+        rows = [row for row in repo.page() if row["source_text"] == "Start{#menu}"]
+        assert len(rows) == 3
+        for index, row in enumerate(rows):
+            repo.edit(row["unit_id"], row["version"], f"Başla {index}{{#menu}}")
+            current = next(item for item in repo.page() if item["unit_id"] == row["unit_id"])
+            repo.approve(current["unit_id"], current["version"])
+        assert _string_conflict(repo)
+        # An approved row without a current revision (possible beside an explicit
+        # selection) can reset the transaction's comparison, depending on the order.
+        repo.db.execute("UPDATE work_items SET translation_revision=NULL WHERE unit_id=?",
+                        (rows[1]["unit_id"],))
+        assert not _string_conflict(repo)
+
+
+def test_changed_fixed_control_marker_refuses_before_the_probe(tmp_path, monkeypatch):
+    from test_control_markers import DISABLED, MARKERS, marker_project
+    from test_renpy_scripts import approve as approve_script
+
+    from unitytranslator.policy import PolicyStore
+
+    paths = marker_project(tmp_path)
+    with ProjectRepository(paths) as repo:
+        approve_script(repo, DISABLED, "Öde {color=#f00}Para gerekir{/color} (devre dışı)")
+        PolicyStore(repo).set_control_markers([m.model_dump() for m in MARKERS])
+        assert early_and_full(repo, monkeypatch) == (
+            "An approved translation changes a fixed control marker; review it again before "
+            "export."
+        )
+
+
+def test_edited_original_script_refuses_before_the_probe(tmp_path, monkeypatch):
+    from test_renpy_scripts import SOURCE as SCRIPT
+    from test_renpy_scripts import approve as approve_script
+    from test_renpy_scripts import fixture as script_fixture
+
+    paths, path = script_fixture(tmp_path)
+    (paths.game / "game/aaa.rpy").write_text('label aaa:\n    "First file."\n', encoding="utf-8")
+    extract_to_project(paths, "game/script.rpy")
+    with ProjectRepository(paths) as repo:
+        approve_script(repo, "Narration.", "Anlatım.")
+        # Not the anchor file and no record change: only the snapshot content is stale.
+        path.write_text(SCRIPT + "# edited after extraction\n", encoding="utf-8")
+        assert early_and_full(repo, monkeypatch) == (
+            "Native source snapshot content is stale; extract locally again."
+        )
+        # The anchor file changes the source descriptor, as the probe reports it.
+        (paths.game / "game/aaa.rpy").write_text('label aaa:\n    "Edited."\n', encoding="utf-8")
+        assert early_and_full(repo, monkeypatch) == (
+            "Native source set changed; extract and review again before exporting."
+        )
+
+
+@pytest.mark.parametrize("change", ["draft", "approval", "markers"])
+def test_changes_after_the_preflight_still_refuse_in_the_transaction(
+    tmp_path, monkeypatch, change,
+):
+    from test_control_markers import DISABLED, MARKERS, marker_project
+    from test_renpy_scripts import approve as approve_script
+
+    from unitytranslator import reader_adapters
+    from unitytranslator.policy import PolicyStore
+
+    paths = marker_project(tmp_path)
+    with ProjectRepository(paths) as repo:
+        row = approve_script(repo, DISABLED, "Öde {color=#f00}Para gerekir{/color} (devre dışı)")
+        approve_script(repo, "Plain line.", "Düz satır.")
+        original = reader_adapters.RenpyScriptReader.probe
+
+        def probe_then_change(self, context, relative):
+            result = original(self, context, relative)
+            if change == "draft":
+                EditorDraftStore(repo).put(
+                    row["unit_id"], row["source_revision"], row["version"], "Taslak",
+                )
+            elif change == "approval":
+                repo.db.execute("UPDATE work_items SET approved_source=NULL WHERE unit_id=?",
+                                (row["unit_id"],))
+                repo.db.commit()
+            else:
+                PolicyStore(repo).set_control_markers([m.model_dump() for m in MARKERS])
+            return result
+
+        monkeypatch.setattr(reader_adapters.RenpyScriptReader, "probe", probe_then_change)
+        message = refusal(lambda: export_native(repo, "turkish"))
+    assert message == {
+        "draft": "Finish or discard native source editor drafts before exporting.",
+        "approval": "Native export approval, revision or protected format changed.",
+        "markers": "An approved translation changes a fixed control marker; review it again "
+        "before export.",
+    }[change]
+    assert not list(paths.project.glob("exports/renpy-*"))
+
+
+def test_conflicting_string_approved_after_the_preflight_still_refuses(tmp_path, monkeypatch):
+    from unitytranslator import reader_adapters
+
+    paths = fixture_paths(tmp_path)
+    (paths.game / "game/tl/sample/other.rpy").write_text(
+        'translate sample strings:\n    old "Start{#menu}"\n    new "Existing{#menu}"\n'
+    )
+    extract_to_project(paths, "game/tl/sample/script.rpy")
+    with ProjectRepository(paths) as repo:
+        first, second = [row for row in repo.page() if row["source_text"] == "Start{#menu}"]
+        repo.edit(first["unit_id"], first["version"], "Başlat{#menu}")
+        current = next(item for item in repo.page() if item["unit_id"] == first["unit_id"])
+        repo.approve(current["unit_id"], current["version"])
+        original = reader_adapters.RenpyTemplateReader.probe
+
+        def probe_then_approve(self, context, relative):
+            result = original(self, context, relative)
+            repo.edit(second["unit_id"], second["version"], "Başla{#menu}")
+            row = next(item for item in repo.page() if item["unit_id"] == second["unit_id"])
+            repo.approve(row["unit_id"], row["version"])
+            return result
+
+        monkeypatch.setattr(reader_adapters.RenpyTemplateReader, "probe", probe_then_approve)
+        assert refusal(lambda: export_native(repo, "turkish")) == (
+            "Conflicting approved global Ren'Py string mappings."
+        )
+    assert not list(paths.project.glob("exports/renpy-*"))
+
+
+def test_preflight_rules_equal_repository_rules(tmp_path):
+    from test_renpy_scripts import fixture as script_fixture
+
+    from unitytranslator.renpy_export import _ROWS_FROM, descriptor_rules
+    from unitytranslator.renpy_format import unit_rules
+
+    template = fixture_paths(tmp_path / "templates")
+    scripts, _ = script_fixture(tmp_path / "scripts")
+    extract_to_project(scripts, "game/script.rpy")
+    kinds = set()
+    for paths in (template, scripts):
+        with ProjectRepository(paths) as repo:
+            rules = {key: descriptor_rules(value) for key, value in repo.db.execute(
+                "SELECT id,descriptor_json FROM source_descriptors WHERE active=1"
+            )}
+            for unit_id, key, owner in repo.db.execute(
+                "SELECT u.unit_id,u.original_key,u.logical_source_id " + _ROWS_FROM
+            ):
+                kinds.add(key.split("/", 1)[0])
+                assert unit_rules(rules[owner], key) == repo.format_rules(unit_id)
+    assert {"dialogue", "string"} <= kinds

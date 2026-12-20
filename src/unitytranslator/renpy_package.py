@@ -28,7 +28,10 @@ from unitytranslator.renpy_export import (
     MAX_TOTAL_BYTES,
     _rows,
     _sources,
-    export_native,
+    check_inputs,
+    export_preflighted,
+    preflight,
+    recorded_fingerprints,
 )
 from unitytranslator.renpy_language_selector import (
     SELECTOR_KEY_LABEL,
@@ -92,10 +95,8 @@ def _skip_copy(relative: str) -> str | None:
     return None
 
 
-def copy_build(
-    game: Path, language: str, *, additive: bool = False,
-) -> tuple[str, list[dict[str, Any]], dict[str, int]]:
-    """Inventory the explicit new-copy scope; never change an original inventory."""
+def _copy_gate(game: Path, language: str) -> str:
+    """The cheap first checks of ``copy_build``: engine, pinned version, EXE, namespace."""
     game = checked_path(game)
     if engine_evidence(game)["engine"] != "renpy":
         raise ValueError("Translated-copy installation requires unambiguous Ren'Py evidence.")
@@ -117,6 +118,15 @@ def copy_build(
         prefix = "tl/" + language.casefold() + "/"
         if any(member.name.casefold().startswith(prefix) for member in index.members):
             raise ValueError("The target language namespace already exists inside an archive.")
+    return executables[0].name
+
+
+def copy_build(
+    game: Path, language: str, *, additive: bool = False,
+) -> tuple[str, list[dict[str, Any]], dict[str, int]]:
+    """Inventory the explicit new-copy scope; never change an original inventory."""
+    game = checked_path(game)
+    executable = _copy_gate(game, language)
     pending = [(game, 0)]
     entries = []
     omitted: dict[str, int] = {}
@@ -172,7 +182,7 @@ def copy_build(
                     raise ValueError("Translated-copy source size or link bounds exceeded.")
                 entries.append({"path": relative, "sha256": hash_file(path), "bytes": size})
     return (
-        executables[0].name,
+        executable,
         sorted(entries, key=lambda e: e["path"]), dict(sorted(omitted.items())),
     )
 
@@ -197,7 +207,13 @@ def _export_package(
         raise ValueError(
             "A translated-copy package requires one complete native Ren'Py source set."
         )
-    staged = export_native(repo, language)
+    # Cheap refusals first: approvals, drafts and selection, the build gate, then the
+    # recorded input hashes. The native export and copy_build recheck all of them.
+    issues: dict[Any, bool] = {}
+    preflight(repo, language, issues=issues, inputs=False)
+    _copy_gate(repo.paths.game, language)
+    check_inputs(repo)
+    staged = export_preflighted(repo, language, issues=issues)
     native_root = checked_path(Path(staged["folder"]))
     native = json.loads(checked_path(Path(staged["manifest"])).read_bytes())
     executable, build, omitted = copy_build(repo.paths.game, language, additive=additive)
@@ -725,6 +741,9 @@ def _export_package_v4(
     """Format 4: bind verified script inputs, the EXE and runtime-family engine files."""
     game = checked_path(repo.paths.game)
     family = route["runtime_family"]
+    # Database refusals of the native export come before any game input is hashed.
+    issues: dict[Any, bool] = {}
+    preflight(repo, language, issues=issues, inputs=False)
     executable_path = launch_executable(game)
     if executable_path.name != family["executable"]:
         raise ValueError("Ren'Py engine files changed during packaging.")
@@ -762,9 +781,33 @@ def _export_package_v4(
         omitted = {"reason": "default_language",
                    "detail": inventory["selector_default_language"][0]}
     with_selector = omitted is None
+    # The inventory hashed the game inputs; a file the snapshot recorded that changed
+    # after extraction refuses here, before the source probe.
+    check_inputs(repo, known={
+        **{path: entry["sha256"] for path, entry in inventory["inputs"].items()},
+        **{entry["path"]: entry["sha256"] for entry in inventory["archives"]
+           if "sha256" in entry},
+    })
     engine = _engine_files(game, family, executable_path, selector=with_selector)
+    engine_paths = {entry["path"]: entry for entry in engine}
+    inputs = {path: dict(entry) for path, entry in inventory["inputs"].items()
+              if path not in engine_paths}
+    archives = {entry["path"]: entry for entry in inventory["archives"]}
+
+    def bound(relative: str, digest: str) -> bool:
+        """A source fingerprint is one of the inputs, archives or engine files bound here."""
+        return (
+            (relative in inputs and inputs[relative]["sha256"] == digest)
+            or (relative in archives and archives[relative].get("sha256") == digest)
+            or (relative in engine_paths and engine_paths[relative]["sha256"] == digest)
+        )
+
+    # The recorded fingerprints are what a successful native export reports, so a file
+    # outside the bound inputs refuses before the source probe; it is checked again below.
+    if not all(bound(*item) for item in recorded_fingerprints(repo).items()):
+        raise ValueError("Game script inputs changed during packaging.")
     report("native")
-    staged = export_native(repo, language)
+    staged = export_preflighted(repo, language, issues=issues)
     native_root = checked_path(Path(staged["folder"]))
     native = json.loads(checked_path(Path(staged["manifest"])).read_bytes())
     report("inputs")
@@ -795,19 +838,11 @@ def _export_package_v4(
     ) != engine:
         raise ValueError("Ren'Py engine files changed during packaging.")
     _launch_root(game, executable_path)
-    engine_paths = {entry["path"]: entry for entry in engine}
-    inputs = {path: dict(entry) for path, entry in inventory["inputs"].items()
-              if path not in engine_paths}
-    archives = {entry["path"]: entry for entry in inventory["archives"]}
     for relative, digest in native["fingerprints"].items():
+        if not bound(relative, digest):
+            raise ValueError("Game script inputs changed during packaging.")
         if relative in inputs and inputs[relative]["sha256"] == digest:
             inputs[relative]["role"] = "source"
-        elif relative in archives and archives[relative].get("sha256") == digest:
-            continue
-        elif relative in engine_paths and engine_paths[relative]["sha256"] == digest:
-            continue
-        else:
-            raise ValueError("Game script inputs changed during packaging.")
     if not inputs:
         raise ValueError("Game script inputs changed during packaging.")
     executable = {"path": executable_path.name, "sha256": hash_file(executable_path),

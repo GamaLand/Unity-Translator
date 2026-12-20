@@ -224,12 +224,19 @@ language selector sidecars manually, then rerun removal; never delete unrelated 
 An empty owned language directory can be removed by identity; unknown contents
 are retained. Existing files are never adopted or overwritten during updates.
 
+**Game or AIO updates:** an installed ZIP does not follow a game update. Switch back
+with Alt+L if the ZIP added it and close the game, remove the old patch with its own
+`Remove.cmd`, update the game, extract and review again, then export and install a
+new ZIP; recipient checks refuse a changed game (format 4 compares the bound game
+input hashes, format 3 the build inventory).
+
 New format-3 and format-4 packages use this additive route. Existing format-1/2 ZIPs keep their
 original separate-copy behavior and must be removed with their own installer.
 The legacy Python `export_copy_package` API is retained. Additive recipient checks
 are synthetic Windows tests; actual original-folder gameplay and sidecar cleanup
 have not been verified on a real game. Fonts, layout and full-game text coverage
-remain separate compatibility limits.
+remain separate compatibility limits; the read-only font glyph check
+([Development](development.md#font-glyph-coverage-diagnostic)) replaces no font.
 
 ### Format 4: runtime family packages
 

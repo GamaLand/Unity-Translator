@@ -117,7 +117,11 @@ Oyunun klasöründeki `Play-Translated.cmd` çevrilmiş dili seçer. Normal oyun
 
 ZIP'i `Remove.cmd` için saklayın. Oyunu kapatıp aynı oyun klasörünü seçin. Yalnızca değişmemiş, makbuzla sahipliği doğrulanmış ekler kaldırılır; değiştirilmiş/bağlı/bilinmeyen dosyalar ve denetim kayıtları korunur. Ren'Py çeviriye veya dil seçicisine ait `.rpyc` yan dosyaları oluşturmuşsa hiçbir yama dosyası silinmeden işlem durur ve bu dosyaları adlarıyla gösterir: yalnızca bu yan dosyaları elle inceleyip kaldırın ve yeniden deneyin. Oyunun diğer `.rpyc` dosyalarını silmeyin. Eski ZIP'ler önceki tam kopya yöntemini kullanmaya devam eder.
 
-CLI: `export-renpy-zip --game ... --project ... --language turkish`. Yazı tipleri, taşmalar ve diğer sahneler ayrıca incelenmelidir.
+Oyun veya AIO güncellemesinden sonra mevcut ZIP artık eşleşmez: ZIP dil seçicisi eklediyse Alt+L ile özgün dile dönüp oyunu kapatın, eski yamayı kendi `Remove.cmd` dosyasıyla kaldırın, oyunu güncelleyin, metinleri yeniden çıkarıp inceleyin, ardından yeni bir ZIP dışa aktarıp kurun; alıcı denetimleri değişmiş oyunu reddeder (biçim 4 ZIP'e bağlı oyun girdisi hash'lerini, biçim 3 sürüm envanterini karşılaştırır).
+
+CLI: `export-renpy-zip --game ... --project ... --language turkish`.
+
+Dışa Aktar sayfasındaki **Oyun yazı tiplerini denetle**, oyun klasöründeki ve arşivlerindeki yazı tipi dosyalarında bulunmayan güncel çeviri karakterlerini ve hedef dilin olağan harflerini, ayrıca bu dosyaların adının geçtiği betik satırlarını listeler; yalnızca dosyaları okur ve oyunun hangi yazı tiplerini kullandığını bilemez. Yazı tiplerini değiştirme henüz desteklenmiyor; yazı tipleri, taşmalar ve diğer sahneler oyunda ayrıca incelenmelidir.
 
 Pilot raporu işi hâlâ çalışıyor gösteriyorsa iş durduktan sonra raporu yenileyin. Gerekli örneklemin tamamı denenmiş ve tamamlanan sonuçlar varsa iptal edilmiş pilot da değerlendirilebilir. Değerlendirme aynı ayarlar ve kaynaklar için toplu işi açar; çevirileri onaylamaz.
 

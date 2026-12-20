@@ -1588,5 +1588,20 @@
   "Request budget of the latest job's settings: {p0} context tokens, {p1} output tokens.": "按最近一个任务的设置计算的请求预算：上下文 {p0} 个 Token，输出 {p1} 个 Token。",
   "Request budget of the default settings (no job yet): {p0} context tokens, {p1} output tokens.": "按默认设置计算的请求预算（尚无任务）：上下文 {p0} 个 Token，输出 {p1} 个 Token。",
   "Warning: with the {p0} style text a request has only {p1} bytes left for the record's text, glossary terms and dialogue references ({p2} recommended). Long records can fail with a context error and dialogue references are dropped first. Raise the context token limit, lower the output token budget or shorten the style text.": "警告：使用 {p0} 风格文本时，每个请求只剩 {p1} 字节用于记录文本、术语表条目和对白参考（建议至少 {p2}）。较长的记录可能因上下文错误而失败，并且会先舍弃对白参考。请提高上下文 Token 限制、降低输出 Token 预算或缩短风格文本。",
-  "No record will use the template's style texts (see Style texts); only glossary terms are added.": "没有记录会使用模板的风格文本（见“风格文本”）；只会添加术语表条目。"
+  "No record will use the template's style texts (see Style texts); only glossary terms are added.": "没有记录会使用模板的风格文本（见“风格文本”）；只会添加术语表条目。",
+  "Check game fonts": "检查游戏字体",
+  "Lists characters of the translations and the usual letters of the target language that game font files lack, and the script lines that name those files. It cannot tell which fonts the game uses.": "列出游戏字体文件中缺少的译文字符和目标语言常用字母，以及提及这些文件的脚本行。无法判断游戏实际使用哪些字体。",
+  "Checking game fonts…": "正在检查游戏字体…",
+  "Fonts were not checked. Report: {path}": "未检查字体。报告：{path}",
+  "The game folder is not available.": "游戏文件夹不可用。",
+  "The project has no extracted text.": "项目中没有已提取的文本。",
+  "Unity fonts are inside game assets and are not checked.": "Unity 字体位于游戏资源中，未检查。",
+  "Font check ({language}): {game} game and {engine} engine font files read, {lacking} lack needed characters, {unreadable} could not be read, {skipped} not checked. Report: {path}": "字体检查（{language}）：已读取 {game} 个游戏字体文件和 {engine} 个引擎字体文件，{lacking} 个缺少所需字符，{unreadable} 个无法读取，{skipped} 个未检查。报告：{path}",
+  "No font files were found in the game folder.": "游戏文件夹中未找到字体文件。",
+  "No checked font lacks the needed characters.": "已检查的字体均不缺少所需字符。",
+  "Check limits were reached: some font files or archives were not read. See the report.": "已达到检查上限：部分字体文件或归档未被读取。请查看报告。",
+  "{font}: missing {characters} (named in {location})": "{font}：缺少 {characters}（提及位置：{location}）",
+  "{font}: missing {characters}": "{font}：缺少 {characters}",
+  "and {count} more fonts; see the report.": "另有 {count} 个字体；请查看报告。",
+  "Static evidence only: a listed font may be unused, and a game can choose fonts in code. Replacing fonts is not supported yet.": "仅为静态证据：列出的字体可能未被使用，游戏也可能在代码中选择字体。暂不支持替换字体。"
 }

@@ -37,6 +37,8 @@ LEGACY_COMMANDS = {
     # Added with glossary scopes and bundled policy templates (Q3).
     "policy_template_preview", "policy_template_apply", "policy_template_restore_preview",
     "policy_template_restore",
+    # Added with the read-only font glyph coverage diagnostic (Q7).
+    "font_coverage",
 }
 NO_PROJECT = {
     "cancel_preparation", "cancel_extract", "open", "models", "connection_test", "run_job",
@@ -59,7 +61,8 @@ EXPECTED_IDENTITY = {
     "approve_selection": "Group review project identity does not match.",
     "bulk_readiness": "Pilot query project identity does not match.",
     "use_pilot_profile": "Explicitly select pilot settings for the current project.",
-    **dict.fromkeys(("textasset_export", "renpy_export", "renpy_package", "renpy_package_route"),
+    **dict.fromkeys(("textasset_export", "renpy_export", "renpy_package", "renpy_package_route",
+                     "font_coverage"),
                     "Project changed or extraction is active; retry when it finishes."),
     **dict.fromkeys(("translation_memory_preview", "translation_memory_apply"),
                     "Translation memory request project identity does not match."),
@@ -87,7 +90,8 @@ EXPECTED_IDLE = {
     ),
     **dict.fromkeys(("matching_review_preview", "matching_review_apply"),
                     (WORK, "Wait for extraction or translation to finish before bulk review.")),
-    **dict.fromkeys(("textasset_export", "renpy_export", "renpy_package", "renpy_package_route"),
+    **dict.fromkeys(("textasset_export", "renpy_export", "renpy_package", "renpy_package_route",
+                     "font_coverage"),
                     ("extraction",
                      "Project changed or extraction is active; retry when it finishes.")),
     **dict.fromkeys(("translation_memory_preview", "translation_memory_apply"),

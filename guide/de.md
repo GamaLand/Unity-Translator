@@ -123,7 +123,11 @@ Andere Builds als 8.1.2 erhalten nur dann ein Format-4-ZIP, wenn ihre Ren'Py-Eng
 
 ZIP für `Remove.cmd` behalten. Spiel schließen und denselben Ordner wählen. Nur unveränderte belegte Zusätze werden entfernt; geänderte, verknüpfte oder unbekannte Dateien und Belege bleiben. Bei erzeugten `.rpyc` der Übersetzung oder der Sprachauswahl stoppt die Entfernung vor jedem Löschen und nennt sie: nur diese Dateien manuell prüfen/entfernen, dann erneut versuchen. Keine anderen Spiel-`.rpyc` löschen. Alte ZIPs behalten ihr vollständiges Kopierverfahren.
 
-CLI: `export-renpy-zip --game ... --project ... --language turkish`. Schrift, Layout und weitere Spielszenen separat prüfen.
+Nach einem Spiel- oder AIO-Update passt ein vorhandenes ZIP nicht mehr: mit Alt+L zurückwechseln, falls das ZIP es hinzugefügt hat, und das Spiel schließen, den alten Patch mit seinem eigenen `Remove.cmd` entfernen, das Spiel aktualisieren, erneut extrahieren und prüfen, dann ein neues ZIP exportieren und installieren; die Empfängerprüfungen lehnen ein geändertes Spiel ab (Format 4 vergleicht die im ZIP gebundenen Hashes der Spieleingaben, Format 3 das Build-Inventar).
+
+CLI: `export-renpy-zip --game ... --project ... --language turkish`.
+
+Auf der Exportseite listet **Spielschriftarten prüfen** die Zeichen aktueller Übersetzungen und die üblichen Buchstaben der Zielsprache, die den Schriftdateien im Spielordner und in seinen Archiven fehlen, sowie die Skriptzeilen, in denen diese Dateien genannt werden; es liest nur Dateien und kann nicht erkennen, welche Schriftarten das Spiel verwendet. Das Ersetzen von Schriftarten wird noch nicht unterstützt; Schriftarten, Layout und weitere Spielszenen im Spiel prüfen.
 
 Zeigt der Pilotbericht einen laufenden Auftrag, aktualisieren Sie ihn nach dessen Ende. Ein abgebrochener Pilot kann bewertet werden, wenn die gesamte erforderliche Stichprobe versucht wurde und Ergebnisse vorliegen. Dies ermöglicht den Gesamtauftrag bei gleichen Einstellungen und Quellen, gibt aber keine Übersetzungen frei.
 

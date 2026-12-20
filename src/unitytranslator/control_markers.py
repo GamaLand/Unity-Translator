@@ -411,17 +411,12 @@ def propose(
     ]
 
 
-def snapshot_members(repo: "ProjectRepository") -> tuple[list[tuple[str, str]], dict[str, int]]:
-    """Decoded script members of the current verified local Ren'Py snapshots.
-
-    Only complete snapshots whose descriptor matches the active source are read, and
-    each member's bytes must match its recorded SHA-256; anything else is counted and
-    skipped. Nothing is imported, compiled or executed.
-    """
+def _verified_members(
+    repo: "ProjectRepository", counts: Counter[str],
+) -> Iterable[tuple[str, str, str]]:
+    """(container, member name, text) of each hash-verified current snapshot member."""
     from unitytranslator.renpy_export import _snapshot_metadata, _sources
 
-    members: list[tuple[str, str]] = []
-    counts = Counter({"sources": 0, "members": 0, "skipped_sources": 0, "unreadable": 0})
     for source in _sources(repo):
         repo.check_cancelled()
         if source.adapter_id != "renpy-scripts":
@@ -441,8 +436,37 @@ def snapshot_members(repo: "ProjectRepository") -> tuple[list[tuple[str, str]], 
             except (KeyError, TypeError, ValueError, binascii.Error):
                 counts["unreadable"] += 1
                 continue
-            members.append((str(member["name"]), text))
+            name = str(member["name"])
+            # Mixed sets record each member's container; otherwise an archive source
+            # holds every member and a loose set reads game/<name>.
+            container = member.get("container") if isinstance(member, dict) else None
+            if not isinstance(container, str):
+                container = (
+                    source.source_file if source.source_file.casefold().endswith(".rpa")
+                    else "game/" + name
+                )
             counts["members"] += 1
+            yield container, name, text
+
+
+def snapshot_members(repo: "ProjectRepository") -> tuple[list[tuple[str, str]], dict[str, int]]:
+    """Decoded script members of the current verified local Ren'Py snapshots.
+
+    Only complete snapshots whose descriptor matches the active source are read, and
+    each member's bytes must match its recorded SHA-256; anything else is counted and
+    skipped. Nothing is imported, compiled or executed.
+    """
+    counts = Counter({"sources": 0, "members": 0, "skipped_sources": 0, "unreadable": 0})
+    members = [(name, text) for _, name, text in _verified_members(repo, counts)]
+    return members, dict(counts)
+
+
+def snapshot_member_sources(
+    repo: "ProjectRepository",
+) -> tuple[list[tuple[str, str, str]], dict[str, int]]:
+    """``snapshot_members`` with each member's container (loose path or archive)."""
+    counts = Counter({"sources": 0, "members": 0, "skipped_sources": 0, "unreadable": 0})
+    members = list(_verified_members(repo, counts))
     return members, dict(counts)
 
 

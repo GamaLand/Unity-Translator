@@ -420,6 +420,19 @@ speaker groups with two or more lines in the same scene each used one form of ad
 Menu choices were about as long as in the reference run: mean character ratio 1.12 against
 1.12, with 7 against 4 choices of 21 having more words than the source.
 
+On 19 December 2026, copies of the LR2 projects measured the fail-fast export checks and
+the read-only font glyph check; nothing was launched and the game folder was not
+written. Refusals that used to follow the source probe now come before it: native export
+with no approvals refused in 0.14 s instead of 46 s. A successful format-4 ZIP with 338 approvals spent 0.34 s in the added checks (database
+preflight 0.2 s, input check 0.14 s reusing the inventory digests). On a synthetic
+100,007-approval project the database preflight took 5.5 s, but the export transaction
+reuses its format checks: two native exports took 49.3 and 37.4 s against 52.1 and
+38.5 s with the previous code. The font check took 2.8 s: it read
+24 font files (20 game, 4 `renpy/common`), none unreadable; 6 lack characters of the
+338 approved and 7 candidate translations or the 12 Turkish letters, some lack all 12.
+Script lines name 17 of the files (39 string literals, 9 `{font=}` tags), 14 named
+files were not found and 1 tag is dynamic. Which fonts the game shows was not checked.
+
 An earlier Ren'Py expansion regression run passed Ruff, mypy, 880 Python tests (one skipped)
 and the relevant synthetic C# suites. The eight guides and public document links
 were checked. This is development-checkout evidence, not a newly published binary.

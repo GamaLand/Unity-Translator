@@ -118,7 +118,11 @@ Versões diferentes da 8.1.2 só recebem um ZIP de formato 4 quando o motor Ren'
 
 Guarde o ZIP para `Remove.cmd`. Feche o jogo e escolha a mesma pasta. Só adições próprias sem alterações são removidas; arquivos modificados/vinculados/desconhecidos e recibos permanecem. Se forem gerados `.rpyc` da tradução ou do seletor de idioma, a remoção para antes de apagar qualquer arquivo e os indica: revise/remova manualmente apenas esses arquivos e tente novamente. Não apague outros `.rpyc` do jogo. ZIPs antigos mantêm a cópia completa.
 
-CLI: `export-renpy-zip --game ... --project ... --language turkish`. Revise fontes, layout e outras cenas.
+Após uma atualização do jogo ou do AIO, um ZIP existente deixa de corresponder: volte ao original com Alt+L se o ZIP o adicionou e feche o jogo, remova o patch antigo com o próprio `Remove.cmd`, atualize o jogo, extraia e revise novamente e então exporte e instale um ZIP novo; as verificações do destinatário recusam um jogo alterado (o formato 4 compara os hashes de entrada do jogo vinculados ao ZIP; o formato 3, o inventário da versão).
+
+CLI: `export-renpy-zip --game ... --project ... --language turkish`.
+
+Na página Exportar, **Verificar fontes do jogo** lista os caracteres das traduções atuais e as letras usuais do idioma de destino que faltam nos arquivos de fonte da pasta do jogo e de seus arquivos compactados, e as linhas de script em que esses arquivos são nomeados; apenas lê arquivos e não sabe quais fontes o jogo usa. A substituição de fontes ainda não é suportada; revise no jogo as fontes, o layout e outras cenas.
 
 Se o relatório do piloto ainda mostrar um trabalho em andamento, atualize-o após a parada. Um piloto cancelado pode ser avaliado se toda a amostra necessária foi tentada e existem resultados concluídos. A avaliação libera o trabalho completo com as mesmas configurações e fontes; não aprova traduções.
 

@@ -167,6 +167,10 @@ class ReviewController(PageController):
         window.previous_page.setEnabled(window.offset > 0)
         window.next_page.setEnabled(window.offset + len(result["rows"]) < result["count"])
         window.project_totals = result.get("totals")
+        if window.font_check_totals is not None and window.font_check_totals != (
+            window.project_totals
+        ):
+            window.clear_font_check()  # Background job output changed the target texts.
         adapters = set(result.get("source_adapters", ()))
         window.renpy_available = bool({"renpy-templates", "renpy-scripts"} & set(adapters))
         window.renpy_export_group.setVisible(window.renpy_available)

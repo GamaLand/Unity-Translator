@@ -26,6 +26,7 @@ Extraction never executes game assemblies.
 | `krypta_profile.py`, `journal_grid.py`, `textasset_layouts.py`, `textasset_export.py` | Pinned Krypta sources, literal grid and staged payload export |
 | `worker_process.py`, `report_stream.py`, `workers/` | Bounded JSON/framed reader IPC, timeout and cancellation |
 | `deployment.py`, `installation.py`, `runtime_*.py`, `krypta_runtime.py`, `krypta_trial.py`, `shareable.py` | Reviewed additive deployment and runtime/package variants |
+| `font_cmap.py`, `font_coverage.py` | Bounded pure-Python character-map reader and the read-only Ren'Py font glyph coverage report |
 | `editor_drafts.py`, `review_selection.py`, `translation_memory.py`, `portable.py`, `reports.py` | Review, explicit translation memory reuse, history interchange, drafts and reporting |
 | `diagnostics.py` | English reason-code diagnostics, bridge failures and legacy message aliases |
 | `ui/`, `ui/pages/`, `resources/locales/` | Qt presentation, per-page completion controllers and eight offline interface catalogs |
@@ -792,6 +793,21 @@ reader and compares local snapshot bytes, source identities and structural revis
 It requires exact current approvals and rejects native editor drafts. Imported source
 descriptors alone cannot establish local export authority.
 
+Refusals fail fast without weakening that path. `renpy_export.preflight` runs the
+database checks (language, sources, namespace, text rules, drafts, selection,
+approvals, formats, control markers, conflicting global strings) in one read
+transaction with the transaction's messages, then `check_inputs` hashes the files the
+latest snapshots recorded: a changed selected source file gives the changed-source-set
+refusal, any other recorded file the stale-snapshot refusal. Both run before the source
+probe; packages run the database checks before build gates and inventories, and the
+input check before native staging (format 4 reuses the inventory digests and also
+requires each recorded file to be a bound input, archive or engine file).
+`export_preflighted` then repeats every check against fresh rows and a fresh source
+read. When several refusals apply, the cheapest is reported first with its unchanged
+message; a changed script that no longer parses now gets the changed-input refusal
+instead of a reader error. A file added by an update is not in the recorded
+fingerprints, so it is still refused only by the probe.
+
 The caller maps the project's target language to a non-default native identifier
 different from the input namespace. Files use fixed generated names under a fresh
 project `exports/renpy-<id>/game/tl/<identifier>/` tree. UTF-8/LF output is reparsed;
@@ -813,6 +829,25 @@ versions, emitted/fallback/omitted coverage and exclusions. Final source, databa
 output and manifest checks precede atomic directory publication. Failed exports retain
 only a pending directory; existing exports are never replaced. This does not prove
 load order, language activation, fonts or installation support in a game.
+
+#### Font glyph coverage diagnostic
+
+**Check game fonts** (`font_coverage`, Ren'Py projects only) is static evidence, not a
+font route. It collects the characters of approved and current candidate translations
+and current drafts (stale drafts are counted only) plus fixed target-language letters
+(`letters-v1`), and reads loose `.ttf/.otf/.ttc/.otc` files under `game/`, members of
+verified RPA archives and `renpy/common` engine fonts with `font_cmap.py`: a bounded
+pure-Python sfnt/cmap reader (formats 0/4/6/12, best-cmap preference; last-resort and
+other formats are unknown) that never imports fontTools and turns malformed input into
+a fixed reason. Glyph 0 and ids past `maxp` count as missing. Script lines that name a
+font file (string literals and `{font=}` tags in verified sources) are listed as
+"named in", never "used"; dynamic and unresolved references stay in the report.
+Links, saves/caches and dot entries are skipped; files, archives, archive members, faces,
+time and entries are capped, fonts past a cap are counted rather than listed, and a
+collection is `covered` only when every face was read (the summary follows face 0 or the
+face an `N@file` reference names). The report is written to `snapshots/font-coverage-<id>.json`
+without translation text; Unity projects report `not_checked`. Replacing fonts is not
+supported.
 
 ### UI and CLI
 
@@ -902,6 +937,10 @@ with a partial-removal report; saves and runtime caches are never restored or
 deleted. An empty owned language directory may be removed by identity on its handle;
 unknown contents prevent that removal. Small audit/support records remain. A new
 package can be exported after the old namespace/launcher have been removed.
+After a game or AIO update the order is: switch back with Alt+L if added and close the
+game, remove the old patch with its own `Remove.cmd`, update the game, extract and
+review again, export and install a new ZIP; recipient checks refuse the changed game
+(format 4 bound input hashes, format 3 build inventory).
 
 Formats 1/2 and `export_copy_package` retain the legacy independent-copy route,
 including its separate saves/logs and ownership-checked removal. Existing ZIPs are

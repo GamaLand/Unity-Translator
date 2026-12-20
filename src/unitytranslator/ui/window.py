@@ -127,6 +127,14 @@ ROUTE_INPUT_COMMANDS = frozenset({
     "extract", "editor_draft_put", "editor_draft_commit", "editor_draft_discard",
     "import_apply", "import_restore",
 })
+# Completed commands that can change the target texts a font check read; they clear its
+# result. Background job output changes the page totals, which also clear it.
+FONT_TEXT_COMMANDS = ROUTE_INPUT_COMMANDS | frozenset({
+    "edit", "approve", "select_candidate", "matching_review_apply",
+    "translation_memory_apply", "approve_all", "approve_selection", "local_review_run",
+    "create_job", "create_affected_job", "create_page_job", "run_job",
+    "policy_template_apply", "policy_template_restore",
+})
 
 STATUS = {
     "pending": tr("Pending"),
@@ -1991,6 +1999,24 @@ class MainWindow(QMainWindow):
         ))
         self.renpy_package_button.clicked.connect(lambda: self.prepare_renpy_export(package=True))
         native_layout.addWidget(self.renpy_package_button)
+        self.font_check_token: str | None = None
+        self.font_check_totals: dict[str, Any] | None = None
+        self.font_check_button = QPushButton(tr("Check game fonts"))
+        self.font_check_button.setToolTip(tr(
+            "Lists characters of the translations and the usual letters of the target language "
+            "that game font files lack, and the script lines that name those files. It cannot "
+            "tell which fonts the game uses."
+        ))
+        self.font_check_button.clicked.connect(self.request_font_check)
+        native_layout.addWidget(self.font_check_button)
+        # Font and script names are untrusted; the result is always plain text.
+        self.font_check_label = QLabel()
+        self.font_check_label.setTextFormat(Qt.TextFormat.PlainText)
+        self.font_check_label.setWordWrap(True)
+        self.font_check_label.setTextInteractionFlags(
+            Qt.TextInteractionFlag.TextSelectableByMouse
+        )
+        native_layout.addWidget(self.font_check_label)
         self.renpy_export_group.setVisible(False)
         delivery.addWidget(self.renpy_export_group)
         self.shareable_export_button = QPushButton(tr("Create a shareable translation ZIP"))
@@ -3286,6 +3312,23 @@ class MainWindow(QMainWindow):
             "project_id": self.current_project_id, "language": language,
         })
 
+    def request_font_check(self) -> None:
+        """Read the game's font files against the current target texts, on request only."""
+        if not self.project_open or not self.renpy_available:
+            return
+        self.font_check_token = uuid4().hex
+        self.font_check_totals = self.project_totals
+        self.font_check_label.setText(tr("Checking game fonts…"))
+        self.bridge.submit("font_coverage", {
+            "project_id": self.current_project_id, "request_token": self.font_check_token,
+        })
+
+    def clear_font_check(self) -> None:
+        """Drop a font check result, and any check in flight, whose inputs may have changed."""
+        self.font_check_token = None
+        self.font_check_totals = None
+        self.font_check_label.clear()
+
     def prepare_renpy_export(self, checked=False, *, package=False):
         if not self.project_open or self.draft_deferred or not self.renpy_available:
             return
@@ -3336,6 +3379,8 @@ class MainWindow(QMainWindow):
             # These change route inputs outside the route key (drafts, extracted sources,
             # game build); the next page load checks the route again.
             self.renpy_route_key = None
+        if command in FONT_TEXT_COMMANDS:
+            self.clear_font_check()
         handler = self.page_controllers.handler(command)
         if handler is not None and handler(command, result) is STOP:
             return
@@ -3510,6 +3555,10 @@ class MainWindow(QMainWindow):
             self.pilot_profile_token = None
             self.schedule_bulk_readiness()
         message = localize(message)
+        if command == "font_coverage" and self.font_check_token is not None:
+            # A check dropped by a project or text change leaves the cleared label alone.
+            self.font_check_token = None
+            self.font_check_label.setText(message)
         if command == "renpy_package_route":
             # Background check started by page loads, never by the user: no dialog. A
             # failed check (for example during extraction) runs again on the next load.

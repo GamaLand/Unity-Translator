@@ -1588,5 +1588,20 @@
   "Request budget of the latest job's settings: {p0} context tokens, {p1} output tokens.": "Orçamento de solicitação conforme as configurações do último trabalho: {p0} tokens de contexto, {p1} tokens de saída.",
   "Request budget of the default settings (no job yet): {p0} context tokens, {p1} output tokens.": "Orçamento de solicitação conforme as configurações padrão (ainda sem trabalhos): {p0} tokens de contexto, {p1} tokens de saída.",
   "Warning: with the {p0} style text a request has only {p1} bytes left for the record's text, glossary terms and dialogue references ({p2} recommended). Long records can fail with a context error and dialogue references are dropped first. Raise the context token limit, lower the output token budget or shorten the style text.": "Aviso: com o texto de estilo {p0}, uma solicitação tem apenas {p1} bytes para o texto do registro, os termos do glossário e as referências de diálogo ({p2} recomendados). Registros longos podem falhar com um erro de contexto, e as referências de diálogo são descartadas primeiro. Aumente o limite de tokens de contexto, reduza o orçamento de tokens de saída ou encurte o texto de estilo.",
-  "No record will use the template's style texts (see Style texts); only glossary terms are added.": "Nenhum registro usará os textos de estilo do modelo (veja Textos de estilo); apenas termos do glossário são adicionados."
+  "No record will use the template's style texts (see Style texts); only glossary terms are added.": "Nenhum registro usará os textos de estilo do modelo (veja Textos de estilo); apenas termos do glossário são adicionados.",
+  "Check game fonts": "Verificar fontes do jogo",
+  "Lists characters of the translations and the usual letters of the target language that game font files lack, and the script lines that name those files. It cannot tell which fonts the game uses.": "Lista os caracteres das traduções e as letras usuais do idioma de destino que faltam nos arquivos de fonte do jogo, e as linhas de script que citam esses arquivos. Não é possível saber quais fontes o jogo usa.",
+  "Checking game fonts…": "Verificando fontes do jogo…",
+  "Fonts were not checked. Report: {path}": "As fontes não foram verificadas. Relatório: {path}",
+  "The game folder is not available.": "A pasta do jogo não está disponível.",
+  "The project has no extracted text.": "O projeto não tem textos extraídos.",
+  "Unity fonts are inside game assets and are not checked.": "As fontes do Unity ficam dentro dos recursos do jogo e não são verificadas.",
+  "Font check ({language}): {game} game and {engine} engine font files read, {lacking} lack needed characters, {unreadable} could not be read, {skipped} not checked. Report: {path}": "Verificação de fontes ({language}): {game} arquivos de fonte do jogo e {engine} do motor lidos, {lacking} sem caracteres necessários, {unreadable} não puderam ser lidos, {skipped} não verificados. Relatório: {path}",
+  "No font files were found in the game folder.": "Nenhum arquivo de fonte foi encontrado na pasta do jogo.",
+  "No checked font lacks the needed characters.": "Nenhuma fonte verificada está sem os caracteres necessários.",
+  "Check limits were reached: some font files or archives were not read. See the report.": "Os limites da verificação foram atingidos: alguns arquivos de fonte ou pacotes não foram lidos. Veja o relatório.",
+  "{font}: missing {characters} (named in {location})": "{font}: faltam {characters} (citada em {location})",
+  "{font}: missing {characters}": "{font}: faltam {characters}",
+  "and {count} more fonts; see the report.": "e mais {count} fontes; veja o relatório.",
+  "Static evidence only: a listed font may be unused, and a game can choose fonts in code. Replacing fonts is not supported yet.": "Apenas evidência estática: uma fonte listada pode não ser usada, e um jogo pode escolher fontes no código. A substituição de fontes ainda não é suportada."
 }

@@ -1588,5 +1588,20 @@
   "Request budget of the latest job's settings: {p0} context tokens, {p1} output tokens.": "Request budget of the latest job's settings: {p0} context tokens, {p1} output tokens.",
   "Request budget of the default settings (no job yet): {p0} context tokens, {p1} output tokens.": "Request budget of the default settings (no job yet): {p0} context tokens, {p1} output tokens.",
   "Warning: with the {p0} style text a request has only {p1} bytes left for the record's text, glossary terms and dialogue references ({p2} recommended). Long records can fail with a context error and dialogue references are dropped first. Raise the context token limit, lower the output token budget or shorten the style text.": "Warning: with the {p0} style text a request has only {p1} bytes left for the record's text, glossary terms and dialogue references ({p2} recommended). Long records can fail with a context error and dialogue references are dropped first. Raise the context token limit, lower the output token budget or shorten the style text.",
-  "No record will use the template's style texts (see Style texts); only glossary terms are added.": "No record will use the template's style texts (see Style texts); only glossary terms are added."
+  "No record will use the template's style texts (see Style texts); only glossary terms are added.": "No record will use the template's style texts (see Style texts); only glossary terms are added.",
+  "Check game fonts": "Check game fonts",
+  "Lists characters of the translations and the usual letters of the target language that game font files lack, and the script lines that name those files. It cannot tell which fonts the game uses.": "Lists characters of the translations and the usual letters of the target language that game font files lack, and the script lines that name those files. It cannot tell which fonts the game uses.",
+  "Checking game fonts…": "Checking game fonts…",
+  "Fonts were not checked. Report: {path}": "Fonts were not checked. Report: {path}",
+  "The game folder is not available.": "The game folder is not available.",
+  "The project has no extracted text.": "The project has no extracted text.",
+  "Unity fonts are inside game assets and are not checked.": "Unity fonts are inside game assets and are not checked.",
+  "Font check ({language}): {game} game and {engine} engine font files read, {lacking} lack needed characters, {unreadable} could not be read, {skipped} not checked. Report: {path}": "Font check ({language}): {game} game and {engine} engine font files read, {lacking} lack needed characters, {unreadable} could not be read, {skipped} not checked. Report: {path}",
+  "No font files were found in the game folder.": "No font files were found in the game folder.",
+  "No checked font lacks the needed characters.": "No checked font lacks the needed characters.",
+  "Check limits were reached: some font files or archives were not read. See the report.": "Check limits were reached: some font files or archives were not read. See the report.",
+  "{font}: missing {characters} (named in {location})": "{font}: missing {characters} (named in {location})",
+  "{font}: missing {characters}": "{font}: missing {characters}",
+  "and {count} more fonts; see the report.": "and {count} more fonts; see the report.",
+  "Static evidence only: a listed font may be unused, and a game can choose fonts in code. Replacing fonts is not supported yet.": "Static evidence only: a listed font may be unused, and a game can choose fonts in code. Replacing fonts is not supported yet."
 }

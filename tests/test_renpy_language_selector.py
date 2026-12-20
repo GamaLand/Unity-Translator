@@ -369,7 +369,7 @@ def test_existing_selector_names_refuse_before_native_staging(world, monkeypatch
         (game / entry[7:]).mkdir()
     else:
         make_tree(game, [entry])
-    monkeypatch.setattr("unitytranslator.renpy_package.export_native", never_export)
+    monkeypatch.setattr("unitytranslator.renpy_package.export_preflighted", never_export)
     expected = label or entry.removeprefix("folder:")
     with ProjectRepository(world) as repo, pytest.raises(
         Diagnostic, match="The language selector path is already used by the game",

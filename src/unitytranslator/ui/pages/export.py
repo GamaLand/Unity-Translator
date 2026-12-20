@@ -16,6 +16,7 @@ class ExportController(PageController):
         "renpy_export": "renpy_exported",
         "renpy_package": "renpy_packaged",
         "renpy_package_route": "renpy_routed",
+        "font_coverage": "fonts_checked",
         "textasset_export": "textassets_exported",
         "shareable_export": "shareable_exported",
         "runtime_export": "runtime_exported",
@@ -175,6 +176,63 @@ class ExportController(PageController):
                 "evidence.",
                 family=result["family"],
             ))
+        return STOP
+
+    def fonts_checked(self, command: str, result: Any) -> Completion:
+        window = self.window
+        if (
+            result.get("project_id") != window.current_project_id
+            or result.get("request_token") != window.font_check_token
+        ):
+            return STOP
+        window.font_check_token = None
+        if result["status"] != "checked":
+            reasons = {
+                "game_unavailable": tr("The game folder is not available."),
+                "no_sources": tr("The project has no extracted text."),
+                "unity_fonts_in_assets": tr(
+                    "Unity fonts are inside game assets and are not checked."
+                ),
+            }
+            text = tr("Fonts were not checked. Report: {path}", path=result["report"])
+            reason = reasons.get(result.get("reason") or "")
+            window.font_check_label.setText(text if reason is None else reason + "\n" + text)
+            return STOP
+        lines = [tr(
+            "Font check ({language}): {game} game and {engine} engine font files read, "
+            "{lacking} lack needed characters, {unreadable} could not be read, {skipped} "
+            "not checked. Report: {path}",
+            language=result["target_language"], game=str(result["game_fonts"]),
+            engine=str(result["engine_fonts"]), lacking=str(result["lacking_count"]),
+            unreadable=str(result["unreadable"]), skipped=str(result["not_checked"]),
+            path=result["report"],
+        )]
+        if result.get("limits_reached"):
+            lines.append(tr(
+                "Check limits were reached: some font files or archives were not read. "
+                "See the report."
+            ))
+        if not result["found"]:
+            lines.append(tr("No font files were found in the game folder."))
+        elif not result["lacking"]:
+            lines.append(tr("No checked font lacks the needed characters."))
+        for font in result["lacking"][:8]:
+            characters = " ".join(font["characters"]) + ("…" if font["more_characters"] else "")
+            if font["location"]:
+                lines.append(tr("{font}: missing {characters} (named in {location})",
+                                font=font["path"], characters=characters,
+                                location=font["location"]))
+            else:
+                lines.append(tr("{font}: missing {characters}", font=font["path"],
+                                characters=characters))
+        if result["lacking_count"] > 8:
+            lines.append(tr("and {count} more fonts; see the report.",
+                            count=str(result["lacking_count"] - 8)))
+        lines.append(tr(
+            "Static evidence only: a listed font may be unused, and a game can choose fonts "
+            "in code. Replacing fonts is not supported yet."
+        ))
+        window.font_check_label.setText("\n".join(lines))
         return STOP
 
     def textassets_exported(self, command: str, result: Any) -> Completion:

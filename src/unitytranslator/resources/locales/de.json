@@ -1588,5 +1588,20 @@
   "Request budget of the latest job's settings: {p0} context tokens, {p1} output tokens.": "Anfragebudget nach den Einstellungen des letzten Auftrags: {p0} Kontext-Token, {p1} Ausgabe-Token.",
   "Request budget of the default settings (no job yet): {p0} context tokens, {p1} output tokens.": "Anfragebudget nach den Standardeinstellungen (noch kein Auftrag): {p0} Kontext-Token, {p1} Ausgabe-Token.",
   "Warning: with the {p0} style text a request has only {p1} bytes left for the record's text, glossary terms and dialogue references ({p2} recommended). Long records can fail with a context error and dialogue references are dropped first. Raise the context token limit, lower the output token budget or shorten the style text.": "Warnung: Mit dem Stiltext {p0} bleiben einer Anfrage nur {p1} Bytes für den Text des Datensatzes, Glossarbegriffe und Dialogreferenzen (empfohlen: {p2}). Lange Datensätze können mit einem Kontextfehler fehlschlagen, und Dialogreferenzen werden zuerst weggelassen. Erhöhen Sie das Kontext-Token-Limit, senken Sie das Token-Budget für die Ausgabe oder kürzen Sie den Stiltext.",
-  "No record will use the template's style texts (see Style texts); only glossary terms are added.": "Kein Datensatz wird die Stiltexte der Vorlage verwenden (siehe Stiltexte); nur Glossarbegriffe werden hinzugefügt."
+  "No record will use the template's style texts (see Style texts); only glossary terms are added.": "Kein Datensatz wird die Stiltexte der Vorlage verwenden (siehe Stiltexte); nur Glossarbegriffe werden hinzugefügt.",
+  "Check game fonts": "Spielschriftarten prüfen",
+  "Lists characters of the translations and the usual letters of the target language that game font files lack, and the script lines that name those files. It cannot tell which fonts the game uses.": "Listet Zeichen der Übersetzungen und die üblichen Buchstaben der Zielsprache auf, die in Schriftdateien des Spiels fehlen, und die Skriptzeilen, in denen diese Dateien genannt werden. Welche Schriftarten das Spiel verwendet, lässt sich damit nicht feststellen.",
+  "Checking game fonts…": "Spielschriftarten werden geprüft…",
+  "Fonts were not checked. Report: {path}": "Schriftarten wurden nicht geprüft. Bericht: {path}",
+  "The game folder is not available.": "Der Spielordner ist nicht verfügbar.",
+  "The project has no extracted text.": "Das Projekt enthält keine extrahierten Texte.",
+  "Unity fonts are inside game assets and are not checked.": "Unity-Schriftarten liegen in Spiel-Assets und werden nicht geprüft.",
+  "Font check ({language}): {game} game and {engine} engine font files read, {lacking} lack needed characters, {unreadable} could not be read, {skipped} not checked. Report: {path}": "Schriftprüfung ({language}): {game} Spiel- und {engine} Engine-Schriftdateien gelesen, bei {lacking} fehlen benötigte Zeichen, {unreadable} nicht lesbar, {skipped} nicht geprüft. Bericht: {path}",
+  "No font files were found in the game folder.": "Im Spielordner wurden keine Schriftdateien gefunden.",
+  "No checked font lacks the needed characters.": "Keiner geprüften Schriftart fehlen benötigte Zeichen.",
+  "Check limits were reached: some font files or archives were not read. See the report.": "Prüfgrenzen wurden erreicht: Einige Schriftdateien oder Archive wurden nicht gelesen. Siehe Bericht.",
+  "{font}: missing {characters} (named in {location})": "{font}: es fehlen {characters} (genannt in {location})",
+  "{font}: missing {characters}": "{font}: es fehlen {characters}",
+  "and {count} more fonts; see the report.": "und {count} weitere Schriftarten; siehe Bericht.",
+  "Static evidence only: a listed font may be unused, and a game can choose fonts in code. Replacing fonts is not supported yet.": "Nur statische Hinweise: Eine aufgeführte Schriftart wird möglicherweise nicht verwendet, und ein Spiel kann Schriftarten im Code wählen. Das Ersetzen von Schriftarten wird noch nicht unterstützt."
 }

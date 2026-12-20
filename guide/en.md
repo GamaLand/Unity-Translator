@@ -118,7 +118,11 @@ Use `Play-Translated.cmd` in the game folder to select the translated language. 
 
 Keep the ZIP for `Remove.cmd`. Close the game and select the same folder. Only unchanged receipt-owned additions are removed; modified/linked/unknown files and audit metadata remain. If Ren'Py generated `.rpyc` sidecars of the translation or the language selector, removal stops before deleting anything and names them: review/remove only those sidecars manually, then retry. Never delete unrelated game `.rpyc` files. Old ZIPs still use their original full-copy method.
 
-CLI: `export-renpy-zip --game ... --project ... --language turkish`. Font coverage, layout and wider gameplay still need review.
+After a game or AIO update, an existing ZIP no longer matches: switch back with Alt+L if the ZIP added it and close the game, remove the old patch with its own `Remove.cmd`, update the game, extract and review again, then export and install a new ZIP; the recipient checks refuse a changed game (format 4 compares the game input hashes bound in the ZIP, format 3 the build inventory).
+
+CLI: `export-renpy-zip --game ... --project ... --language turkish`.
+
+On the Export page, **Check game fonts** lists the characters of current translations, plus the usual letters of the target language, that font files in the game folder and its archives lack, and the script lines where those files are named; it reads files only and cannot tell which fonts the game uses. Replacing fonts is not supported yet; check fonts, layout and wider gameplay in the game.
 
 If a pilot report still shows a running job, refresh the report after it stops. A cancelled pilot can be reviewed when the full required sample was attempted and completed results exist. Saving the evaluation unlocks bulk work for matching settings and sources; it does not approve translations.
 

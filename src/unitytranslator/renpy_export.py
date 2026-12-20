@@ -2,6 +2,7 @@
 
 import base64
 import json
+from collections.abc import Callable
 from dataclasses import asdict, replace
 from hashlib import sha256
 from typing import Any
@@ -23,8 +24,13 @@ from unitytranslator.renpy_templates import (
     quoted_literal,
     say_quoted_literal,
 )
-from unitytranslator.repository import ProjectRepository, canonical
-from unitytranslator.source_contracts import ReaderContext, SourceDescriptor, SourceSnapshot
+from unitytranslator.repository import ProjectRepository, canonical, descriptor_rules
+from unitytranslator.source_contracts import (
+    ReaderContext,
+    SourceDescriptor,
+    SourceSnapshot,
+    validate_relative_source,
+)
 from unitytranslator.validation import format_issues
 from unitytranslator.workers.renpy_probe import template_files
 
@@ -39,18 +45,31 @@ _REVIEW_CONTEXTS: WeakKeyDictionary[
 ] = WeakKeyDictionary()
 
 
+# One record scope for the export transaction and its preflight, so they cannot diverge.
+_ROWS_FROM = (
+    "FROM text_units u JOIN source_revisions s ON s.id=u.source_revision "
+    "JOIN work_items w USING(unit_id) "
+    "LEFT JOIN translation_revisions t ON t.id=w.translation_revision "
+    "JOIN source_descriptors d ON d.id=u.logical_source_id "
+    "WHERE u.active=1 AND d.active=1 "
+    "AND d.adapter_id IN ('renpy-templates','renpy-scripts')"
+)
+_HAS_DRAFT = "EXISTS(SELECT 1 FROM editor_drafts e WHERE e.unit_id=u.unit_id)"
+# The columns of _rows that the selection checks read, for the bounded preflight.
+_SELECTION_COLUMNS = (
+    "SELECT u.unit_id,u.source_revision,u.original_key,u.logical_source_id,s.source_text,"
+    "w.version,w.status,w.translation_revision,w.approved_source,w.approved_translation,"
+    "t.text AS translation "
+)
+_Issues = dict[tuple[str, str, str, tuple[ControlMarker, ...]], bool]
+
+
 def _rows(repo: ProjectRepository) -> list[dict[str, Any]]:
     return [dict(row) for row in repo.db.execute(
         "SELECT u.*,s.source_text,s.source_hash,s.context,s.category,s.source_language,"
         "w.version,w.status,w.translation_revision,w.approved_source,w.approved_translation,"
-        "t.text AS translation,"
-        "EXISTS(SELECT 1 FROM editor_drafts e WHERE e.unit_id=u.unit_id) AS has_draft "
-        "FROM text_units u JOIN source_revisions s ON s.id=u.source_revision "
-        "JOIN work_items w USING(unit_id) "
-        "LEFT JOIN translation_revisions t ON t.id=w.translation_revision "
-        "JOIN source_descriptors d ON d.id=u.logical_source_id "
-        "WHERE u.active=1 AND d.active=1 "
-        "AND d.adapter_id IN ('renpy-templates','renpy-scripts') ORDER BY u.unit_id"
+        "t.text AS translation," + _HAS_DRAFT + " AS has_draft "
+        + _ROWS_FROM + " ORDER BY u.unit_id"
     )]
 
 
@@ -301,10 +320,67 @@ def _emit(
     return payloads, counts
 
 
-def export_native(
-    repo: ProjectRepository, language: str, records: list[dict[str, Any]] | None = None,
-) -> dict[str, Any]:
-    """Freeze current approvals and an explicit project-language/native-language mapping."""
+def _has_issues(
+    issues: _Issues, source: str, translation: str, rules: str,
+    markers: tuple[ControlMarker, ...],
+) -> bool:
+    """``format_issues`` is pure; one export call memoizes it by its complete inputs."""
+    key = (source, translation, rules, markers)
+    if key not in issues:
+        issues[key] = bool(format_issues(source, translation, rules=rules, markers=markers))
+    return issues[key]
+
+
+def _check_selection(
+    current: dict[str, dict[str, Any]], records: list[dict[str, Any]] | None,
+    rules_of: Callable[[str], str], markers_of: Callable[[], tuple[ControlMarker, ...]],
+    issues: _Issues,
+) -> tuple[list[dict[str, Any]], dict[str, dict[str, Any]], tuple[ControlMarker, ...]]:
+    """The selection checks shared by the export transaction and its preflight.
+
+    ``current`` holds the rows of the export scope in unit order: every row in the
+    transaction; the approved or explicitly selected rows in the preflight.
+    """
+    if records is None:
+        records = [{key: row[key] for key in _REVISION_KEYS}
+                   for row in current.values() if row["status"] == "approved"]
+    if not records or any(
+        set(record) != set(_REVISION_KEYS)
+        or any(not isinstance(record[key], str) or not record[key]
+               for key in _REVISION_KEYS[:-1])
+        or type(record["version"]) is not int or record["version"] < 0
+        for record in records
+    ) or len({record["unit_id"] for record in records}) != len(records):
+        raise ValueError("Select current approved native translations without duplicates.")
+    selection = {}
+    markers = markers_of()
+    for frozen in records:
+        selected = current.get(frozen["unit_id"])
+        if (
+            selected is None or any(selected[key] != frozen[key] for key in _REVISION_KEYS)
+            or selected["status"] != "approved"
+            or selected["approved_source"] != selected["source_revision"]
+            or selected["approved_translation"] != selected["translation_revision"]
+            or not selected["translation"] or _has_issues(
+                issues, selected["source_text"], selected["translation"],
+                rules := rules_of(selected["unit_id"]), (),
+            )
+        ):
+            raise ValueError("Native export approval, revision or protected format changed.")
+        if _has_issues(issues, selected["source_text"], selected["translation"], rules, markers):
+            # An approval made before the policy cannot carry a broken marker out.
+            raise ValueError(
+                "An approved translation changes a fixed control marker; review it again "
+                "before export."
+            )
+        selection[selected["unit_id"]] = selected
+    return records, selection, markers
+
+
+def _prologue(
+    repo: ProjectRepository, language: str,
+) -> tuple[list[SourceDescriptor], bool, str, str]:
+    """Checks that precede the source probe: language, sources, namespace and grammar."""
     language_identifier(language)
     sources = _sources(repo)
     if not sources or len({source.profile_id for source in sources}) != 1:
@@ -322,6 +398,175 @@ def export_native(
     # Speakers come only from the snapshot's verified records, read with the grammar
     # that snapshot recorded; model output supplies quoted literal text only.
     syntax = _stored_syntax(repo, first)
+    return sources, original, input_language, syntax
+
+
+def _string_conflict(repo: ProjectRepository) -> bool:
+    """Approved global strings that the export transaction would refuse in any order.
+
+    The transaction refuses when an approved string record follows a non-null
+    different value for the same source text. When every approved value of a source
+    text is non-null, two distinct values meet that condition in any snapshot order. A
+    null value resets the comparison depending on that order, so such source texts are
+    left to the transaction.
+    """
+    values: dict[str, set[str | None]] = {}
+    for source_text, translation in repo.db.execute(
+        "SELECT s.source_text,t.text " + _ROWS_FROM
+        + " AND w.status='approved' AND substr(u.original_key,1,7)='string/'"
+    ):
+        values.setdefault(source_text, set()).add(translation)
+    return any(None not in found and len(found) > 1 for found in values.values())
+
+
+def preflight(
+    repo: ProjectRepository, language: str, records: list[dict[str, Any]] | None = None, *,
+    issues: _Issues | None = None, inputs: bool = True,
+) -> None:
+    """Refuse before the source probe what the export transaction would refuse anyway.
+
+    Database-only checks run in the transaction's order with its exact messages, then
+    ``inputs`` hashes the files the current snapshots recorded. Every check runs again in
+    the transaction against fresh rows and a fresh source read; nothing here grants
+    export authority.
+    """
+    sources, _, _, _ = _prologue(repo, language)
+    issues = {} if issues is None else issues
+    with repo.transaction():  # One consistent read; no reader runs inside it.
+        if len({source.format_rules for source in sources}) != 1:
+            raise ValueError("Active Ren'Py sources use more than one text rule.")
+        # _HAS_DRAFT as an IN list, so the index on editor_drafts drives this lookup.
+        if repo.db.execute(
+            "SELECT EXISTS(SELECT 1 " + _ROWS_FROM
+            + " AND u.unit_id IN (SELECT unit_id FROM editor_drafts))"
+        ).fetchone()[0]:
+            raise ValueError("Finish or discard native source editor drafts before exporting.")
+        if records is None:
+            cursor = repo.db.execute(
+                _SELECTION_COLUMNS + _ROWS_FROM + " AND w.status='approved' ORDER BY u.unit_id"
+            )
+        else:
+            cursor = repo.db.execute(
+                _SELECTION_COLUMNS + _ROWS_FROM
+                + " AND u.unit_id IN (SELECT value FROM json_each(?)) ORDER BY u.unit_id",
+                (json.dumps([
+                    record["unit_id"] for record in records
+                    if isinstance(record, dict) and isinstance(record.get("unit_id"), str)
+                ]),),
+            )
+        current = {row["unit_id"]: dict(row) for row in cursor}
+        # repository.descriptor_format_rules, each descriptor parsed once and only when a
+        # selected record needs it, as the transaction's repo.format_rules does.
+        descriptors = dict(repo.db.execute(
+            "SELECT id,descriptor_json FROM source_descriptors "
+            "WHERE adapter_id IN ('renpy-templates','renpy-scripts') AND active=1"
+        ).fetchall())
+        rules: dict[str, str] = {}
+
+        def rules_of(unit_id: str) -> str:
+            row = current[unit_id]
+            owner = row["logical_source_id"]
+            if owner not in rules:
+                rules[owner] = descriptor_rules(descriptors[owner])
+            return unit_rules(rules[owner], str(row["original_key"]))
+
+        _check_selection(current, records, rules_of, repo.control_markers, issues)
+        if _string_conflict(repo):
+            raise ValueError("Conflicting approved global Ren'Py string mappings.")
+    if inputs:
+        check_inputs(repo, sources)
+
+
+def _recorded(
+    repo: ProjectRepository, sources: list[SourceDescriptor],
+) -> list[tuple[SourceDescriptor, dict[str, str]]]:
+    """Fingerprints of each source's latest snapshot, as ``_snapshot_metadata`` selects it.
+
+    A missing or stale snapshot is skipped here; the export transaction refuses it.
+    """
+    found = []
+    for source in sources:
+        repo.check_cancelled()
+        row = repo.db.execute(
+            "SELECT json_extract(ss.metadata_json,'$.fingerprints'),s.descriptor_json "
+            "FROM snapshot_sources s JOIN source_snapshots ss ON ss.id=s.snapshot_id "
+            "WHERE s.source_id=? ORDER BY ss.created_at DESC,ss.rowid DESC LIMIT 1",
+            (source.logical_id,),
+        ).fetchone()
+        if row is None or row[1] != canonical(asdict(source)) or not isinstance(row[0], str):
+            continue
+        recorded = json.loads(row[0])
+        if isinstance(recorded, dict):
+            found.append((source, {
+                relative: digest for relative, digest in recorded.items()
+                if isinstance(relative, str) and isinstance(digest, str)
+            }))
+    return found
+
+
+def recorded_fingerprints(repo: ProjectRepository) -> dict[str, str]:
+    """The game files and digests the current local snapshots recorded."""
+    merged: dict[str, str] = {}
+    for _, recorded in _recorded(repo, _sources(repo)):
+        merged.update(recorded)
+    return merged
+
+
+def check_inputs(
+    repo: ProjectRepository, sources: list[SourceDescriptor] | None = None,
+    known: dict[str, str] | None = None,
+) -> None:
+    """Refuse when a file the current snapshots recorded is missing or changed.
+
+    A changed or missing selected source file changes its descriptor, which the probe
+    reports as a changed source set; any other recorded file makes the snapshot content
+    stale. ``known`` holds current digests that a caller has already computed.
+    """
+    sources = _sources(repo) if sources is None else sources
+    known = known or {}
+    descriptor_changed = stale = False
+    digests: dict[str, str | None] = {}
+
+    def current(relative: str) -> str | None:
+        if relative not in digests:
+            digests[relative] = known.get(relative)
+            if digests[relative] is None:
+                try:
+                    validate_relative_source(relative)
+                    digests[relative] = hash_file(checked_path(repo.paths.game / relative))
+                except (OSError, ValueError):
+                    pass  # Missing or refused by path policy: the probe cannot match it.
+        return digests[relative]
+
+    for source, recorded in _recorded(repo, sources):
+        if source.fingerprint and current(source.source_file) != source.fingerprint:
+            descriptor_changed = True
+        for relative, digest in recorded.items():
+            if current(relative) != digest:
+                stale = True
+    if descriptor_changed:
+        raise ValueError("Native source set changed; extract and review again before exporting.")
+    if stale:
+        raise ValueError("Native source snapshot content is stale; extract locally again.")
+
+
+def export_native(
+    repo: ProjectRepository, language: str, records: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    """Freeze current approvals and an explicit project-language/native-language mapping."""
+    issues: _Issues = {}
+    preflight(repo, language, records, issues=issues)
+    return export_preflighted(repo, language, records, issues=issues)
+
+
+def export_preflighted(
+    repo: ProjectRepository, language: str, records: list[dict[str, Any]] | None = None, *,
+    issues: _Issues | None = None,
+) -> dict[str, Any]:
+    """The authoritative export after a caller's ``preflight``; every check runs again."""
+    issues = {} if issues is None else issues
+    sources, original, input_language, syntax = _prologue(repo, language)
+    first = sources[0]
     # No database transaction is held while the isolated reader runs.
     report = BUILTIN_READERS.select((first.adapter_id,)).probe(
         ReaderContext(
@@ -363,42 +608,9 @@ def export_native(
                        if key not in ("source_file", "source_object", "original_key")}
             if sha256(canonical(meaning).encode()).hexdigest() != row["source_revision"]:
                 raise ValueError("Native source revision does not match its verified record.")
-        if records is None:
-            records = [{key: row[key] for key in _REVISION_KEYS}
-                       for row in rows if row["status"] == "approved"]
-        if not records or any(
-            set(record) != set(_REVISION_KEYS)
-            or any(not isinstance(record[key], str) or not record[key]
-                   for key in _REVISION_KEYS[:-1])
-            or type(record["version"]) is not int or record["version"] < 0
-            for record in records
-        ) or len({record["unit_id"] for record in records}) != len(records):
-            raise ValueError("Select current approved native translations without duplicates.")
-        selection = {}
-        markers = repo.control_markers()
-        for frozen in records:
-            selected = current.get(frozen["unit_id"])
-            if (
-                selected is None or any(selected[key] != frozen[key] for key in _REVISION_KEYS)
-                or selected["status"] != "approved"
-                or selected["approved_source"] != selected["source_revision"]
-                or selected["approved_translation"] != selected["translation_revision"]
-                or not selected["translation"] or format_issues(
-                    selected["source_text"], selected["translation"],
-                    rules=repo.format_rules(selected["unit_id"]),
-                )
-            ):
-                raise ValueError("Native export approval, revision or protected format changed.")
-            if format_issues(
-                selected["source_text"], selected["translation"],
-                rules=repo.format_rules(selected["unit_id"]), markers=markers,
-            ):
-                # An approval made before the policy cannot carry a broken marker out.
-                raise ValueError(
-                    "An approved translation changes a fixed control marker; review it again "
-                    "before export."
-                )
-            selection[selected["unit_id"]] = selected
+        records, selection, markers = _check_selection(
+            current, records, repo.format_rules, repo.control_markers, issues,
+        )
         documents = []
         global_strings: dict[str, str] = {}
         approved_strings: dict[str, str] = {}

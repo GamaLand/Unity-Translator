@@ -1175,6 +1175,17 @@ class ApplicationSession:
             "version_evidence",
         )}}
 
+    @command("font_coverage", identity=EXPORT_STATE, idle=("extraction", EXPORT_STATE))
+    async def command_font_coverage(self, data: Identified) -> dict[str, Any]:
+        """Read-only font evidence; the full report goes to the project's snapshots folder."""
+        from unitytranslator.discovery import save_report
+        from unitytranslator.font_coverage import check, summary
+
+        report = check(self.repo)
+        path = save_report(self.repo.paths, "font-coverage", report)
+        return {**summary(report), "report": str(path), "project_id": self.repo.project_id,
+                "request_token": data.get("request_token")}
+
     @command("export")
     async def command_export(self, data: Mapping[str, Any]) -> str:
         return str(PortableService(self.repo).export())

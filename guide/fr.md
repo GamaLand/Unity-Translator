@@ -123,7 +123,11 @@ Les versions autres que 8.1.2 n’obtiennent un ZIP au format 4 que si leur mote
 
 Gardez le ZIP pour `Remove.cmd`. Fermez le jeu et choisissez le même dossier. Seuls les ajouts propres inchangés sont retirés ; fichiers modifiés/liés/inconnus et reçus restent. Si des `.rpyc` de la traduction ou du sélecteur de langue ont été générés, le retrait s’arrête avant toute suppression et les nomme : examinez/retirez manuellement uniquement ces fichiers puis réessayez. Ne supprimez pas les autres `.rpyc` du jeu. Les anciens ZIP gardent leur méthode de copie complète.
 
-CLI : `export-renpy-zip --game ... --project ... --language turkish`. Polices, disposition et autres scènes restent à vérifier.
+Après une mise à jour du jeu ou de l’AIO, un ZIP existant ne correspond plus : revenez à l’original avec Alt+L si le ZIP l’a ajouté et fermez le jeu, retirez l’ancien correctif avec son propre `Remove.cmd`, mettez le jeu à jour, extrayez et vérifiez de nouveau, puis exportez et installez un nouveau ZIP ; les contrôles du destinataire refusent un jeu modifié (le format 4 compare les empreintes des entrées du jeu liées au ZIP, le format 3 l’inventaire de la version).
+
+CLI : `export-renpy-zip --game ... --project ... --language turkish`.
+
+Sur la page Exporter, **Vérifier les polices du jeu** liste les caractères des traductions actuelles et les lettres usuelles de la langue cible absents des fichiers de police du dossier du jeu et de ses archives, ainsi que les lignes de script où ces fichiers sont nommés ; elle lit seulement les fichiers et ne peut pas savoir quelles polices le jeu utilise. Le remplacement des polices n’est pas encore pris en charge ; vérifiez dans le jeu les polices, la disposition et les autres scènes.
 
 Si le rapport du pilote indique une tâche en cours, actualisez-le après son arrêt. Un pilote annulé peut être évalué si tout l’échantillon requis a été tenté et contient des résultats terminés. Cela autorise le travail complet avec les mêmes réglages et sources, sans valider les traductions.
 
