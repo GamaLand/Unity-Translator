@@ -20,6 +20,7 @@ class ReviewController(PageController):
         "translation_memory_apply": "translation_memory",
         "local_review_preview": "local_review",
         "local_review_run": "local_review",
+        "local_review_pause": "local_review",
         "local_review_cancel": "local_review",
         "approve_all_preview": "approve_all_preview",
         "approve_selection": "approved_many",
@@ -75,13 +76,43 @@ class ReviewController(PageController):
     def local_review(self, command: str, result: Any) -> Completion:
         window = self.window
         if command == "local_review_cancel":
-            window.statusBar().showMessage(tr("Cancelling the local review…"), 8000)
+            if not window.local_review_running:
+                # The backend keeps no resume plan after any cancel: an active run ends
+                # cancelled, and a cancel after the run ended discards its plan.
+                window.local_review_resume = None
+                window.update_local_review_actions()
+            window.statusBar().showMessage(
+                tr("Cancelling the local review…") if window.local_review_running
+                else tr("The local review was cancelled; completed reviews were kept."),
+                8000,
+            )
+            return STOP
+        if command == "local_review_pause":
+            if result is True:
+                window.statusBar().showMessage(
+                    tr("Pausing the local review after the active requests…"), 8000,
+                )
             return STOP
         if command == "local_review_run":
+            # A paused or stopped whole-scope run of the open project can be resumed,
+            # unless Cancel was pressed: a cancel that reached the backend after the run
+            # ended discarded the plan this token names.
+            window.local_review_resume = (
+                {"project_id": result["project_id"], "token": result["resume_token"],
+                 "count": result["resume_count"]}
+                if result.get("resume_token")
+                and result["project_id"] == window.current_project_id
+                and not window.local_review_cancel_requested
+                else None
+            )
+            window.local_review_cancel_requested = False
             # The backend run has ended, even when its project or request is no longer open.
             window.set_local_review_running(False)
         else:
-            window.local_review_action.setEnabled(not window.local_review_running)
+            # Any successful preview replaced the backend plan, a resume plan included.
+            window.local_review_previewing = False
+            window.local_review_resume = None
+            window.update_local_review_actions()
         if result["project_id"] != window.current_project_id or (
             result["request_token"] != window.local_review_token
         ):
@@ -96,8 +127,9 @@ class ReviewController(PageController):
         window.local_review_summary = progress_text(result)
         window.refresh()
         window.review_details.setText(window.local_review_summary)
-        # The stop or cancel reason when there is one, otherwise the counts.
-        window.statusBar().showMessage(window.local_review_summary.split("\n")[-1], 15000)
+        # The stop, pause or cancel reason when there is one, otherwise the counts.
+        lines = window.local_review_summary.split("\n")
+        window.statusBar().showMessage(lines[min(1, len(lines) - 1)], 15000)
         return STOP
 
     def approve_all_preview(self, command: str, result: Any) -> Completion:

@@ -112,6 +112,8 @@ LOCAL_REVIEW_IDLE: tuple[IdleScope, str] = (
     "work", "Wait for extraction or translation to finish before the local review."
 )
 LOCAL_REVIEW_BUSY = "Wait for the local review to finish or cancel it first."
+# A whole-scope review can run for hours; Pause frees the server for other work.
+LOCAL_REVIEW_SCOPE_BUSY = "Wait for the local review to finish, or pause or cancel it first."
 LOCAL_REVIEW_PROJECT_CHANGED = (
     "The open project changed during the local review check. Open the local review again."
 )
@@ -225,14 +227,20 @@ class ApplicationSession:
         self.preparation_cancelled.set()
         self.extraction_cancelled.set()
 
+    def check_local_review_idle(self) -> None:
+        """Refuse model work while a local review runs; a paused review holds nothing."""
+        if self.local_review is not None:
+            if self.local_review.scope:
+                raise ValueError(LOCAL_REVIEW_SCOPE_BUSY)
+            raise ValueError(LOCAL_REVIEW_BUSY)
+
     def prepare_job(self, command: str, data: dict[str, Any]) -> dict[str, Any]:
         repo = self.repo
         if not self.preparing.is_set():
             self.reserve_preparation()
         repo.db.set_progress_handler(lambda: int(self.operation_cancelled()), 10000)
         try:
-            if self.local_review is not None:
-                raise ValueError(LOCAL_REVIEW_BUSY)
+            self.check_local_review_idle()
             if self.extracting or self.jobs is None or self.jobs.active_job is not None:
                 raise ValueError("Translation cannot start before extraction finishes.")
             repo.check_cancelled()
@@ -1002,8 +1010,16 @@ class ApplicationSession:
 
     @command("local_review_preview", identity=LOCAL_REVIEW_IDENTITY, idle=LOCAL_REVIEW_IDLE)
     async def command_local_review_preview(self, data: LocalReviewPayload) -> dict[str, Any]:
-        """Count the records in scope and check the already running server and model."""
+        """Count the records in scope and check the already running server and model.
+
+        ``scope`` "all" plans every eligible record of the filters for one run in internal
+        slices; without it the plan holds at most one run's worth of records, as before.
+        """
         self.local_review_plan = None
+        scope = data.get("scope")
+        if scope not in (None, "all"):
+            # The selection message of local_review.SELECTION_MESSAGE.
+            raise ValueError("The local review selection is invalid.")
         reviewer = reviewer_profile(data.get("profile"))
         # The selection belongs to this repository; the server check below yields, and
         # another project may be opened meanwhile.
@@ -1011,6 +1027,7 @@ class ApplicationSession:
         project_id = repo.project_id
         plan = local_review_selection(
             repo, reviewer, data.get("filters", {}), data.get("units"),
+            whole_scope=scope == "all",
         )
         await check_server(reviewer)
         if self.repository is not repo:
@@ -1020,7 +1037,10 @@ class ApplicationSession:
             "project_id": project_id, "token": token, "reviewer": reviewer,
             "units": plan["units"],
         }
+        if scope == "all":
+            self.local_review_plan |= {"scope": "all", "scope_total": len(plan["units"])}
         return {key: value for key, value in plan.items() if key != "units"} | {
+            "scope": scope,
             "project_id": project_id, "request_token": data.get("request_token"),
             "token": token, "provider": reviewer["provider"], "address": reviewer["address"],
             "model": reviewer["model"], "prompt_version": reviewer["prompt_version"],
@@ -1037,20 +1057,51 @@ class ApplicationSession:
             pending["token"] != data.get("token")
         ):
             raise ValueError("Local review preview expired. Open it again.")
+        # The confirmed scope is bound: a selection plan cannot run as a whole scope, and a
+        # whole-scope plan runs only with the record count the user confirmed.
+        count = data.get("scope_count")
+        if data.get("scope") != pending.get("scope") or (
+            pending.get("scope") == "all"
+            and (type(count) is not int or count != len(pending["units"]))
+        ):
+            raise ValueError("Local review preview expired. Open it again.")
         review = LocalReviewRun(
             self.repo, pending, parallel_requests=data.get("parallel_requests", 1),
         )
+        # The run holds its own copy of the records; a whole scope can be large.
+        del pending
         self.local_review, self.local_review_task = review, asyncio.current_task()
         try:
             result = await review.run(self.progress)
         finally:
             self.local_review, self.local_review_task = None, None
+        if review.resumable() and self.repository is review.repo:
+            remainder = review.remainder()
+            # Kept in memory only: Resume runs the untried records with the same reviewer.
+            # Closing the project or a new preview drops it; a new preview of the same
+            # filters and settings skips every revision already reviewed.
+            token = uuid4().hex
+            self.local_review_plan = {
+                "project_id": review.repo.project_id, "token": token,
+                "reviewer": review.reviewer, "units": remainder,
+                "scope": "all", "scope_total": review.total,
+                "progress": review.progress_state(), "resume": True,
+            }
+            result |= {"resume_token": token, "resume_count": len(remainder)}
         return {**result, "request_token": data.get("request_token")}
+
+    @command("local_review_pause", project=False)
+    async def command_local_review_pause(self, data: Mapping[str, Any]) -> bool:
+        """Pause a whole-scope run after its active requests; False when nothing pauses."""
+        return self.local_review.pause() if self.local_review is not None else False
 
     @command("local_review_cancel", project=False)
     async def command_local_review_cancel(self, data: Mapping[str, Any]) -> bool:
         if self.local_review is not None:
             self.local_review.cancel()
+        elif self.local_review_plan is not None and self.local_review_plan.get("resume"):
+            # Cancelling a paused or stopped review discards its resume plan.
+            self.local_review_plan = None
         return True
 
     @command("approve_all_preview", identity=APPROVE_ALL_IDENTITY)
@@ -1270,8 +1321,7 @@ class ApplicationSession:
     async def command_run_job(self, data: RunPayload) -> dict[str, Any]:
         if self.jobs is None or self.extracting:
             raise ValueError("The project or extraction state does not allow translation.")
-        if self.local_review is not None:
-            raise ValueError(LOCAL_REVIEW_BUSY)
+        self.check_local_review_idle()
         if "model_selection" in data:
             selected = data["model_selection"]
             saved = json.loads(JobStore(self.repo).job(data["job_id"])["profile_json"])

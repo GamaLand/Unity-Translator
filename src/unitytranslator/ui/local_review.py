@@ -28,39 +28,57 @@ def review_lines(reviews: list[dict[str, Any]]) -> list[str]:
     return lines
 
 
+def whole_scope(result: dict[str, Any]) -> bool:
+    return result.get("scope") == "all"
+
+
+def counts_text(result: dict[str, Any]) -> str:
+    """The filter counts; a whole-scope preview has nothing left for a later run."""
+    if whole_scope(result):
+        return tr(
+            "In the current filters: {p0} records; {p1} without a translation, {p2} already "
+            "reviewed with these settings.",
+            p0=str(result["in_scope"]), p1=str(result["without_translation"]),
+            p2=str(result["already_reviewed"]),
+        )
+    return tr(
+        "In the current filters: {p0} records; {p1} without a translation, {p2} already "
+        "reviewed with these settings, {p3} left for a later run (at most {p4} per run).",
+        p0=str(result["in_scope"]), p1=str(result["without_translation"]),
+        p2=str(result["already_reviewed"]), p3=str(result["remaining"]),
+        p4=str(MAX_RUN_RECORDS),
+    )
+
+
 def confirmation_text(result: dict[str, Any]) -> str:
     """What the explicit confirmation states before any request is sent."""
-    return "\n\n".join([
+    parts = [
         tr(
             "Send {p0} records to the model {p1} on the already running server {p2}?",
-            p0=str(result["selected"]), p1=result["model"], p2=result["address"],
+            p0=str(result["eligible"] if whole_scope(result) else result["selected"]),
+            p1=result["model"], p2=result["address"],
         ),
         tr(
             "The local reviewer only adds issue codes to the current translations. It never "
             "edits text, approves, changes a status or removes a check. Codes stay with the "
             "reviewed revision; editing or replacing the text leaves them behind."
         ),
-        tr(
-            "In the current filters: {p0} records; {p1} without a translation, {p2} already "
-            "reviewed with these settings, {p3} left for a later run (at most {p4} per run).",
-            p0=str(result["in_scope"]), p1=str(result["without_translation"]),
-            p2=str(result["already_reviewed"]), p3=str(result["remaining"]),
-            p4=str(MAX_RUN_RECORDS),
-        ),
-    ])
+        counts_text(result),
+    ]
+    if whole_scope(result):
+        parts.append(tr(
+            "They are sent in parts of {p0} records. You can pause, resume or cancel from "
+            "Bulk actions; completed reviews are kept, and running the local reviewer again "
+            "with the same settings skips them.",
+            p0=str(MAX_RUN_RECORDS),
+        ))
+    return "\n\n".join(parts)
 
 
 def nothing_to_review_text(result: dict[str, Any]) -> str:
     """The information shown instead of a send question when no record is selected."""
     return "\n\n".join([
-        tr("No current translations are left to review."),
-        tr(
-            "In the current filters: {p0} records; {p1} without a translation, {p2} already "
-            "reviewed with these settings, {p3} left for a later run (at most {p4} per run).",
-            p0=str(result["in_scope"]), p1=str(result["without_translation"]),
-            p2=str(result["already_reviewed"]), p3=str(result["remaining"]),
-            p4=str(MAX_RUN_RECORDS),
-        ),
+        tr("No current translations are left to review."), counts_text(result),
     ])
 
 
@@ -73,7 +91,19 @@ def progress_text(result: dict[str, Any]) -> str:
     )
     if result["status"] == "cancelled":
         text += "\n" + tr("The local review was cancelled; completed reviews were kept.")
+    if result["status"] == "paused":
+        text += "\n" + tr(
+            "The local review is paused; completed reviews were kept and {p0} records are "
+            "left. Use Resume local review to continue.",
+            p0=str(result.get("resume_count", result.get("unattempted", 0))),
+        )
     stop = result.get("stop")
     if stop:
         text += "\n" + localize(Failure(stop["message"], code=stop["code"], params=stop["params"]))
+        if result.get("resume_count"):
+            text += "\n" + tr(
+                "{p0} records are left; Resume local review continues them with the same "
+                "model once the server is ready.",
+                p0=str(result["resume_count"]),
+            )
     return text

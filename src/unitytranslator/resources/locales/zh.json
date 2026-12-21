@@ -1606,5 +1606,16 @@
   "and {count} more fonts; see the report.": "另有 {count} 个字体；请查看报告。",
   "Static evidence only: a listed font may be unused, and a game can choose fonts in code. Replacing fonts is not supported yet.": "仅为静态证据：列出的字体可能未被使用，游戏也可能在代码中选择字体。暂不支持替换字体。",
   "Upgrade Ren'Py text rules to renpy-text-v4 on this extraction": "在本次提取时将 Ren'Py 文本规则升级到 renpy-text-v4",
-  "Existing projects keep their text rule; new projects already use the newest one. When checked, the extraction also reads self-closing custom tags that the game registers statically and checks every translation against the new rule: only failing translations return to review. Finish or cancel unfinished jobs first. Text rules are never downgraded.": "现有项目保留其文本规则；新项目已使用最新规则。勾选后，提取还会读取游戏静态注册的自闭合自定义标签，并按新规则检查每条译文：只有未通过检查的译文会退回审校。请先完成或取消未完成的任务。文本规则永远不会降级。"
+  "Existing projects keep their text rule; new projects already use the newest one. When checked, the extraction also reads self-closing custom tags that the game registers statically and checks every translation against the new rule: only failing translations return to review. Finish or cancel unfinished jobs first. Text rules are never downgraded.": "现有项目保留其文本规则；新项目已使用最新规则。勾选后，提取还会读取游戏静态注册的自闭合自定义标签，并按新规则检查每条译文：只有未通过检查的译文会退回审校。请先完成或取消未完成的任务。文本规则永远不会降级。",
+  "Pause local review": "暂停本地审核",
+  "Resume local review": "继续本地审核",
+  "Stops sending after the active requests finish. Completed reviews are kept.": "在活动请求完成后停止发送。已完成的审核会保留。",
+  "Continues the paused or stopped local review with the same model and records, without a new preview.": "使用相同的模型和记录继续已暂停或已停止的本地审核，无需重新预览。",
+  "Pausing the local review after the active requests…": "正在等待活动请求完成后暂停本地审核…",
+  "In the current filters: {p0} records; {p1} without a translation, {p2} already reviewed with these settings.": "当前筛选条件下的结果：{p0} 条记录；其中 {p1} 条缺失翻译，{p2} 条已按此设置完成审核。",
+  "They are sent in parts of {p0} records. You can pause, resume or cancel from Bulk actions; completed reviews are kept, and running the local reviewer again with the same settings skips them.": "记录将按每部分 {p0} 条发送。您可以在“批量操作”中暂停、继续或取消；已完成的审核会保留，使用相同设置再次运行本地审核员时会跳过它们。",
+  "The local review is paused; completed reviews were kept and {p0} records are left. Use Resume local review to continue.": "本地审核已暂停；已完成的审核已保留，还剩 {p0} 条记录。使用“继续本地审核”继续。",
+  "{p0} records are left; Resume local review continues them with the same model once the server is ready.": "还剩 {p0} 条记录；服务器就绪后，“继续本地审核”会使用相同的模型继续处理它们。",
+  "The local review stopped after {p0} records in a row failed. Completed reviews were kept; check the model and its settings, then run the review again.": "连续 {p0} 条记录审核失败，本地审核已停止。已完成的审核已保留；请检查模型及其设置，然后重新运行审核。",
+  "Wait for the local review to finish, or pause or cancel it first.": "请等待本地审核完成，或先暂停或取消当前审核。"
 }

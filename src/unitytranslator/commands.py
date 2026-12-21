@@ -225,6 +225,10 @@ class LocalReviewPayload(Identified, total=False):
     token: str
     user_action: bool
     parallel_requests: int
+    # "all": the whole eligible scope in internal chunks.
+    scope: str | None
+    # Number of frozen records the run must cover.
+    scope_count: int
 
 
 class ApproveAllPayload(Identified, total=False):

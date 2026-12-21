@@ -18,7 +18,9 @@ from test_repository import draft
 from unitytranslator import local_review
 from unitytranslator.application import (
     LOCAL_REVIEW_BUSY,
+    LOCAL_REVIEW_IDLE,
     LOCAL_REVIEW_PROJECT_CHANGED,
+    LOCAL_REVIEW_SCOPE_BUSY,
     ApplicationSession,
 )
 from unitytranslator.diagnostics import Diagnostic, english_catalog
@@ -609,7 +611,9 @@ def test_guards_explicit_action_and_busy_state(tmp_path: Path) -> None:
                     })
                 assert server.reviews == [] and stored(session.repo) == []
                 # While a review runs, translation and other model requests wait for it.
-                session.local_review = SimpleNamespace(cancel=lambda: None)  # type: ignore[assignment]
+                session.local_review = SimpleNamespace(  # type: ignore[assignment]
+                    cancel=lambda: None, scope=False,
+                )
                 try:
                     job = JobStore(session.repo).create(
                         ["UI/d"], GenerationProfile("llama-cpp", profile(1)["address"], "m", 8192),
@@ -850,6 +854,768 @@ def test_quality_audit_lists_records_flagged_only_by_the_local_reviewer(
                 assert "Yerel inceleyici" in html
                 assert "Local reviewer: meaning; Local reviewer: tone" in html
                 assert row(session.repo, "UI/a")["status"] == "translated"
+        finally:
+            await session.close()
+
+    asyncio.run(main())
+
+
+# Chunked whole-scope runs (Q5): one confirmed scope in internal slices with pause, resume
+# and a consecutive-failure guard. CHUNK_RECORDS is lowered so a few records span slices.
+
+
+async def open_large_session(
+    tmp_path: Path, n: int, untranslated: int = 0,
+) -> tuple[ApplicationSession, dict[str, Any], list[Any]]:
+    """n translated records R/00000…, then ``untranslated`` records without a translation."""
+    events: list[Any] = []
+    session = ApplicationSession(events.append)
+    game = tmp_path / "game"
+    game.mkdir()
+    opened = await session.dispatch(
+        "open", {"game": str(game), "project": str(tmp_path / "project")},
+    )
+    repo = session.repo
+    repo.ingest([draft(f"R/{i:05d}", f"Line {i}") for i in range(n + untranslated)], {})
+    for i in range(n):
+        repo.edit(f"R/{i:05d}", 0, f"Satır {i}")
+    return session, {"project_id": opened["project_id"]}, events
+
+
+async def until(condition: Callable[[], bool], limit: float = 20.0) -> None:
+    for _ in range(int(limit / 0.01)):
+        if condition():
+            return
+        await asyncio.sleep(0.01)
+    raise AssertionError("The condition was not reached.")
+
+
+async def scope_preview(
+    session: ApplicationSession, identity: dict[str, Any], port: int, **values: Any,
+) -> dict[str, Any]:
+    return await session.dispatch("local_review_preview", {
+        **identity, "profile": profile(port, **values.pop("profile", {})),
+        "filters": values.pop("filters", {}), "scope": "all", **values,
+    })
+
+
+async def scope_run(
+    session: ApplicationSession, identity: dict[str, Any], token: str, count: Any,
+    **extra: Any,
+) -> dict[str, Any]:
+    return await session.dispatch("local_review_run", {
+        **identity, "token": token, "user_action": True, "scope": "all",
+        "scope_count": count, **extra,
+    })
+
+
+def sources(server: FakeServer) -> list[str]:
+    """The source text of every review request the server received, in order."""
+    return [
+        json.loads(payload["messages"][1]["content"])["source"] for payload in server.reviews
+    ]
+
+
+def review_rows(repo: Any) -> list[tuple[str, str]]:
+    return [
+        (r[0], r[1]) for r in repo.db.execute(
+            "SELECT unit_id,translation_revision FROM local_reviews ORDER BY unit_id"
+        )
+    ]
+
+
+def gated(
+    release: asyncio.Event,
+    hold: Callable[[dict[str, Any]], bool] = lambda _: True,
+    issues: Callable[[dict[str, Any]], list[str]] = lambda _: [],
+) -> Reply:
+    """Replies valid verdicts; requests matching ``hold`` wait for ``release`` first."""
+    async def respond(payload: dict[str, Any], request: dict[str, Any]) -> tuple[int, Any]:
+        if hold(request):
+            await release.wait()
+        return 200, verdict(request, issues(request))
+    return respond
+
+
+def test_scope_run_reviews_every_eligible_record_in_chunks(tmp_path: Path) -> None:
+    async def main() -> None:
+        session, identity, events = await open_large_session(tmp_path, 1201)
+        try:
+            async with FakeServer() as server:
+                before = state(session.repo)
+                preview = await scope_preview(session, identity, server.port)
+                assert (preview["selected"], preview["remaining"], preview["eligible"]) == (
+                    500, 701, 1201,
+                )
+                assert preview["scope"] == "all" and len(preview["samples"]) == 20
+                plan = session.local_review_plan
+                assert plan is not None and len(plan["units"]) == 1201
+                result = await scope_run(
+                    session, identity, preview["token"], 1201, parallel_requests=8,
+                )
+                assert result["status"] == "completed" and result["stop"] is None
+                assert (result["total"], result["reviewed"], result["unattempted"]) == (
+                    1201, 1201, 0,
+                )
+                assert result["scope"] == "all" and "resume_token" not in result
+                assert len(server.reviews) == 1201 and len(set(sources(server))) == 1201
+                assert len(review_rows(session.repo)) == 1201
+                reviewed = [
+                    event["reviewed"] for event in events if event.get("kind") == "local_review"
+                ]
+                assert reviewed == sorted(reviewed) and reviewed[-1] == 1201
+                assert state(session.repo) == before
+                assert session.local_review_plan is None
+        finally:
+            await session.close()
+
+    asyncio.run(main())
+
+
+def test_legacy_preview_and_run_are_unchanged(tmp_path: Path) -> None:
+    async def main() -> None:
+        session, identity, _ = await open_large_session(tmp_path, 1201)
+        try:
+            release = asyncio.Event()
+            async with FakeServer(gated(release)) as server:
+                preview = await session.dispatch("local_review_preview", {
+                    **identity, "profile": profile(server.port), "filters": {},
+                })
+                assert (preview["selected"], preview["remaining"], preview["eligible"]) == (
+                    500, 701, 1201,
+                )
+                assert preview["scope"] is None
+                plan = session.local_review_plan
+                assert plan is not None and len(plan["units"]) == 500 and "scope" not in plan
+                task = asyncio.create_task(session.dispatch("local_review_run", {
+                    **identity, "token": preview["token"], "user_action": True,
+                    "parallel_requests": 4,
+                }))
+                await until(lambda: len(server.reviews) == 4)
+                # A selection run cannot pause; it keeps the earlier behaviour.
+                assert await session.dispatch("local_review_pause", {}) is False
+                release.set()
+                result = await task
+                assert result["status"] == "completed"
+                assert (result["total"], result["reviewed"], result["failed"]) == (500, 500, 0)
+                assert {
+                    "kind", "project_id", "status", "total", "reviewed", "flagged", "changed",
+                    "failed", "failure_codes", "code_counts", "stop", "model", "address",
+                    "prompt_version",
+                } <= result.keys()
+                assert result["scope"] == "selection" and result["unattempted"] == 0
+                assert "resume_token" not in result and session.local_review_plan is None
+                assert len(server.reviews) == 500
+                too_many = [f"R/{index:05d}" for index in range(MAX_RUN_RECORDS + 1)]
+                with pytest.raises(Diagnostic) as error:
+                    await scope_preview(session, identity, server.port, units=too_many)
+                assert error.value.params == {"p0": str(MAX_RUN_RECORDS)}
+        finally:
+            await session.close()
+
+    asyncio.run(main())
+
+
+def test_scope_binding_refuses_mismatches(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(local_review, "CHUNK_RECORDS", 3)
+
+    async def main() -> None:
+        session, identity, _ = await open_large_session(tmp_path, 8)
+        try:
+            async with FakeServer() as server:
+                for extra in (
+                    {"scope_count": 8},  # Without scope.
+                    {"scope": "all"}, {"scope": "all", "scope_count": 7},
+                    {"scope": "all", "scope_count": 9}, {"scope": "all", "scope_count": True},
+                    {"scope": "all", "scope_count": "8"}, {"scope": "all", "scope_count": 8.0},
+                ):
+                    preview = await scope_preview(session, identity, server.port)
+                    assert preview["eligible"] == 8
+                    with pytest.raises(ValueError, match="preview expired"):
+                        await session.dispatch("local_review_run", {
+                            **identity, "token": preview["token"], "user_action": True,
+                            **extra,
+                        })
+                    # The refused run consumed the plan.
+                    assert session.local_review_plan is None
+                    with pytest.raises(ValueError, match="preview expired"):
+                        await scope_run(session, identity, preview["token"], 8)
+                # A selection preview cannot be widened to a whole scope.
+                legacy = await session.dispatch("local_review_preview", {
+                    **identity, "profile": profile(server.port), "filters": {},
+                })
+                with pytest.raises(ValueError, match="preview expired"):
+                    await scope_run(session, identity, legacy["token"], 8)
+                assert session.local_review_plan is None
+                for scope in ("bogus", "ALL", 1, True):
+                    with pytest.raises(ValueError, match="selection is invalid"):
+                        await session.dispatch("local_review_preview", {
+                            **identity, "profile": profile(server.port), "scope": scope,
+                        })
+                    assert session.local_review_plan is None
+                assert server.reviews == [] and review_rows(session.repo) == []
+        finally:
+            await session.close()
+
+    asyncio.run(main())
+
+
+def test_pause_finishes_active_requests_and_resume_continues(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(local_review, "CHUNK_RECORDS", 3)
+
+    async def main() -> None:
+        session, identity, _ = await open_large_session(tmp_path, 8)
+        try:
+            release = asyncio.Event()
+            async with FakeServer(gated(release)) as server:
+                before = state(session.repo)
+                preview = await scope_preview(session, identity, server.port)
+                task = asyncio.create_task(scope_run(
+                    session, identity, preview["token"], 8, parallel_requests=2,
+                ))
+                await until(lambda: len(server.reviews) == 2)
+                assert await session.dispatch("local_review_pause", {}) is True
+                release.set()
+                result = await task
+                # The active requests finished and were stored; nothing else was sent.
+                assert result["status"] == "paused" and result["stop"] is None
+                assert (result["total"], result["reviewed"]) == (8, 2)
+                assert result["resume_count"] == result["unattempted"] == 6
+                assert len(server.reviews) == 2 and len(review_rows(session.repo)) == 2
+                plan = session.local_review_plan
+                assert plan is not None and plan["resume"] is True
+                assert plan["token"] == result["resume_token"] and len(plan["units"]) == 6
+                # While paused, other model work is allowed.
+                assert session.local_review is None and not session.busy("work")
+                models = await session.dispatch("models", profile(server.port))
+                assert [model["id"] for model in models] == ["synthetic"]
+                resumed = await scope_run(
+                    session, identity, result["resume_token"], 6, parallel_requests=2,
+                )
+                assert resumed["status"] == "completed" and "resume_token" not in resumed
+                # Counters continue across the resume.
+                assert (resumed["total"], resumed["reviewed"], resumed["unattempted"]) == (
+                    8, 8, 0,
+                )
+                assert len(server.reviews) == 8 and len(set(sources(server))) == 8
+                assert len(review_rows(session.repo)) == 8
+                assert session.local_review_plan is None
+                assert state(session.repo) == before
+        finally:
+            await session.close()
+
+    asyncio.run(main())
+
+
+def test_cancel_leaves_no_resume_plan_and_cancel_discards_a_paused_plan(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(local_review, "CHUNK_RECORDS", 3)
+
+    async def main() -> None:
+        session, identity, _ = await open_large_session(tmp_path, 8)
+        try:
+            release = asyncio.Event()
+            async with FakeServer(gated(release)) as server:
+                preview = await scope_preview(session, identity, server.port)
+                task = asyncio.create_task(scope_run(session, identity, preview["token"], 8))
+                await until(lambda: len(server.reviews) == 1)
+                assert await session.dispatch("local_review_cancel", {}) is True
+                result = await task
+                assert result["status"] == "cancelled" and "resume_token" not in result
+                assert session.local_review_plan is None
+                # Cancel leaves a fresh preview alone, as before.
+                preview = await scope_preview(session, identity, server.port)
+                assert await session.dispatch("local_review_cancel", {}) is True
+                assert session.local_review_plan is not None
+                # A paused run: Resume must repeat the bound scope.
+                task = asyncio.create_task(scope_run(session, identity, preview["token"], 8))
+                await until(lambda: len(server.reviews) == 2)
+                assert await session.dispatch("local_review_pause", {}) is True
+                release.set()
+                paused = await task
+                assert paused["status"] == "paused" and paused["resume_count"] == 7
+                with pytest.raises(ValueError, match="preview expired"):
+                    await session.dispatch("local_review_run", {
+                        **identity, "token": paused["resume_token"], "user_action": True,
+                    })
+                assert session.local_review_plan is None
+                # Pause again, then cancel while paused: the resume plan is discarded.
+                release.clear()
+                preview = await scope_preview(session, identity, server.port)
+                assert preview["eligible"] == 7
+                task = asyncio.create_task(scope_run(session, identity, preview["token"], 7))
+                await until(lambda: len(server.reviews) == 3)
+                assert await session.dispatch("local_review_pause", {}) is True
+                release.set()
+                paused = await task
+                assert paused["status"] == "paused" and session.local_review_plan is not None
+                assert await session.dispatch("local_review_cancel", {}) is True
+                assert session.local_review_plan is None
+                with pytest.raises(ValueError, match="preview expired"):
+                    await scope_run(
+                        session, identity, paused["resume_token"], paused["resume_count"],
+                    )
+                assert len(review_rows(session.repo)) == 2
+        finally:
+            await session.close()
+
+    asyncio.run(main())
+
+
+def test_restart_resume_skips_reviewed_revisions(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(local_review, "CHUNK_RECORDS", 3)
+
+    async def main() -> None:
+        session, identity, _ = await open_large_session(tmp_path, 8)
+        release = asyncio.Event()
+        server = FakeServer(gated(release, lambda request: request["source"] == "Line 3"))
+        async with server:
+            try:
+                preview = await scope_preview(session, identity, server.port)
+                task = asyncio.create_task(scope_run(session, identity, preview["token"], 8))
+                await until(lambda: len(server.reviews) == 4)
+                assert len(review_rows(session.repo)) == 3
+                assert await session.dispatch("local_review_cancel", {}) is True
+                result = await task
+                assert (result["status"], result["reviewed"]) == ("cancelled", 3)
+            finally:
+                await session.close()
+            assert session.local_review_plan is None
+            release.set()
+            # A new session: a preview of the same filters and settings resumes.
+            session = ApplicationSession()
+            try:
+                opened = await session.dispatch("open", {
+                    "game": str(tmp_path / "game"), "project": str(tmp_path / "project"),
+                })
+                identity = {"project_id": opened["project_id"]}
+                preview = await scope_preview(session, identity, server.port)
+                assert (preview["already_reviewed"], preview["eligible"]) == (3, 5)
+                result = await scope_run(session, identity, preview["token"], 5)
+                assert (result["status"], result["total"], result["reviewed"]) == (
+                    "completed", 5, 5,
+                )
+                assert len(server.reviews) == 9
+                assert sources(server)[4:] == [f"Line {i}" for i in range(3, 8)]
+                assert len(review_rows(session.repo)) == 8
+            finally:
+                await session.close()
+
+    asyncio.run(main())
+
+
+def test_data_changes_after_the_preview(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(local_review, "CHUNK_RECORDS", 3)
+
+    async def main() -> None:
+        session, identity, _ = await open_large_session(tmp_path, 8, untranslated=1)
+        try:
+            release = asyncio.Event()
+            async with FakeServer(
+                gated(release, lambda request: request["source"] == "Line 0")
+            ) as server:
+                repo = session.repo
+                preview = await scope_preview(session, identity, server.port)
+                assert (preview["eligible"], preview["without_translation"]) == (8, 1)
+                task = asyncio.create_task(scope_run(session, identity, preview["token"], 8))
+                await until(lambda: len(server.reviews) == 1)
+                # (a) Edited in a later slice, (b) translated after the preview, (c) approved.
+                repo.edit("R/00005", row(repo, "R/00005")["version"], "Değişti")
+                repo.edit("R/00008", row(repo, "R/00008")["version"], "Satır 8")
+                approved = row(repo, "R/00006")
+                repo.approve("R/00006", approved["version"])
+                release.set()
+                result = await task
+                assert result["status"] == "completed"
+                assert (result["reviewed"], result["changed"], result["failed"]) == (7, 1, 0)
+                reviewed = dict(review_rows(repo))
+                assert "R/00005" not in reviewed and "R/00008" not in reviewed
+                assert "Line 5" not in sources(server) and "Line 8" not in sources(server)
+                # The approval kept the revision: it was reviewed and stays approved.
+                after = row(repo, "R/00006")
+                assert reviewed["R/00006"] == approved["translation_revision"]
+                assert after["status"] == "approved"
+                assert after["translation_revision"] == approved["translation_revision"]
+        finally:
+            await session.close()
+
+    asyncio.run(main())
+
+
+def test_server_stop_mid_scope_keeps_reviews_and_resumes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(local_review, "CHUNK_RECORDS", 3)
+    broken = {"after": 4, "calls": 0}
+
+    async def respond(payload: dict[str, Any], request: dict[str, Any]) -> tuple[int, Any]:
+        broken["calls"] += 1
+        if broken["calls"] > broken["after"]:
+            return 500, b"model not loaded"
+        return 200, verdict(request, [])
+
+    async def main() -> None:
+        session, identity, _ = await open_large_session(tmp_path, 8)
+        try:
+            async with FakeServer(respond) as server:
+                preview = await scope_preview(session, identity, server.port)
+                result = await scope_run(session, identity, preview["token"], 8)
+                assert result["status"] == "stopped" and result["reviewed"] == 4
+                assert result["stop"]["code"] == STOP_MODEL_MISSING
+                # The record that hit the stop is the first one left.
+                assert result["resume_count"] == result["unattempted"] == 4
+                plan = session.local_review_plan
+                assert plan is not None
+                assert [unit for unit, _ in plan["units"]] == [
+                    f"R/{i:05d}" for i in range(4, 8)
+                ]
+                broken["after"] = 1_000
+                resumed = await scope_run(session, identity, result["resume_token"], 4)
+                assert resumed["status"] == "completed" and resumed["reviewed"] == 8
+                assert len(server.reviews) == 9 and len(review_rows(session.repo)) == 8
+                # A server that disappears: an unreachable stop with every record left.
+                other = FakeServer()
+                async with other:
+                    preview = await scope_preview(
+                        session, identity, other.port, profile={"temperature": 0.5},
+                    )
+                result = await scope_run(session, identity, preview["token"], 8)
+                assert result["status"] == "stopped"
+                assert result["stop"]["code"] == STOP_UNREACHABLE
+                assert result["resume_count"] == 8 and result["reviewed"] == 0
+
+                # A timeout stops a whole-scope run but only fails one record of a selection.
+                async def timeout(*args: Any) -> dict[str, Any]:
+                    raise ProviderError("timeout", "Timed out.")
+
+                monkeypatch.setattr(local_review, "review_record", timeout)
+                preview = await scope_preview(
+                    session, identity, server.port, profile={"temperature": 0.7},
+                )
+                result = await scope_run(session, identity, preview["token"], 8)
+                assert result["status"] == "stopped" and result["stop"]["reason"] == "timeout"
+                assert result["stop"]["code"] == STOP_UNREACHABLE
+                assert result["resume_count"] == 8 and result["failed"] == 0
+                legacy = await review(
+                    session, identity, server.port, profile={"temperature": 0.7},
+                )
+                assert legacy["status"] == "completed" and legacy["stop"] is None
+                assert legacy["failure_codes"] == {"timeout": 8}
+        finally:
+            await session.close()
+
+    asyncio.run(main())
+
+
+def test_consecutive_failures_stop_a_scope_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(local_review, "CHUNK_RECORDS", 3)
+
+    async def invalid(payload: dict[str, Any], request: dict[str, Any]) -> tuple[int, Any]:
+        return 200, completion("not json")
+
+    def scripted(steps: list[str]) -> list[str]:
+        calls: list[str] = []
+
+        async def fake(provider: Any, reviewer: Any, item: Any) -> dict[str, Any]:
+            step = steps[len(calls)] if len(calls) < len(steps) else "e"
+            calls.append(item["unit_id"])
+            if step == "ok":
+                return {"issues": [], "note": "", "metadata": {}}
+            if step == "c":
+                raise ProviderError(
+                    "context", "Synthetic failure.", dict(local_review.BUDGET_REFUSAL),
+                )
+            raise ProviderError("response_schema_error", "Synthetic failure.")
+
+        monkeypatch.setattr(local_review, "review_record", fake)
+        return calls
+
+    async def main() -> None:
+        session, identity, _ = await open_large_session(tmp_path, 30)
+        try:
+            async with FakeServer(invalid) as server:
+                preview = await scope_preview(session, identity, server.port)
+                result = await scope_run(session, identity, preview["token"], 30)
+                assert result["status"] == "stopped" and len(server.reviews) == 20
+                stop = result["stop"]
+                assert stop["code"] == local_review.STOP_FAILURES
+                assert stop["params"] == {"p0": "20"}
+                assert stop["reason"] == "consecutive_failures"
+                assert stop["message"] == local_review.STOP_FAILURES.format(p0="20")
+                assert "_" not in stop["message"]
+                assert local_review.STOP_FAILURES in english_catalog()
+                assert result["failed"] == 20 and result["unattempted"] == 10
+                # Resume would repeat the same reviewer; a new run with changed settings
+                # skips the reviewed revisions instead.
+                assert "resume_token" not in result and "resume_count" not in result
+                assert session.local_review_plan is None
+                assert review_rows(session.repo) == []
+                # Local budget refusals send no request and do not count toward the streak.
+                calls = scripted(["e"] * 19 + ["c"] * 5 + ["e"])
+                preview = await scope_preview(
+                    session, identity, server.port, profile={"temperature": 0.5},
+                )
+                result = await scope_run(session, identity, preview["token"], 30)
+                assert result["status"] == "stopped" and len(calls) == 25
+                assert result["stop"]["code"] == local_review.STOP_FAILURES
+                assert result["unattempted"] == 5 and "resume_token" not in result
+                # One valid reply resets the streak.
+                calls = scripted(["e"] * 19 + ["ok"] + ["e"] * 10)
+                preview = await scope_preview(
+                    session, identity, server.port, profile={"temperature": 0.6},
+                )
+                result = await scope_run(session, identity, preview["token"], 30)
+                assert result["status"] == "completed" and len(calls) == 30
+                assert (result["reviewed"], result["failed"]) == (1, 29)
+        finally:
+            await session.close()
+
+    asyncio.run(main())
+
+
+def test_scope_run_holds_jobs_only_while_running(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(local_review, "CHUNK_RECORDS", 3)
+
+    async def main() -> None:
+        session, identity, _ = await open_large_session(tmp_path, 8, untranslated=1)
+        try:
+            release = asyncio.Event()
+            async with FakeServer(gated(release)) as server:
+                preview = await scope_preview(session, identity, server.port)
+                task = asyncio.create_task(scope_run(session, identity, preview["token"], 8))
+                await until(lambda: len(server.reviews) == 1)
+                job = {"profile": profile(server.port), "kind": "prototype",
+                       "units": ["R/00008"]}
+                with pytest.raises(ValueError) as busy:
+                    await session.dispatch("create_job", job)
+                # A whole-scope run names Pause, which frees the server for the job.
+                assert str(busy.value) == LOCAL_REVIEW_SCOPE_BUSY
+                assert LOCAL_REVIEW_SCOPE_BUSY in english_catalog()
+                with pytest.raises(ValueError) as idle:
+                    await scope_preview(session, identity, server.port)
+                assert str(idle.value) == LOCAL_REVIEW_IDLE[1]
+                assert await session.dispatch("local_review_pause", {}) is True
+                release.set()
+                paused = await task
+                assert paused["status"] == "paused" and paused["resume_count"] == 7
+                # While paused a translation job runs.
+                created = await session.dispatch("create_job", job)
+                await session.dispatch("run_job", {"job_id": created["job_id"]})
+                assert server.translations == 1
+                # A resume refused while other work runs keeps the resume plan.
+                session.extracting = True
+                try:
+                    with pytest.raises(ValueError) as idle:
+                        await scope_run(session, identity, paused["resume_token"], 7)
+                    assert str(idle.value) == LOCAL_REVIEW_IDLE[1]
+                finally:
+                    session.extracting = False
+                assert session.local_review_plan is not None
+                result = await scope_run(session, identity, paused["resume_token"], 7)
+                assert (result["status"], result["total"], result["reviewed"]) == (
+                    "completed", 8, 8,
+                )
+                assert "Line 8" not in sources(server)
+        finally:
+            await session.close()
+
+    asyncio.run(main())
+
+
+def test_reviewer_filters_scope_approve_filtered_after_a_scope_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(local_review, "CHUNK_RECORDS", 3)
+
+    def flag(request: dict[str, Any]) -> list[str]:
+        return ["grammar_review"] if int(request["source"].split()[1]) % 3 == 0 else []
+
+    async def main() -> None:
+        session, identity, _ = await open_large_session(tmp_path, 8)
+        try:
+            release = asyncio.Event()
+            release.set()
+            async with FakeServer(gated(release, issues=flag)) as server:
+                preview = await scope_preview(session, identity, server.port)
+                result = await scope_run(session, identity, preview["token"], 8)
+                assert (result["reviewed"], result["flagged"]) == (8, 3)
+                flagged = {"R/00000", "R/00003", "R/00006"}
+                clean = {f"R/{i:05d}" for i in range(8)} - flagged
+                for name, expected in (("flagged", flagged), ("clean", clean)):
+                    page = await session.dispatch("page", {"local_review": name})
+                    assert {item["unit_id"] for item in page["rows"]} == expected
+                    shown = await session.dispatch("matching_review_preview", {
+                        **identity, "action": "approve_filtered",
+                        "filters": {"local_review": name},
+                        "options": {"include_reviewer_flagged": True},
+                    })
+                    assert shown["count"] == len(expected)
+                # Records with reviewer codes are left out of approval by default.
+                default = await session.dispatch("matching_review_preview", {
+                    **identity, "action": "approve_filtered", "filters": {},
+                })
+                assert default["count"] == len(clean)
+                assert default["exclusions"]["reviewer_flagged"] == len(flagged)
+        finally:
+            await session.close()
+
+    asyncio.run(main())
+
+
+async def context_exceeded(payload: dict[str, Any], request: dict[str, Any]) -> tuple[int, Any]:
+    """llama.cpp's reply when a prompt exceeds a slot's context (n_ctx / n_parallel)."""
+    return 400, {"error": {
+        "code": 400, "type": "exceed_context_size_error",
+        "message": "the request exceeds the available context size, try increasing it",
+    }}
+
+
+def test_server_context_errors_count_toward_the_failure_guard(tmp_path: Path) -> None:
+    async def main() -> None:
+        session, identity, _ = await open_large_session(tmp_path, 30)
+        try:
+            async with FakeServer(context_exceeded) as server:
+                preview = await scope_preview(session, identity, server.port)
+                result = await scope_run(session, identity, preview["token"], 30)
+                # The requests were sent: the server, not the local budget, refused them.
+                assert result["status"] == "stopped" and len(server.reviews) == 20
+                assert result["failure_codes"] == {"context": 20}
+                assert result["stop"]["reason"] == "consecutive_failures"
+                assert "resume_token" not in result and session.local_review_plan is None
+                assert review_rows(session.repo) == []
+        finally:
+            await session.close()
+
+    asyncio.run(main())
+
+
+def test_local_budget_refusals_are_marked_and_skip_the_streak(tmp_path: Path) -> None:
+    async def main() -> None:
+        session, identity, _ = await open_large_session(tmp_path, 25)
+        try:
+            async with FakeServer() as server:
+                # Far below one prompt: every record is refused before any request.
+                preview = await scope_preview(
+                    session, identity, server.port, profile={"context_tokens": 512},
+                )
+                result = await scope_run(session, identity, preview["token"], 25)
+                assert result["status"] == "completed" and server.reviews == []
+                assert result["failure_codes"] == {"context": 25}
+        finally:
+            await session.close()
+
+    asyncio.run(main())
+
+
+def test_unsupported_option_stop_leaves_no_resume_plan(tmp_path: Path) -> None:
+    async def unsupported(payload: dict[str, Any], request: dict[str, Any]) -> tuple[int, Any]:
+        return 400, {"error": {"message": "Unsupported parameter: response_format"}}
+
+    async def main() -> None:
+        session, identity, _ = await open_large_session(tmp_path, 6)
+        try:
+            async with FakeServer(unsupported) as server:
+                preview = await scope_preview(session, identity, server.port)
+                result = await scope_run(session, identity, preview["token"], 6)
+                assert result["status"] == "stopped"
+                assert result["stop"]["reason"] == "unsupported_option"
+                assert result["stop"]["code"] == STOP_UNSUPPORTED
+                assert "resume_token" not in result and session.local_review_plan is None
+        finally:
+            await session.close()
+
+    asyncio.run(main())
+
+
+def test_cancel_after_a_stop_leaves_no_resume_plan(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(local_review, "CHUNK_RECORDS", 3)
+    active, gate = asyncio.Event(), asyncio.Event()
+
+    async def respond(payload: dict[str, Any], request: dict[str, Any]) -> tuple[int, Any]:
+        if request["source"] == "Line 0":
+            await active.wait()  # the stop arrives while Line 1 is in flight
+            return 500, b"model not loaded"
+        if request["source"] == "Line 1":
+            active.set()
+            await gate.wait()
+        return 200, verdict(request, [])
+
+    async def main() -> None:
+        session, identity, _ = await open_large_session(tmp_path, 6)
+        try:
+            async with FakeServer(respond) as server:
+                preview = await scope_preview(session, identity, server.port)
+                task = asyncio.create_task(scope_run(
+                    session, identity, preview["token"], 6, parallel_requests=2,
+                ))
+                await until(
+                    lambda: session.local_review is not None
+                    and session.local_review.stop is not None
+                )
+                # Cancel while the stopped run still drains Line 1: the cancel abandons
+                # that request, so no resume plan may leave it out.
+                assert await session.dispatch("local_review_cancel", {}) is True
+                result = await task
+                gate.set()
+                assert result["status"] == "stopped"
+                assert result["stop"]["code"] == STOP_MODEL_MISSING
+                assert "resume_token" not in result and session.local_review_plan is None
+                assert review_rows(session.repo) == []
+        finally:
+            await session.close()
+
+    asyncio.run(main())
+
+
+def test_running_events_report_a_requested_pause(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(local_review, "CHUNK_RECORDS", 3)
+    monkeypatch.setattr(local_review, "PROGRESS_INTERVAL", 0)
+    first, second = asyncio.Event(), asyncio.Event()
+
+    async def respond(payload: dict[str, Any], request: dict[str, Any]) -> tuple[int, Any]:
+        await (first if request["source"] == "Line 0" else second).wait()
+        return 200, verdict(request, [])
+
+    async def main() -> None:
+        session, identity, events = await open_large_session(tmp_path, 8)
+        try:
+            async with FakeServer(respond) as server:
+                preview = await scope_preview(session, identity, server.port)
+                task = asyncio.create_task(scope_run(
+                    session, identity, preview["token"], 8, parallel_requests=2,
+                ))
+                await until(lambda: len(server.reviews) == 2)
+                running = [e for e in events if e.get("kind") == "local_review"]
+                assert all(e["pausing"] is False for e in running)
+                mark = len(events)
+                assert await session.dispatch("local_review_pause", {}) is True
+                first.set()
+                # One request finished; the other is still active.
+                await until(lambda: any(
+                    e.get("kind") == "local_review" for e in events[mark:]
+                ))
+                after = [e for e in events[mark:] if e.get("kind") == "local_review"]
+                assert [(e["status"], e["pausing"]) for e in after] == [("running", True)]
+                second.set()
+                result = await task
+                assert result["status"] == "paused" and result["resume_count"] == 6
         finally:
             await session.close()
 

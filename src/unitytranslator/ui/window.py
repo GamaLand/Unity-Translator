@@ -47,6 +47,7 @@ from PySide6.QtWidgets import (
 )
 
 from unitytranslator import __version__
+from unitytranslator.application import LOCAL_REVIEW_IDENTITY, LOCAL_REVIEW_IDLE
 from unitytranslator.diagnostics import Failure, describe
 from unitytranslator.domain import DEFAULT_ADDRESS, DEFAULT_CONTEXT_TOKENS
 from unitytranslator.jobs import MAX_PARALLEL_REQUESTS
@@ -913,6 +914,13 @@ class MainWindow(QMainWindow):
         self.translation_memory_token = None
         self.local_review_token = None
         self.local_review_running = False
+        # A paused or stopped whole-scope review that Resume can continue:
+        # {project_id, token, count}.
+        self.local_review_resume: dict[str, Any] | None = None
+        # A preview request is pending; its success replaces any resume plan.
+        self.local_review_previewing = False
+        # Cancel was pressed during the run: a resume token of that run was discarded.
+        self.local_review_cancel_requested = False
         # The last run's summary, shown until the user selects another record.
         self.local_review_summary: str | None = None
         # True while a page refresh restores the selection, which is not a user choice.
@@ -1787,10 +1795,23 @@ class MainWindow(QMainWindow):
             "Asks the selected local model to add issue codes to current translations in the "
             "current filters. It never starts a server, edits text or approves."
         ))
+        self.local_review_pause_action = self.bulk_review_menu.addAction(
+            tr("Pause local review"), self.pause_local_review,
+        )
+        self.local_review_pause_action.setToolTip(tr(
+            "Stops sending after the active requests finish. Completed reviews are kept."
+        ))
+        self.local_review_resume_action = self.bulk_review_menu.addAction(
+            tr("Resume local review"), self.resume_local_review,
+        )
+        self.local_review_resume_action.setToolTip(tr(
+            "Continues the paused or stopped local review with the same model and records, "
+            "without a new preview."
+        ))
         self.local_review_cancel_action = self.bulk_review_menu.addAction(
             tr("Cancel local review"), self.cancel_local_review,
         )
-        self.local_review_cancel_action.setEnabled(False)
+        self.update_local_review_actions()
         self.bulk_review_button.setMenu(self.bulk_review_menu)
         self.bulk_review_menu.setToolTipsVisible(True)
         filters.addWidget(self.bulk_review_button)
@@ -2282,6 +2303,8 @@ class MainWindow(QMainWindow):
 
     def submit_open_project(self, data):
         # A preview or run result of the previous project must not reach the next one.
+        # A resume plan stays until the open replaces the project (see opened): a failed
+        # open or the same project keeps it in the backend.
         self.local_review_token = None
         self.local_review_summary = None
         self.bridge.submit(
@@ -3159,10 +3182,14 @@ class MainWindow(QMainWindow):
             return
         self.local_review_token = uuid4().hex
         self.local_review_summary = None
-        self.local_review_action.setEnabled(False)
+        # A successful preview replaces any paused review (its completed reviews are
+        # skipped); a refused one keeps it, so Resume is only held while it is pending.
+        self.local_review_previewing = True
+        self.update_local_review_actions()
         self.bridge.submit("local_review_preview", {
             "project_id": self.current_project_id, "request_token": self.local_review_token,
             "profile": self.profile(), "filters": self.matching_review_filters(),
+            "scope": "all",
         })
 
     def confirm_local_review(self, result: dict[str, Any]) -> None:
@@ -3189,24 +3216,75 @@ class MainWindow(QMainWindow):
         if dialog.exec() == QMessageBox.StandardButton.Yes and (
             result["project_id"] == self.current_project_id
         ):
+            self.local_review_cancel_requested = False
             self.set_local_review_running(True)
             self.bridge.submit("local_review_run", {
                 "project_id": self.current_project_id,
                 "request_token": self.local_review_token,
                 "token": result["token"], "user_action": True,
                 "parallel_requests": self.parallel_requests.value(),
+                **({"scope": "all", "scope_count": result["eligible"]}
+                   if result.get("scope") == "all" else {}),
             })
         else:
             self.local_review_token = None
 
     def set_local_review_running(self, running: bool) -> None:
         self.local_review_running = running
-        self.local_review_action.setEnabled(not running)
-        self.local_review_cancel_action.setEnabled(running)
+        self.update_local_review_actions()
+
+    def update_local_review_actions(self) -> None:
+        running = self.local_review_running
+        previewing = self.local_review_previewing
+        resumable = self.local_review_resume is not None and not previewing
+        self.local_review_action.setEnabled(not running and not previewing)
+        self.local_review_pause_action.setEnabled(running)
+        self.local_review_resume_action.setEnabled(not running and resumable)
+        self.local_review_cancel_action.setEnabled(running or resumable)
+
+    def pause_local_review(self) -> None:
+        if self.local_review_running:
+            self.bridge.submit("local_review_pause")
+            self.local_review_pause_action.setEnabled(False)
+
+    def resume_local_review(self) -> None:
+        # The menu action is the explicit user action; the records and model were confirmed.
+        resume = self.local_review_resume
+        if resume is None or not self.project_open or self.local_review_running or (
+            self.drafts.action or self.draft_refresh_pending
+        ):
+            return
+        if any(self.drafts.dirty(entry) for entry in self.drafts.entries.values()):
+            QMessageBox.information(
+                self, tr("Unsaved edits"), tr("Wait for edits to be saved first.")
+            )
+            return
+        if resume["project_id"] != self.current_project_id:
+            # Defensive: opening another project already drops the resume (see opened).
+            self.local_review_resume = None
+            self.update_local_review_actions()
+            return
+        self.local_review_token = uuid4().hex
+        self.local_review_summary = None
+        self.local_review_cancel_requested = False
+        self.set_local_review_running(True)
+        self.bridge.submit("local_review_run", {
+            "project_id": self.current_project_id, "request_token": self.local_review_token,
+            "token": resume["token"], "user_action": True,
+            "parallel_requests": self.parallel_requests.value(),
+            "scope": "all", "scope_count": resume["count"],
+        })
 
     def cancel_local_review(self) -> None:
         if self.local_review_running:
+            # If the run has already ended paused, this cancel discards its resume plan.
+            self.local_review_cancel_requested = True
             self.bridge.submit("local_review_cancel")
+        elif self.local_review_resume is not None:
+            # Discards the paused review; its completed reviews stay.
+            self.bridge.submit("local_review_cancel")
+            self.local_review_resume = None
+            self.update_local_review_actions()
 
     def approve_page(self):
         if not self.project_open or self.drafts.action or self.draft_refresh_pending:
@@ -3452,7 +3530,11 @@ class MainWindow(QMainWindow):
             return
         if result.get("kind") == "local_review":
             if result["project_id"] == self.current_project_id:
-                self.statusBar().showMessage(progress_text(result).split("\n")[0], 8000)
+                text = progress_text(result).split("\n")[0]
+                if result.get("pausing") and result["status"] == "running":
+                    # Active requests still finish after Pause; keep saying so.
+                    text = tr("Pausing the local review after the active requests…") + " " + text
+                self.statusBar().showMessage(text, 8000)
             return
         counts = result["counts"]
         self.job_combo.setEnabled(result["status"] not in ("running", "pausing"))
@@ -3575,6 +3657,12 @@ class MainWindow(QMainWindow):
             if command in ("policy_template_apply", "policy_template_restore"):
                 self.bridge.submit("policies")
         if command in ("local_review_preview", "local_review_run"):
+            # A request refused by its guard (a job or extraction runs, or another project
+            # is open) never reached the handler, so the backend keeps its resume plan.
+            if str(message) not in (LOCAL_REVIEW_IDLE[1], LOCAL_REVIEW_IDENTITY):
+                self.local_review_resume = None
+            if command == "local_review_preview":
+                self.local_review_previewing = False
             self.set_local_review_running(False)
             self.local_review_token = None
         if command == "create_page_job":

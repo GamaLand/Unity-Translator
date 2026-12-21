@@ -19,6 +19,13 @@ class ProjectController(PageController):
 
     def opened(self, command: str, result: Any) -> Completion:
         window = self.window
+        if (result["project_id"], result.get("project_path")) != (
+            window.current_project_id, window.open_project_folder
+        ):
+            # Another project replaced the open one and its local review resume plan; the
+            # same project opened again keeps the plan in the backend.
+            window.local_review_resume = None
+            window.update_local_review_actions()
         window.renpy_language.clear()
         window.renpy_available = False
         window.renpy_route_key = None

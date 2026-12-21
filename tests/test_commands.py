@@ -39,10 +39,12 @@ LEGACY_COMMANDS = {
     "policy_template_restore",
     # Added with the read-only font glyph coverage diagnostic (Q7).
     "font_coverage",
+    # Added with chunked local review (Q5).
+    "local_review_pause",
 }
 NO_PROJECT = {
     "cancel_preparation", "cancel_extract", "open", "models", "connection_test", "run_job",
-    "pause", "cancel", "local_review_cancel",
+    "pause", "cancel", "local_review_cancel", "local_review_pause",
 }
 WORK = "work"
 EXPECTED_IDENTITY = {
@@ -227,6 +229,7 @@ def test_commands_without_a_project_and_shutdown():
     assert run(session, "pause") is True
     assert run(session, "cancel") is True
     assert run(session, "local_review_cancel") is True
+    assert run(session, "local_review_pause") is False
     session.request_shutdown()
     with pytest.raises(OperationCancelled, match="closing"):
         run(session, "page")

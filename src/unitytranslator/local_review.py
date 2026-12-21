@@ -64,6 +64,14 @@ LABELS = {
     "grammar_review": "Local reviewer: grammar",
 }
 MAX_RUN_RECORDS = 500
+# A whole-scope run walks its frozen records in internal slices of this size.
+CHUNK_RECORDS = MAX_RUN_RECORDS
+# A whole-scope run stops after this many failed records in a row (a model that cannot
+# answer); records refused by the local context budget before any request do not count.
+MAX_CONSECUTIVE_FAILURES = 20
+# Diagnostics of the local budget refusal, which is raised before any request is sent;
+# a server-reported context error has the same code but was sent and counts as a failure.
+BUDGET_REFUSAL = {"stage": "budget"}
 MAX_NOTE_CHARACTERS = 300
 MAX_REPLY_BYTES = 64 * 1024
 MAX_SAMPLES = 20
@@ -79,6 +87,12 @@ STOP_CODES = frozenset({
     "unsupported_option",
 })
 UNREACHABLE_CODES = frozenset({"connection", "server_unavailable", "timeout"})
+# A whole-scope run also stops on a timeout instead of skipping every remaining record.
+SCOPE_STOP_CODES = STOP_CODES | {"timeout"}
+# Stops that a ready server resolves without other settings: only these leave a resume
+# plan, because Resume keeps the reviewer the user confirmed. After other stops a new run
+# with changed settings skips every revision already reviewed.
+RESUMABLE_STOP_CODES = UNREACHABLE_CODES | {"not_found", "out_of_memory"}
 
 PROFILE_MESSAGE = "Select a local server and model in Model before the local review."
 UNREACHABLE_MESSAGE = (
@@ -120,6 +134,10 @@ STOP_UNSUPPORTED = (
 STOP_SERVER = (
     "The local review stopped because the model server reported an error. "
     "Completed reviews were kept."
+)
+STOP_FAILURES = (
+    "The local review stopped after {p0} records in a row failed. Completed reviews were "
+    "kept; check the model and its settings, then run the review again."
 )
 # Catalogued stop messages by provider code; the raw code never reaches interface text.
 STOP_MESSAGES = {
@@ -216,8 +234,13 @@ def reviewer_key(reviewer: Mapping[str, Any]) -> str:
 
 def selection(
     repo: ProjectRepository, reviewer: Mapping[str, Any], filters: Any, units: Any,
+    *, whole_scope: bool = False,
 ) -> dict[str, Any]:
-    """Records in the review filter (and optional unit list) and the first ones to review."""
+    """Records in the review filter (and optional unit list) and the first ones to review.
+
+    With ``whole_scope`` the planned units are every eligible record, not only the first
+    ``MAX_RUN_RECORDS``; the counts and samples are the same either way.
+    """
     # The same validated filters as the review page and bulk review previews.
     try:
         scope = review_filters(dict(filters) if isinstance(filters, Mapping) else filters)
@@ -256,7 +279,10 @@ def selection(
         "selected": len(chosen),
         "remaining": len(eligible) - len(chosen),
         "samples": [row["original_key"] for row in chosen[:MAX_SAMPLES]],
-        "units": [[row["unit_id"], row["translation_revision"]] for row in chosen],
+        "units": [
+            [row["unit_id"], row["translation_revision"]]
+            for row in (eligible if whole_scope else chosen)
+        ],
     }
 
 
@@ -351,6 +377,7 @@ async def review_record(
             "context",
             "The prompt and output schema exceed the safe context budget; "
             "the text was not truncated.",
+            dict(BUDGET_REFUSAL),
         )
     started = perf_counter()
     result = await provider.request("POST", "/chat/completions", payload, generation=True)
@@ -440,7 +467,10 @@ class LocalReviewRun:
     """One explicit run: bounded parallel requests through one client, per-record commits.
 
     Cancelling keeps every completed review; a later run skips revisions this reviewer
-    already reviewed, so it resumes where the cancelled run stopped.
+    already reviewed, so it resumes where the cancelled run stopped. A whole-scope run
+    (plan ``scope`` "all") walks every frozen record in internal slices of
+    ``CHUNK_RECORDS`` with the same client, tries each record at most once, can be
+    paused after its active requests and leaves the untried records in ``remainder()``.
     """
 
     def __init__(
@@ -470,6 +500,36 @@ class LocalReviewRun:
         self.failures: Counter[str] = Counter()
         self.codes: Counter[str] = Counter()
         self.stop: dict[str, Any] | None = None
+        self.scope = plan.get("scope") == "all"
+        self.total = int(plan.get("scope_total", len(self.units)))
+        # A resumed whole-scope run continues the counters of the run it resumes.
+        progress = plan.get("progress") or {}
+        self.counts.update(progress.get("counts", {}))
+        self.failures.update(progress.get("failures", {}))
+        self.codes.update(progress.get("codes", {}))
+        self.pausing = False
+        # Records whose request hit a stop; they are tried again on resume.
+        self.requeue: list[tuple[str, str]] = []
+        self.queue: deque[tuple[str, str]] = deque()
+        self.position = 0
+        self.streak = 0
+
+    def pause(self) -> bool:
+        """Stop taking records after the active requests; only whole-scope runs pause."""
+        if not self.scope:
+            return False
+        self.pausing = True
+        return True
+
+    def remainder(self) -> list[tuple[str, str]]:
+        """Planned records not yet tried in this run, in plan order."""
+        return self.requeue + list(self.queue) + self.units[self.position:]
+
+    def progress_state(self) -> dict[str, Any]:
+        return {
+            "counts": dict(self.counts), "failures": dict(self.failures),
+            "codes": dict(self.codes),
+        }
 
     def cancel(self) -> None:
         """Stop sending; in-flight requests are abandoned and write nothing."""
@@ -482,7 +542,7 @@ class LocalReviewRun:
             "kind": "local_review",
             "project_id": self.repo.project_id,
             "status": status,
-            "total": len(self.units),
+            "total": self.total,
             "reviewed": self.counts["reviewed"],
             "flagged": self.counts["flagged"],
             "changed": self.counts["changed"],
@@ -493,7 +553,20 @@ class LocalReviewRun:
             "model": self.reviewer["model"],
             "address": self.reviewer["address"],
             "prompt_version": PROMPT_VERSION,
+            "scope": "all" if self.scope else "selection",
+            "unattempted": len(self.remainder()),
+            # A requested pause waits for the active requests; running events say so.
+            "pausing": self.pausing,
         }
+
+    def resumable(self) -> bool:
+        """A whole-scope run that Resume can continue: paused, or stopped by a server
+        that only has to become ready. A cancel, even after a stop, leaves nothing."""
+        if not self.scope or self.cancelled or not self.remainder():
+            return False
+        if self.stop is not None:
+            return self.stop["reason"] in RESUMABLE_STOP_CODES
+        return self.pausing
 
     def stopped(self, exc: ProviderError) -> dict[str, Any]:
         if exc.code in UNREACHABLE_CODES:
@@ -514,13 +587,15 @@ class LocalReviewRun:
         )
         client = provider.job_client(self.parallel_requests)
         provider = provider.with_client(client)
-        queue = deque(self.units)
+        stop_codes = SCOPE_STOP_CODES if self.scope else STOP_CODES
         last_event = 0.0
 
         async def worker() -> None:
             nonlocal last_event
-            while queue and not self.cancelled and self.stop is None:
-                unit_id, revision = queue.popleft()
+            while (
+                self.queue and not self.cancelled and self.stop is None and not self.pausing
+            ):
+                unit_id, revision = self.queue.popleft()
                 item = current_item(self.repo, unit_id, revision)
                 if item is None:
                     self.counts["changed"] += 1
@@ -528,12 +603,27 @@ class LocalReviewRun:
                 try:
                     result = await review_record(provider, self.reviewer, item)
                 except ProviderError as exc:
-                    if exc.code in STOP_CODES:
+                    if exc.code in stop_codes:
+                        if self.scope:
+                            # Not reviewed: a resumed run sends it again.
+                            self.requeue.append((unit_id, revision))
                         if self.stop is None:
                             self.stop = self.stopped(exc)
                         return
                     self.failures[exc.code] += 1
+                    if self.scope and not (
+                        exc.code == "context" and exc.diagnostics == BUDGET_REFUSAL
+                    ):
+                        self.streak += 1
+                        if self.streak >= MAX_CONSECUTIVE_FAILURES and self.stop is None:
+                            params = {"p0": str(MAX_CONSECUTIVE_FAILURES)}
+                            self.stop = {
+                                "code": STOP_FAILURES, "params": params,
+                                "reason": "consecutive_failures",
+                                "message": STOP_FAILURES.format(**params),
+                            }
                 else:
+                    self.streak = 0
                     # Bound to the revision that was reviewed, even if the text changed since.
                     if store(self.repo, item, self.reviewer, self.key, result):
                         self.counts["reviewed"] += 1
@@ -545,16 +635,30 @@ class LocalReviewRun:
                     progress(self.snapshot("running"))
                     last_event = current
 
+        size = CHUNK_RECORDS if self.scope else max(1, len(self.units))
         try:
-            self.workers = [
-                asyncio.create_task(worker()) for _ in range(self.parallel_requests)
-            ]
-            outcomes = await asyncio.gather(*self.workers, return_exceptions=True)
-            for outcome in outcomes:
-                if isinstance(outcome, BaseException) and not isinstance(
-                    outcome, asyncio.CancelledError
-                ):
-                    raise outcome
+            while self.position < len(self.units) and not (
+                self.cancelled or self.pausing or self.stop is not None
+            ):
+                end = min(self.position + size, len(self.units))
+                self.queue = deque(self.units[self.position:end])
+                self.position = end
+                self.workers = [
+                    asyncio.create_task(worker()) for _ in range(self.parallel_requests)
+                ]
+                outcomes = await asyncio.gather(*self.workers, return_exceptions=True)
+                for outcome in outcomes:
+                    if isinstance(outcome, BaseException) and not isinstance(
+                        outcome, asyncio.CancelledError
+                    ):
+                        raise outcome
+                more = self.position < len(self.units) and not (
+                    self.cancelled or self.pausing or self.stop is not None
+                )
+                if self.scope and progress is not None and more:
+                    # One event at each internal slice boundary.
+                    progress(self.snapshot("running"))
+                    last_event = perf_counter()
         except BaseException:
             for task in self.workers:
                 task.cancel()
@@ -565,7 +669,10 @@ class LocalReviewRun:
             # Shielded so a second cancellation cannot leave the pool open.
             await asyncio.shield(client.aclose())
         status = (
-            "stopped" if self.stop is not None else "cancelled" if self.cancelled else "completed"
+            "stopped" if self.stop is not None
+            else "cancelled" if self.cancelled
+            else "paused" if self.pausing and self.remainder()
+            else "completed"
         )
         result = self.snapshot(status)
         if progress is not None:
