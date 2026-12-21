@@ -27,6 +27,7 @@ from unitytranslator.renpy_format import (
     RENPY_DESCRIPTOR_FORMATS,
     RENPY_FORMAT,
     RENPY_FORMATS,
+    RENPY_SELF_CLOSING_FORMAT,
     RENPY_STRING_FORMAT,
     RENPY_TAG_FORMAT,
     unit_rules,
@@ -38,6 +39,14 @@ from unitytranslator.validation import (
     format_issues,
     review_issues,
 )
+
+# The descriptor rules an extraction may assign to sources a reader declared with each
+# rule: renpy-text-v1 reading serves v1 and v2; v3 and v4 reading serve only themselves.
+_RENPY_READ_TARGETS = {
+    RENPY_FORMAT: (RENPY_FORMAT, RENPY_STRING_FORMAT),
+    RENPY_TAG_FORMAT: (RENPY_TAG_FORMAT,),
+    RENPY_SELF_CLOSING_FORMAT: (RENPY_SELF_CLOSING_FORMAT,),
+}
 
 if TYPE_CHECKING:
     from unitytranslator.review_cache import ReviewCache
@@ -468,10 +477,11 @@ class ProjectRepository:
     ) -> tuple[str, ...]:
         """Activate only a complete, validated built-in reader result, atomically.
 
-        Ren'Py sources keep the project's persisted text rule. A new project takes
-        renpy-text-v3 when its sources were read with custom tags, as the extraction
-        entry points do, and renpy-text-v2 otherwise. Only an explicit newer
-        format_rules upgrades existing sources; downgrades are refused.
+        Ren'Py sources keep the project's persisted text rule. A new project takes the
+        rule its sources were read with: renpy-text-v4 (self-closing custom tags, the
+        extraction entry points' default), renpy-text-v3 (custom tags), and
+        renpy-text-v2 otherwise. Only an explicit newer format_rules upgrades existing
+        sources; downgrades are refused.
         """
         if not result.complete or not result.snapshots:
             raise ValueError("Incomplete source discovery cannot replace active sources.")
@@ -484,13 +494,15 @@ class ProjectRepository:
             raise ValueError("Text rules can only be selected for Ren'Py sources.")
         upgrade: str | None = None
         if renpy:
-            # Readers declare renpy-text-v3 only when they accepted custom tags.
-            read = {s.source.format_rules == RENPY_TAG_FORMAT for s in result.snapshots}
+            # Readers declare renpy-text-v3 (v4) only when they read custom (self-closing)
+            # tags.
+            read = {s.source.format_rules for s in result.snapshots}
             persisted = self.renpy_format_rules()
             target = self.renpy_text_rules(
-                format_rules, default=RENPY_TAG_FORMAT if True in read else RENPY_STRING_FORMAT,
+                format_rules, default=RENPY_SELF_CLOSING_FORMAT if RENPY_SELF_CLOSING_FORMAT in read
+                else RENPY_TAG_FORMAT if RENPY_TAG_FORMAT in read else RENPY_STRING_FORMAT,
             )
-            if read != {target == RENPY_TAG_FORMAT}:
+            if any(target not in _RENPY_READ_TARGETS.get(rule, ()) for rule in read):
                 raise ValueError(
                     "Ren'Py sources were read under another text rule; read them again."
                 )
@@ -532,12 +544,13 @@ class ProjectRepository:
         return snapshots
 
     def renpy_text_rules(
-        self, format_rules: str | None, *, default: str = RENPY_TAG_FORMAT,
+        self, format_rules: str | None, *, default: str = RENPY_SELF_CLOSING_FORMAT,
     ) -> str:
         """The Ren'Py text rule an extraction applies: explicit, persisted or ``default``.
 
         Readers need it before reading, because renpy-text-v3 also accepts balanced
-        custom tags. Unknown values and downgrades are refused.
+        custom tags and renpy-text-v4 registered self-closing ones. New projects take
+        renpy-text-v4. Unknown values and downgrades are refused.
         """
         if format_rules is not None and format_rules not in RENPY_DESCRIPTOR_FORMATS:
             raise ValueError("Text rules can only be selected for Ren'Py sources.")
@@ -584,7 +597,7 @@ class ProjectRepository:
                 "(u.original_key LIKE 'string/%' "
                 "AND (instr(s.source_text,'%')>0 OR instr(t.text,'%')>0))"
             )
-        if target == RENPY_TAG_FORMAT:
+        if target in (RENPY_TAG_FORMAT, RENPY_SELF_CLOSING_FORMAT):
             changes.append("instr(s.source_text,'{')>0 OR instr(t.text,'{')>0")
         for row in db.execute(
             "SELECT u.unit_id,s.source_text,t.text,w.approved_translation,u.original_key "

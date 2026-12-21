@@ -1,0 +1,33 @@
+{
+  "format_rules": "renpy-text-v4",
+  "fields": {
+    "evidence": "self-closing custom tag names the game statically registers (E)",
+    "accepted_v3": "Python validator decision under renpy-text-v3",
+    "accepted_v4": "Python validator decision under renpy-text-v4 (inference, evidence-free)",
+    "reader": "source readable by the reader gate with E",
+    "recipient": "recipient decision with E as self_closing_custom_tags",
+    "tokens": "renpy-text-v4 tokens of the source",
+    "standalone": "standalone tokens of the source"
+  },
+  "cases": [
+    {"note": "registered standalone tag", "source": "It costs {energy=-5} energy.", "target": "Bedeli {energy=-5} enerji.", "evidence": ["energy"], "accepted_v3": false, "accepted_v4": true, "reader": true, "recipient": true, "tokens": ["{energy=-5}"], "standalone": ["{energy=-5}"]},
+    {"note": "unregistered standalone tag", "source": "It costs {energy=-5} energy.", "target": "Bedeli {energy=-5} enerji.", "evidence": [], "accepted_v3": false, "accepted_v4": true, "reader": false, "recipient": false, "tokens": ["{energy=-5}"], "standalone": ["{energy=-5}"]},
+    {"note": "standalone inside a span", "source": "{menu_red}Go {energy=-5}{/menu_red}", "target": "{menu_red}Git {energy=-5}{/menu_red}", "evidence": ["energy"], "accepted_v3": false, "accepted_v4": true, "reader": true, "recipient": true, "tokens": ["{menu_red}", "{energy=-5}", "{/menu_red}"], "standalone": ["{energy=-5}"]},
+    {"note": "standalone only", "source": "{height_system}", "target": "{height_system}", "evidence": ["height_system"], "accepted_v3": false, "accepted_v4": true, "reader": true, "recipient": true, "tokens": ["{height_system}"], "standalone": ["{height_system}"]},
+    {"note": "balanced registered name keeps its v3 meaning", "source": "{energy=5}x{/energy}", "target": "{energy=5}y{/energy}", "evidence": ["energy"], "accepted_v3": true, "accepted_v4": true, "reader": true, "recipient": true, "tokens": ["{energy=5}", "{/energy}"], "standalone": []},
+    {"note": "a closed name never becomes standalone", "source": "{x}a{/x}{x}", "target": "{x}b{/x}{x}", "evidence": ["x"], "accepted_v3": false, "accepted_v4": false, "reader": false, "recipient": false},
+    {"note": "v3 vector: unregistered self-closing tag", "source": "{pause}Run", "target": "{pause}Ko\u015f", "evidence": [], "accepted_v3": false, "accepted_v4": true, "reader": false, "recipient": false, "tokens": ["{pause}"], "standalone": ["{pause}"]},
+    {"note": "registered self-closing tag", "source": "{pause}Run", "target": "{pause}Ko\u015f", "evidence": ["pause"], "accepted_v3": false, "accepted_v4": true, "reader": true, "recipient": true, "tokens": ["{pause}"], "standalone": ["{pause}"]},
+    {"note": "an escaped brace is no close", "source": "{energy} {{/energy}", "target": "{energy} {{/energy}", "evidence": ["energy"], "accepted_v3": false, "accepted_v4": true, "reader": true, "recipient": true, "tokens": ["{energy}", "{{"], "standalone": ["{energy}"]},
+    {"note": "standalone inside an allowlisted span", "source": "{b}{energy}{/b} left", "target": "{b}{energy}{/b} kald\u0131", "evidence": ["energy"], "accepted_v3": false, "accepted_v4": true, "reader": true, "recipient": true, "tokens": ["{b}", "{energy}", "{/b}"], "standalone": ["{energy}"]},
+    {"note": "target may move text around the tag", "source": "A {energy=5} B", "target": "B {energy=5} A", "evidence": ["energy"], "accepted_v3": false, "accepted_v4": true, "reader": true, "recipient": true, "tokens": ["{energy=5}"], "standalone": ["{energy=5}"]},
+    {"note": "target dropped the tag", "source": "A {energy=5} B", "target": "A B", "evidence": ["energy"], "accepted_v3": false, "accepted_v4": false, "reader": true, "recipient": false, "tokens": ["{energy=5}"], "standalone": ["{energy=5}"]},
+    {"note": "target closed the tag", "source": "A {energy=5} B", "target": "A {energy=5}{/energy} B", "evidence": ["energy"], "accepted_v3": false, "accepted_v4": false, "reader": true, "recipient": false, "tokens": ["{energy=5}"], "standalone": ["{energy=5}"]},
+    {"note": "target changed the value", "source": "A {energy=5} B", "target": "A {energy=6} B", "evidence": ["energy"], "accepted_v3": false, "accepted_v4": false, "reader": true, "recipient": false, "tokens": ["{energy=5}"], "standalone": ["{energy=5}"]},
+    {"note": "target added a standalone tag", "source": "A B", "target": "A {energy=5} B", "evidence": ["energy"], "accepted_v3": false, "accepted_v4": false, "reader": true, "recipient": false, "tokens": [], "standalone": []},
+    {"note": "string key keeps printf protection", "string": true, "source": "{energy=-5} for %d days", "target": "%d g\u00fcn i\u00e7in {energy=-5}", "evidence": ["energy"], "accepted_v3": false, "accepted_v4": true, "reader": true, "recipient": true, "tokens": ["{energy=-5}", "%d"], "standalone": ["{energy=-5}"]},
+    {"note": "string key conversion dropped", "string": true, "source": "{energy=-5} for %d days", "target": "g\u00fcnler i\u00e7in {energy=-5}", "evidence": ["energy"], "accepted_v3": false, "accepted_v4": false, "reader": true, "recipient": false, "tokens": ["{energy=-5}", "%d"], "standalone": ["{energy=-5}"]},
+    {"note": "built-in names are never custom", "source": "{plain}x", "target": "{plain}y", "evidence": ["energy"], "accepted_v3": false, "accepted_v4": false, "reader": false, "recipient": false},
+    {"note": "an unregistered standalone beside a registered one", "source": "{energy} and {weight}", "target": "{energy} ve {weight}", "evidence": ["energy"], "accepted_v3": false, "accepted_v4": true, "reader": false, "recipient": false, "tokens": ["{energy}", "{weight}"], "standalone": ["{energy}", "{weight}"]}
+  ]
+}

@@ -49,7 +49,11 @@ public static class RenpyCopyFormat {
   const string Builtin="b i u s alt noalt color outlinecolor size alpha cps k font a w p nw fast done image space vspace art axis clear feature horiz instance plain rb rt shader vert";
   public static System.Collections.Generic.List<string> Tokens(string text) { return Tokens(text,false,false); }
   public static System.Collections.Generic.List<string> Tokens(string text,bool printf) { return Tokens(text,printf,false); }
-  public static System.Collections.Generic.List<string> Tokens(string text,bool printf,bool custom) {
+  public static bool CustomName(string name) { return !In(name,Builtin) && Match(name,"[A-Za-z][A-Za-z0-9_]{0,31}"); }
+  public static System.Collections.Generic.List<string> Tokens(string text,bool printf,bool custom) { return Tokens(text,printf,custom,null); }
+  // renpy-text-v4: selfClosing lists the registered standalone tags. A first pass collects the
+  // text's close tags; a custom open tag that never closes is standalone and must be listed.
+  public static System.Collections.Generic.List<string> Tokens(string text,bool printf,bool custom,string[] selfClosing) {
     if(text.Length>1000000 || text.Contains("__UT_")) throw new IOException("Invalid native text bounds");
     for(int j=0;j<text.Length;j++) {
       char c=text[j];
@@ -58,6 +62,12 @@ public static class RenpyCopyFormat {
         if(j+1>=text.Length || !char.IsLowSurrogate(text[++j])) throw new IOException("Unpaired native text surrogate");
       } else if(char.IsLowSurrogate(c)) throw new IOException("Unpaired native text surrogate");
     }
+    if(selfClosing==null) return Scan(text,printf,custom,null,null,null);
+    var closes=new System.Collections.Generic.HashSet<string>(StringComparer.Ordinal);
+    Scan(text,printf,true,null,closes,null);
+    return Scan(text,printf,true,closes,null,selfClosing);
+  }
+  static System.Collections.Generic.List<string> Scan(string text,bool printf,bool custom,System.Collections.Generic.HashSet<string> closes,System.Collections.Generic.HashSet<string> collect,string[] selfClosing) {
     var result=new System.Collections.Generic.List<string>();
     var tags=new System.Collections.Generic.Stack<string>();
     int i=0;
@@ -88,21 +98,28 @@ public static class RenpyCopyFormat {
         if(value.StartsWith("#",StringComparison.Ordinal)) {
           if(value.Length<2 || value.Length>1024) throw new IOException("Invalid native context tag");
         } else if(value.StartsWith("/",StringComparison.Ordinal)) {
-          if(tags.Count==0 || tags.Pop()!=value.Substring(1)) throw new IOException("Unbalanced native tags");
+          if(collect!=null) collect.Add(value.Substring(1));
+          else if(tags.Count==0 || tags.Pop()!=value.Substring(1)) throw new IOException("Unbalanced native tags");
         } else {
           int separator=value.IndexOf('=');
           string name=separator<0 ? value : value.Substring(0,separator);
           string argument=separator<0 ? "" : value.Substring(separator+1);
-          if(In(name,"b i u s alt noalt") && separator<0) tags.Push(name);
+          bool open=true;
+          if(In(name,"b i u s alt noalt") && separator<0) { }
           else if(In(name,"color outlinecolor size alpha cps k font a") && separator>=0 && argument.Length>0) {
             if(In(name,"color outlinecolor") && !Match(argument,"#[0-9a-fA-F]{3,4}|#[0-9a-fA-F]{6}|#[0-9a-fA-F]{8}")) throw new IOException("Invalid native color tag");
             if(In(name,"size alpha cps k") && !Match(argument,"[+*\\-]?(?:\\d+(?:\\.\\d+)?|\\.\\d+)")) throw new IOException("Invalid native numeric tag");
-            tags.Push(name);
-          } else if(In(name,"w p nw fast done") && (separator<0 || (In(name,"w p") && Match(argument,"\\d+(?:\\.\\d+)?")))) { }
+          } else if(In(name,"w p nw fast done") && (separator<0 || (In(name,"w p") && Match(argument,"\\d+(?:\\.\\d+)?")))) open=false;
           else if(In(name,"image space vspace") && separator>=0 && argument.Length>0) {
             if(name!="image" && !Match(argument,"\\d+")) throw new IOException("Invalid native spacing tag");
-          } else if(custom && !In(name,Builtin) && Match(name,"[A-Za-z][A-Za-z0-9_]{0,31}") && (separator<0 || Match(argument,"[A-Za-z0-9 _#.,:;+*/=@!?()|~-]{1,256}"))) tags.Push(name);
-          else throw new IOException("Unknown native text tag");
+            open=false;
+          } else if(custom && CustomName(name) && (separator<0 || Match(argument,"[A-Za-z0-9 _#.,:;+*/=@!?()|~-]{1,256}"))) {
+            if(closes!=null && !closes.Contains(name)) {
+              if(Array.IndexOf(selfClosing,name)<0) throw new IOException("Unknown native text tag");
+              open=false;
+            }
+          } else throw new IOException("Unknown native text tag");
+          if(open && collect==null) tags.Push(name);
           if(tags.Count>32) throw new IOException("Native tag nesting exceeded");
         }
         i=end+1;
@@ -128,6 +145,21 @@ public static class RenpyCopyFormat {
     foreach(System.Text.RegularExpressions.Match name in names) if(In(name.Value,PythonKeywords)) return false;
     return true;
   }
+  // renpy-symbolic-say-v4: a plain double-quoted literal speaker kept verbatim, and
+  // keyword=string say arguments as ArgumentInfo.get_code renders them; same sets as renpy_say.py.
+  public const string LiteralSpeakerPattern="\"(?=[^\"]*[^ \"])[ !#$&-:<-Z^-z|~]{1,254}\"";
+  public const string ArgumentsPattern="\\((?:[A-Za-z_][A-Za-z0-9_]{0,63}=\"[ !#$&-:<-Z^-z|~]{0,256}\")(?:, [A-Za-z_][A-Za-z0-9_]{0,63}=\"[ !#$&-:<-Z^-z|~]{0,256}\"){0,3}\\)";
+  const string RenpyKeywords="$ as at behind call expression hide if in image init jump menu onlayer python return scene show with while zorder transform";
+  public static bool LiteralSpeaker(string value) { return Match(value,LiteralSpeakerPattern); }
+  public static bool Arguments(string value) {
+    if(!Match(value,ArgumentsPattern)) return false;
+    var names=new System.Collections.Generic.HashSet<string>(StringComparer.Ordinal);
+    foreach(System.Text.RegularExpressions.Match pair in System.Text.RegularExpressions.Regex.Matches(value,"([A-Za-z_][A-Za-z0-9_]{0,63})=\"[^\"]*\"")) {
+      string name=pair.Groups[1].Value;
+      if(In(name,PythonKeywords) || In(name,RenpyKeywords) || !names.Add(name)) return false;
+    }
+    return names.Count>=1 && names.Count<=4;
+  }
   public static void Compare(string source,string target) { Compare(source,target,false,false); }
   public static void Compare(string source,string target,bool printf) { Compare(source,target,printf,false); }
   static int Stray(string text,System.Collections.Generic.List<string> tokens) {
@@ -150,8 +182,9 @@ public static class RenpyCopyFormat {
     foreach(string token in tokens) if(token!="%%") result.Add(token);
     return result;
   }
-  public static void Compare(string source,string target,bool printf,bool custom) {
-    var plain=Tokens(source,false,custom); var other=Tokens(target,false,custom);
+  public static void Compare(string source,string target,bool printf,bool custom) { Compare(source,target,printf,custom,null); }
+  public static void Compare(string source,string target,bool printf,bool custom,string[] selfClosing) {
+    var plain=Tokens(source,false,custom,selfClosing); var other=Tokens(target,false,custom,selfClosing);
     if(plain.Count-Ordered(plain).Count!=other.Count-Ordered(other).Count) throw new IOException("Native protected tokens changed");
     Same(Ordered(plain),Ordered(other));
     // Same definition as the exporter: a conversion or an escaped '%%' marks a template.
@@ -161,7 +194,7 @@ public static class RenpyCopyFormat {
       return;
     }
     // Conversions keep their order; '%%' may move, as in Turkish '%50'.
-    var left=Tokens(source,true,custom); var right=Tokens(target,true,custom);
+    var left=Tokens(source,true,custom,selfClosing); var right=Tokens(target,true,custom,selfClosing);
     Same(Conversions(left),Conversions(right));
     bool template=Conversions(left).Count>0 || left.Contains("%%");
     if(template && Stray(source,left)!=Stray(target,right)) throw new IOException("Native format template changed");
@@ -196,7 +229,10 @@ function CheckNative([string]$Path) {
     $sayLiteral = '"(?:[^"\\\x00-\x1f]|\\(?:[\\"nr ]|u000d))*"'
     $name = '[A-Za-z_][A-Za-z_0-9]*'
     $speakerPattern = if ($script:sayV3) { [RenpyCopyFormat]::SpeakerV3 } else { $name }
-    $say = '^(?:(?<speaker>'+$speakerPattern+')(?<attributes>(?: -?'+$name+')*)(?<temporary> @ -?'+$name+'(?: -?'+$name+')*)? )?(?<literal>'+$sayLiteral+')(?<suffix> nointeract)?$'
+    # v4 adds a literal speaker alternative (no attributes) and canonical say arguments.
+    $literalSpeaker = if ($script:sayV4) { '|(?<speaker>'+[RenpyCopyFormat]::LiteralSpeakerPattern+') ' } else { '' }
+    $arguments = if ($script:sayV4) { '(?<arguments> '+[RenpyCopyFormat]::ArgumentsPattern+')?' } else { '' }
+    $say = '^(?:(?<speaker>'+$speakerPattern+')(?<attributes>(?: -?'+$name+')*)(?<temporary> @ -?'+$name+'(?: -?'+$name+')*)? '+$literalSpeaker+')?(?<literal>'+$sayLiteral+')(?<suffix> nointeract)?'+$arguments+'$'
     $header = '^translate '+[regex]::Escape($package.language)+' ([A-Za-z_][A-Za-z_0-9]*):$'
     $block = ''; $pending = $null; $speaker = ''; $blockRecords = 0; $records = 0
     $blocks = $script:nativeBlocks
@@ -228,20 +264,21 @@ function CheckNative([string]$Path) {
                 $source = [regex]::Match($line.Substring(6),$say)
                 if (-not $source.Success -or $null -ne $pending) { throw 'Ambiguous native source comment.' }
                 $speaker = $source.Groups['speaker'].Value
-                $shape = $speaker+'|'+$source.Groups['attributes'].Value+'|'+$source.Groups['temporary'].Value+'|'+$source.Groups['suffix'].Value
+                $shape = $speaker+'|'+$source.Groups['attributes'].Value+'|'+$source.Groups['temporary'].Value+'|'+$source.Groups['suffix'].Value+'|'+$source.Groups['arguments'].Value
                 $pending = [RenpyCopyFormat]::Literal($source.Groups['literal'].Value,$true)
                 if (-not $pending.Trim()) { throw 'Empty native dialogue source.' }
                 continue
             }
             if (-not $line.StartsWith('    ',[StringComparison]::Ordinal)) { throw 'Invalid native indentation.' }
             $targetSay = [regex]::Match($line.Substring(4),$say)
-            $targetShape = $targetSay.Groups['speaker'].Value+'|'+$targetSay.Groups['attributes'].Value+'|'+$targetSay.Groups['temporary'].Value+'|'+$targetSay.Groups['suffix'].Value
+            $targetShape = $targetSay.Groups['speaker'].Value+'|'+$targetSay.Groups['attributes'].Value+'|'+$targetSay.Groups['temporary'].Value+'|'+$targetSay.Groups['suffix'].Value+'|'+$targetSay.Groups['arguments'].Value
             if (-not $targetSay.Success -or $null -eq $pending -or $targetShape -cne $shape) { throw 'Only matching quoted native say statements are accepted.' }
-            if ($speaker -and -not [RenpyCopyFormat]::Speaker($speaker,$script:sayV3)) { throw 'Unsupported native speaker.' }
+            if ($speaker -and -not ([RenpyCopyFormat]::Speaker($speaker,$script:sayV3) -or ($script:sayV4 -and [RenpyCopyFormat]::LiteralSpeaker($speaker)))) { throw 'Unsupported native speaker.' }
+            if ($targetSay.Groups['arguments'].Value -and -not [RenpyCopyFormat]::Arguments($targetSay.Groups['arguments'].Value.Substring(1))) { throw 'Unsupported native say arguments.' }
             $translation = [RenpyCopyFormat]::Literal($targetSay.Groups['literal'].Value,$true)
         }
         if (-not $translation.Trim()) { throw 'Native translation is empty.' }
-        [RenpyCopyFormat]::Compare($pending,$translation,($script:printfRules -and $block -ceq 'strings'),$script:customTags)
+        [RenpyCopyFormat]::Compare($pending,$translation,($script:printfRules -and $block -ceq 'strings'),$script:customTags,$script:selfClosingNames)
         $pending = $null; $records++; $blockRecords++
         if ($records -gt 10000) { throw 'Native record limit exceeded.' }
     }
@@ -255,15 +292,33 @@ $manifestBytes = [IO.File]::ReadAllBytes($manifestPath)
 $manifestHash = BytesDigest $manifestBytes
 $package = [Text.Encoding]::UTF8.GetString($manifestBytes) | ConvertFrom-Json
 # Absent means renpy-text-v1; renpy-text-v2 also protects printf in string keys;
-# renpy-text-v3 also accepts balanced custom tags as opaque tokens. Other values fail.
+# renpy-text-v3 also accepts balanced custom tags as opaque tokens; renpy-text-v4 also
+# accepts standalone custom tags named in self_closing_custom_tags, which it requires.
+# Other values fail.
 $rulesProperty = $package.PSObject.Properties['format_rules']
-if ($null -ne $rulesProperty -and ($rulesProperty.Value -isnot [string] -or $rulesProperty.Value -cnotin @('renpy-text-v2','renpy-text-v3'))) { throw 'Unsupported native text rules.' }
+if ($null -ne $rulesProperty -and ($rulesProperty.Value -isnot [string] -or $rulesProperty.Value -cnotin @('renpy-text-v2','renpy-text-v3','renpy-text-v4'))) { throw 'Unsupported native text rules.' }
 $script:printfRules = $null -ne $rulesProperty
-$script:customTags = $null -ne $rulesProperty -and $rulesProperty.Value -ceq 'renpy-text-v3'
-# Absent means renpy-symbolic-say-v2; v3 also accepts dotted and indexed speakers. Other values fail.
+$script:customTags = $null -ne $rulesProperty -and $rulesProperty.Value -cin @('renpy-text-v3','renpy-text-v4')
+$script:selfClosing = $null -ne $rulesProperty -and $rulesProperty.Value -ceq 'renpy-text-v4'
+$script:selfClosingNames = $null
+$tagsProperty = $package.PSObject.Properties['self_closing_custom_tags']
+if ($script:selfClosing -ne ($null -ne $tagsProperty)) { throw 'Unsupported native text rules.' }
+if ($script:selfClosing) {
+    # A sorted, unique list of at most 64 custom tag names; never built-in engine tags.
+    if ($tagsProperty.Value -isnot [array] -or @($tagsProperty.Value).Count -gt 64) { throw 'Unsupported native text rules.' }
+    $previous = $null
+    foreach ($tag in @($tagsProperty.Value)) {
+        if ($tag -isnot [string] -or -not [RenpyCopyFormat]::CustomName($tag) -or ($null -ne $previous -and [string]::CompareOrdinal($previous,$tag) -ge 0)) { throw 'Unsupported native text rules.' }
+        $previous = $tag
+    }
+    $script:selfClosingNames = [string[]]@($tagsProperty.Value)
+}
+# Absent means renpy-symbolic-say-v2; v3 also accepts dotted and indexed speakers; v4 also
+# accepts plain double-quoted literal speakers and canonical keyword=string say arguments. Other values fail.
 $syntaxProperty = $package.PSObject.Properties['syntax_version']
-if ($null -ne $syntaxProperty -and ($syntaxProperty.Value -isnot [string] -or $syntaxProperty.Value -cnotin @('renpy-symbolic-say-v2','renpy-symbolic-say-v3'))) { throw 'Unsupported native say grammar.' }
-$script:sayV3 = $null -ne $syntaxProperty -and $syntaxProperty.Value -ceq 'renpy-symbolic-say-v3'
+if ($null -ne $syntaxProperty -and ($syntaxProperty.Value -isnot [string] -or $syntaxProperty.Value -cnotin @('renpy-symbolic-say-v2','renpy-symbolic-say-v3','renpy-symbolic-say-v4'))) { throw 'Unsupported native say grammar.' }
+$script:sayV4 = $null -ne $syntaxProperty -and $syntaxProperty.Value -ceq 'renpy-symbolic-say-v4'
+$script:sayV3 = $null -ne $syntaxProperty -and ($syntaxProperty.Value -ceq 'renpy-symbolic-say-v3' -or $script:sayV4)
 # Format 4 binds engine-loaded inputs and one Ren'Py runtime family (renpy-additive-v4.ps1).
 if ($package.format_version -eq 4 -and $package.purpose -ceq 'unitytranslator-renpy-additive') {
     $addonPath = Confined $packageRoot 'renpy-additive-v4.ps1'

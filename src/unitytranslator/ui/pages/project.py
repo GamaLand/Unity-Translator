@@ -43,6 +43,8 @@ class ProjectController(PageController):
         window.installation_details.clear()
         window.installation_log.clear()
         window.installation_log_reviewed.setChecked(False)
+        window.upgrade_text_rules.setChecked(False)
+        window.scanned_engine = None
         window.approve_selection_token = None
         window.approve_all_token = None
         window.approve_all_button.setEnabled(True)
@@ -129,6 +131,7 @@ class ProjectController(PageController):
         report = result["result"]
         window.source_file.clear()
         engine = report.get("engine_report", {}).get("engine", "unknown")
+        window.scanned_engine = engine
         templates = [
             item for item in report.get("renpy_inputs", {}).get("source_candidates", ())
             if item["kind"] == "translation_template_candidate"
@@ -178,6 +181,8 @@ class ProjectController(PageController):
 
     def extracted(self, command: str, result: Any) -> Completion:
         window = self.window
+        # The text rule upgrade was a choice for this extraction only.
+        window.upgrade_text_rules.setChecked(False)
         window.show_capabilities(result.get("capabilities"))
         evidence = list((result.get("capabilities") or {}).get("extraction", {}).get(
             "evidence", ()

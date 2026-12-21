@@ -11,7 +11,7 @@ from weakref import WeakKeyDictionary
 
 from unitytranslator import record_loaded_source
 from unitytranslator.domain import OperationCancelled
-from unitytranslator.renpy_format import reads_custom_tags
+from unitytranslator.renpy_format import reads_custom_tags, reads_self_closing_tags
 from unitytranslator.renpy_python import python_source_view
 from unitytranslator.renpy_say import SAY_SYNTAXES, SYNTAX_VERSION
 from unitytranslator.renpy_scripts import ScriptDocument, lex, parse_scripts
@@ -175,7 +175,8 @@ def snapshot_windows(
             python_dialect=dialect.get("python_source"),
             reserved_attributes=frozenset(dialect.get("reserved_attributes", ())),
             cancelled=cancelled, custom_tags=reads_custom_tags(source.format_rules),
-            say_syntax=syntax,
+            say_syntax=syntax, say_features=dialect.get("say_features"),
+            self_closing_tags=reads_self_closing_tags(source.format_rules),
         )
         rebuilt = document.snapshot(source.source_file, source.source_language)
         runs = script_runs(document, cancelled=cancelled)
@@ -186,6 +187,8 @@ def snapshot_windows(
         template = parse_template(
             raw, metadata["template_language"],
             custom_tags=reads_custom_tags(source.format_rules),
+            self_closing_tags=frozenset() if reads_self_closing_tags(source.format_rules)
+            else None,
         )
         rebuilt = template.snapshot(source.source_file, source.source_language)
         runs = template_runs(template)
@@ -196,6 +199,7 @@ def snapshot_windows(
             r["unit_id"], r["kind"], r["source"], r["block"], r["slot"], r["speaker"],
             tuple(r.get("attributes", ())), tuple(r.get("temporary_attributes", ())),
             r.get("nointeract", False), r["line"], r["literal_start"], r["literal_end"],
+            r.get("arguments", ""),
         ) for r in records]
 
     expected = mapping(metadata["records"])

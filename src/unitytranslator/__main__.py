@@ -8,6 +8,7 @@ from pathlib import Path
 from unitytranslator.discovery import extract_to_project, probe_source, save_report, scan
 from unitytranslator.filesystem import ProjectPaths
 from unitytranslator.providers import LocalProvider
+from unitytranslator.renpy_format import RENPY_DESCRIPTOR_FORMATS
 from unitytranslator.repository import ProjectRepository
 
 
@@ -49,10 +50,11 @@ def main() -> int:
             )
         if command == "extract":
             item.add_argument(
-                "--format-rules", choices=("renpy-text-v1", "renpy-text-v2", "renpy-text-v3"),
+                "--format-rules", choices=RENPY_DESCRIPTOR_FORMATS,
                 help="Ren'Py text rule; renpy-text-v2 also protects printf placeholders in "
-                "string keys, renpy-text-v3 also balanced custom text tags. Existing projects "
-                "keep their rule unless upgraded here.",
+                "string keys, renpy-text-v3 also balanced custom text tags, renpy-text-v4 "
+                "also self-closing custom tags the game registers statically. New projects "
+                "use renpy-text-v4; existing projects keep their rule unless upgraded here.",
             )
         if command in ("export-renpy", "export-renpy-zip"):
             item.add_argument(

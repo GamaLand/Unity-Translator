@@ -25,6 +25,7 @@ from unitytranslator.filesystem import hash_file
 from unitytranslator.recipient_scripts import installer_bytes
 from unitytranslator.renpy_package import (
     ADDON_V4,
+    _stored_say_features,
     approval_evidence,
     export_install_package,
     install_route,
@@ -40,6 +41,7 @@ from unitytranslator.renpy_runtime_family import (
     rpy_file_digest,
     rpy_python_blocks,
 )
+from unitytranslator.renpy_say import SAY_FEATURES, SYNTAX_V4
 from unitytranslator.renpy_script_inputs import script_inventory, walk
 from unitytranslator.repository import ProjectRepository, canonical
 from unitytranslator.workers import renpy_script_probe
@@ -150,12 +152,11 @@ def stub_world(monkeypatch):
                 "contracts": {}, "reserved_attributes": [], "python_source": None}
 
     def worker(command, **kwargs):
-        args = command[3:-1]
-        custom = args[-1:] == ["--custom-tags"]
-        args = args[:-1] if custom else args
-        return digest_summary(probe(Path(args[0]), args[1], args[2],
-                                    anchor=args[4] if args[3:4] == ["--anchor"] else None,
-                                    custom_tags=custom))
+        # The worker's own fixed flag parsing, run in process with the stubbed evidence.
+        (game, relative, language), options, _ = renpy_script_probe.worker_arguments(
+            list(command[3:]),
+        )
+        return digest_summary(probe(Path(game), relative, language, **options))
 
     monkeypatch.setattr(renpy_script_probe, "inspect_source_dialect", evidence)
     monkeypatch.setattr("unitytranslator.worker_process.run_json_worker", worker)
@@ -166,11 +167,12 @@ def stub_world(monkeypatch):
     return tables
 
 
-def v4_game(tmp_path, tables, *, private=True):
+def v4_game(tmp_path, tables, *, private=True, extra=""):
     paths, _ = fixture(tmp_path)
     game = paths.game
     tables["current"] = stub_engine(game)
-    (game / "game/extra.rpy").write_text('label extra:\n    "Second file."\n', encoding="utf-8")
+    (game / "game/extra.rpy").write_text('label extra:\n    "Second file."\n' + extra,
+                                         encoding="utf-8")
     if private:
         for relative in (".git/config", ".aider.conf.yml", "game/mods/m/.git/config",
                          "game/.hidden/notes.txt", "game/saves/1-1.save", "log.txt"):
@@ -947,6 +949,57 @@ def unchanged(package):
     paths, before = package[:2]
     current = originals(paths.game)
     assert all(current.get(name) == digest for name, digest in before.items())
+
+
+def test_format_four_binds_say_feature_contracts_and_the_recipient_accepts(
+    tmp_path, stub_world, monkeypatch,
+):
+    stub = renpy_script_probe.inspect_source_dialect
+    featured: dict[str, str | None] = {"value": None}
+
+    def evidence(game, version_raw, **kwargs):
+        result = stub(game, version_raw, **kwargs)
+        if kwargs.get("say_features"):
+            # The real gate sets this only when every say-feature contract matches.
+            result["say_features"] = featured["value"]
+        return result
+
+    monkeypatch.setattr(renpy_script_probe, "inspect_source_dialect", evidence)
+    plain = v4_game(tmp_path / "plain", stub_world, private=False)
+    with ProjectRepository(plain) as repo:
+        assert not _stored_say_features(repo)
+    featured["value"] = SAY_FEATURES
+    paths = v4_game(tmp_path / "featured", stub_world, private=False, extra=(
+        '    "Pizza Guy" "Delivery." (what_style="msg")\n'
+    ))
+    (paths.game / "renpy/parameter.py").write_text(
+        "# Synthetic stand-in; parsed as text only.\n", encoding="utf-8",
+    )
+    with ProjectRepository(paths) as repo:
+        approve(repo, "Delivery.", "Teslimat.")
+        assert _stored_say_features(repo)
+        result = export_install_package(repo, "turkish")
+    root = tmp_path / "featured-package"
+    with zipfile.ZipFile(result["path"]) as archive_file:
+        archive_file.extractall(root)  # Fixed exporter-generated synthetic ZIP only.
+    manifest = json.loads((root / "package.json").read_bytes())
+    assert (manifest["format_version"], manifest["syntax_version"]) == (4, SYNTAX_V4)
+    engine = {entry["path"]: entry for entry in manifest["runtime_family"]["engine_files"]}
+    assert (engine["renpy/parameter.py"]["role"], engine["renpy/parameter.py"]["contracts"]) == (
+        "source-dialect", ["ArgumentInfo.get_code"],
+    )
+    with zipfile.ZipFile(result["path"]) as archive_file:
+        shards = b"".join(archive_file.read(name) for name in archive_file.namelist()
+                          if name.endswith(".rpy") and "/tl/" in name).decode("utf-8")
+    assert '    "Pizza Guy" "Teslimat." (what_style="msg")' in shards.splitlines()
+    review = run_v4(root, "-GameFolder", paths.game, "-ReviewOnly")
+    assert review.returncode == 0, review.stderr
+    # Engine evidence that no longer verifies the say features refuses the stored reading.
+    featured["value"] = None
+    with ProjectRepository(paths) as repo, pytest.raises(
+        ValueError, match="Current records differ from the complete verified native source set",
+    ):
+        export_install_package(repo, "turkish")
 
 
 def test_review_only_prints_the_exact_plan_and_writes_nothing(package):

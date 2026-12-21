@@ -48,6 +48,10 @@ Arayüz dili, projenin kaynak/hedef dilini değiştirmez.
    `{shake}…{/shake}` gibi eşli özel metin etiketleri değiştirilmeden korunmalıdır;
    eski projelerde bu denetimler `--format-rules renpy-text-v3` ile yeniden çıkarılarak
    açılır.
+   Oyunun kaydettiği `{energy=-5}` gibi kendi kendini kapatan özel etiketler de
+   değiştirilmemelidir. Yeni projeler bunları denetler; eski projelerde bu denetim
+   `--format-rules renpy-text-v4` veya **Metinler** sayfasındaki
+   **Bu çıkarmada Ren'Py metin kurallarını renpy-text-v4 sürümüne yükselt** ile açılır.
 6. **İnceleme:** kaynakla çeviriyi karşılaştırın, düzeltmeleri kaydedip ayrıca onaylayın.
    Taslak kaydı onay değildir. Sayfa onayı yalnızca o sayfadaki seçilmiş uygun kayıtları
    kapsar. **Bütün çevirileri onayla** için önce sayı/uyarıları kabul edin; ikinci adımda

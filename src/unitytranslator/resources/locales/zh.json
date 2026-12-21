@@ -1604,5 +1604,7 @@
   "{font}: missing {characters} (named in {location})": "{font}：缺少 {characters}（提及位置：{location}）",
   "{font}: missing {characters}": "{font}：缺少 {characters}",
   "and {count} more fonts; see the report.": "另有 {count} 个字体；请查看报告。",
-  "Static evidence only: a listed font may be unused, and a game can choose fonts in code. Replacing fonts is not supported yet.": "仅为静态证据：列出的字体可能未被使用，游戏也可能在代码中选择字体。暂不支持替换字体。"
+  "Static evidence only: a listed font may be unused, and a game can choose fonts in code. Replacing fonts is not supported yet.": "仅为静态证据：列出的字体可能未被使用，游戏也可能在代码中选择字体。暂不支持替换字体。",
+  "Upgrade Ren'Py text rules to renpy-text-v4 on this extraction": "在本次提取时将 Ren'Py 文本规则升级到 renpy-text-v4",
+  "Existing projects keep their text rule; new projects already use the newest one. When checked, the extraction also reads self-closing custom tags that the game registers statically and checks every translation against the new rule: only failing translations return to review. Finish or cancel unfinished jobs first. Text rules are never downgraded.": "现有项目保留其文本规则；新项目已使用最新规则。勾选后，提取还会读取游戏静态注册的自闭合自定义标签，并按新规则检查每条译文：只有未通过检查的译文会退回审校。请先完成或取消未完成的任务。文本规则永远不会降级。"
 }

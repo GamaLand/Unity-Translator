@@ -26,6 +26,8 @@ from unitytranslator.renpy_format import (
     RENPY_FORMATS,
     custom_tag_names,
     rule_options,
+    tag_name,
+    valid_custom_tag_name,
 )
 from unitytranslator.renpy_format import format_matches as renpy_format_matches
 from unitytranslator.renpy_format import tag_layout as renpy_tag_layout
@@ -928,11 +930,25 @@ def marker_kind(token: str, rules: str = PROTECTED_FORMAT_VERSION) -> str:
 
 
 def marker_kinds(masked: MaskedText) -> list[dict[str, str]]:
-    """Each protection marker of ``masked`` with its kind; control markers are fixed."""
+    """Each protection marker of ``masked`` with its kind; control markers are fixed.
+
+    Under renpy-text-v4 a custom tag whose close is not among the text's protected
+    values is standalone: the game's function inserts content there, so it is ``text``.
+    """
+    standalone: set[str] = set()
+    if masked.rules in RENPY_FORMATS and rule_options(masked.rules)["self_closing"]:
+        values = set(masked.replacements.values())
+        standalone = {
+            value for value in values
+            if value.startswith("{") and not value.startswith(("{{", "{/", "{#"))
+            and valid_custom_tag_name(tag_name(value))
+            and "{/" + tag_name(value) + "}" not in values
+        }
     return [
         {
             "marker": marker,
-            "kind": "fixed" if marker in masked.control else marker_kind(value, masked.rules),
+            "kind": "fixed" if marker in masked.control
+            else "text" if value in standalone else marker_kind(value, masked.rules),
         }
         for marker, value in masked.replacements.items()
     ]

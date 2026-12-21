@@ -1604,5 +1604,7 @@
   "{font}: missing {characters} (named in {location})": "{font}: missing {characters} (named in {location})",
   "{font}: missing {characters}": "{font}: missing {characters}",
   "and {count} more fonts; see the report.": "and {count} more fonts; see the report.",
-  "Static evidence only: a listed font may be unused, and a game can choose fonts in code. Replacing fonts is not supported yet.": "Static evidence only: a listed font may be unused, and a game can choose fonts in code. Replacing fonts is not supported yet."
+  "Static evidence only: a listed font may be unused, and a game can choose fonts in code. Replacing fonts is not supported yet.": "Static evidence only: a listed font may be unused, and a game can choose fonts in code. Replacing fonts is not supported yet.",
+  "Upgrade Ren'Py text rules to renpy-text-v4 on this extraction": "Upgrade Ren'Py text rules to renpy-text-v4 on this extraction",
+  "Existing projects keep their text rule; new projects already use the newest one. When checked, the extraction also reads self-closing custom tags that the game registers statically and checks every translation against the new rule: only failing translations return to review. Finish or cancel unfinished jobs first. Text rules are never downgraded.": "Existing projects keep their text rule; new projects already use the newest one. When checked, the extraction also reads self-closing custom tags that the game registers statically and checks every translation against the new rule: only failing translations return to review. Finish or cancel unfinished jobs first. Text rules are never downgraded."
 }

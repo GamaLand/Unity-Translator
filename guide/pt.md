@@ -44,6 +44,11 @@ destino do projeto.
    personalizadas em pares, como `{shake}…{/shake}`, devem ser mantidos sem alteração;
    projetos antigos ativam estas verificações ao extrair novamente com
    `--format-rules renpy-text-v3`.
+   Tags personalizadas autofechadas que o jogo registra, como `{energy=-5}`, também
+   devem ser mantidas sem alteração. Projetos novos as verificam; projetos antigos
+   ativam esta verificação com `--format-rules renpy-text-v4` ou com
+   **Atualizar as regras de texto do Ren'Py para renpy-text-v4 nesta extração**
+   em **Textos**.
 6. **Revisão:** compare, edite, salve e aprove. Salvar um rascunho não é aprová-lo.
    A aprovação por página inclui apenas os registros aptos selecionados. Para aprovar
    todas as traduções, confirme primeiro a quantidade e os avisos; depois digite exatamente

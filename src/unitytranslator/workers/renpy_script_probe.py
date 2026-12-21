@@ -14,9 +14,10 @@ from unitytranslator.diagnostics import Diagnostic
 from unitytranslator.engines import renpy_inputs
 from unitytranslator.filesystem import checked_path
 from unitytranslator.renpy_archive import ArchiveIndex, read_index
+from unitytranslator.renpy_custom_tags import custom_tag_evidence
 from unitytranslator.renpy_dialects import inspect_source_dialect
 from unitytranslator.renpy_python import source_order
-from unitytranslator.renpy_say import SCRIPT_SYNTAX, SYNTAX_V2, valid_syntax
+from unitytranslator.renpy_say import SCRIPT_SYNTAX, SYNTAX_V2, SYNTAX_V3, SYNTAX_V4, valid_syntax
 from unitytranslator.renpy_scripts import (
     ADAPTER_ID,
     MAX_FILE_BYTES,
@@ -33,6 +34,7 @@ def probe(
     game: Path, relative: str, source_language: str, *,
     cancelled: Callable[[], bool] = lambda: False, timeout: float = 120,
     anchor: str | None = None, custom_tags: bool = False, say_syntax: str = SCRIPT_SYNTAX,
+    self_closing_tags: bool = False,
 ) -> dict[str, Any]:
     valid_syntax(say_syntax)
     deadline = time.monotonic() + timeout
@@ -63,7 +65,9 @@ def probe(
         if len(version_raw) > 8192:
             raise ValueError("Ren'Py version evidence size limit exceeded.")
     try:
-        dialect = inspect_source_dialect(game, version_raw, cancelled=interrupted)
+        dialect = inspect_source_dialect(
+            game, version_raw, cancelled=interrupted, say_features=say_syntax == SYNTAX_V4,
+        )
     except ValueError as exc:
         raise Diagnostic("Source {p0}: {p1}", p0=relative, p1=exc) from exc
     discovered = renpy_inputs(game)
@@ -181,7 +185,10 @@ def probe(
         and item["path"].removeprefix("game/").removesuffix(".rpyc") not in base_set
     )
 
-    def members() -> Iterator[tuple[str, bytes]]:
+    def members(prepass: bool = False) -> Iterator[tuple[str, bytes]]:
+        """Inventory bytes in source order. The renpy-text-v4 prepass reads the same
+        bytes without compiled-source pairing; loose files keep one fingerprint across
+        both passes, and archives are rehashed after reading."""
         nonlocal current_member
         compiled_total = 0
         for name, expected_size in inventory:
@@ -189,7 +196,9 @@ def probe(
             if interrupted():
                 raise ValueError("Source extraction was cancelled.")
             origin = origins[name]
-            if origin in archive_sources:
+            if origin in archive_sources and prepass:
+                raw = archive_sources[origin].read_member(name, limit=MAX_FILE_BYTES)
+            elif origin in archive_sources:
                 index = archive_sources[origin]
                 compiled_name = source_order(name) + ".rpyc"
                 raw = index.read_member(name, limit=MAX_FILE_BYTES)
@@ -221,11 +230,16 @@ def probe(
             yield name, raw
 
     try:
+        evidence = custom_tag_evidence(
+            members(prepass=True), python_dialect=dialect["python_source"],
+            cancelled=interrupted,
+        ) if self_closing_tags else None
         document = parse_scripts(
             members(), fingerprints[relative], cancelled=interrupted,
             reserved_attributes=frozenset(dialect["reserved_attributes"]),
             python_dialect=dialect["python_source"], custom_tags=custom_tags,
-            say_syntax=say_syntax,
+            say_syntax=say_syntax, say_features=dialect.get("say_features"),
+            self_closing_tags=self_closing_tags, tag_evidence=evidence,
         )
     except ValueError as exc:
         raise Diagnostic("Source member {p0}: {p1}", p0=current_member, p1=exc) from exc
@@ -264,6 +278,13 @@ def probe(
         "paired_source_evidence": pairs,
         "source_resolution": "disjoint-basename-union-v1" if mixed else "single-source-scope-v1",
         "outside_scope": [
+            "Verified symbolic and plain double-quoted literal speakers, attributes, "
+            "nointeract, id, keyword=string say arguments, \\u escapes and literal UI/menu "
+            "keys. Literal speakers and say arguments need verified say-feature contracts; "
+            "with clauses, other argument forms, multiline/backtick literals, extend, "
+            "voice/nvl groups and custom tags without static registration evidence are "
+            "excluded and counted."
+            if say_syntax == SYNTAX_V4 else
             "Verified symbolic dialogue, attributes, nointeract and literal UI/menu keys."
             if say_syntax == SYNTAX_V2 else
             "Verified symbolic dialogue (dotted and indexed speakers), attributes, "
@@ -304,26 +325,40 @@ def valid_digest_summary(value: Any) -> bool:
     )
 
 
+def worker_arguments(args: list[str]) -> tuple[list[str], dict[str, Any], str | None]:
+    """Fixed positional flags: game, path, language, then in this order
+    ``[--anchor X] [--symbolic-say-v2 | --symbolic-say-v3]
+    [--custom-tags | --self-closing-tags] [--digest-report | --stream-report]``.
+
+    Returns the three positional values, the probe options and the report mode. Any
+    other value or order fails, so a worker never guesses a grammar or a text rule.
+    """
+    mode = args[-1] if args[-1:] in (["--stream-report"], ["--digest-report"]) else None
+    args = args[:-1] if mode else args
+    # A fixed flag before the mode selects renpy-text-v3 (custom) or renpy-text-v4
+    # (self-closing) reading.
+    rules = args[-1] if args[-1:] in (["--custom-tags"], ["--self-closing-tags"]) else None
+    args = args[:-1] if rules else args
+    # A fixed flag before it keeps a recorded earlier symbolic-say grammar; without it
+    # the worker reads the current grammar.
+    legacy = {"--symbolic-say-v2": SYNTAX_V2, "--symbolic-say-v3": SYNTAX_V3}
+    say_syntax = legacy.get(args[-1], SCRIPT_SYNTAX) if args else SCRIPT_SYNTAX
+    args = args[:-1] if args and args[-1] in legacy else args
+    anchor = None
+    if len(args) == 5 and args[3] == "--anchor":
+        anchor = args[4]
+        args = args[:3]
+    game, relative, language = args  # Any other value or order fails here.
+    return [game, relative, language], {
+        "anchor": anchor, "custom_tags": rules is not None,
+        "self_closing_tags": rules == "--self-closing-tags", "say_syntax": say_syntax,
+    }, mode
+
+
 def main() -> int:
     try:
-        args = sys.argv[1:]
-        mode = args[-1] if args[-1:] in (["--stream-report"], ["--digest-report"]) else None
-        args = args[:-1] if mode else args
-        # A fixed flag before the mode selects renpy-text-v3 reading.
-        custom_tags = args[-1:] == ["--custom-tags"]
-        args = args[:-1] if custom_tags else args
-        # A fixed flag before it keeps the recorded renpy-symbolic-say-v2 grammar.
-        legacy_say = args[-1:] == ["--symbolic-say-v2"]
-        args = args[:-1] if legacy_say else args
-        anchor = None
-        if len(args) == 5 and args[3] == "--anchor":
-            anchor = args[4]
-            args = args[:3]
-        game, relative, language = args
-        report = probe(
-            Path(game), relative, language, anchor=anchor, custom_tags=custom_tags,
-            say_syntax=SYNTAX_V2 if legacy_say else SCRIPT_SYNTAX,
-        )
+        (game, relative, language), options, mode = worker_arguments(sys.argv[1:])
+        report = probe(Path(game), relative, language, **options)
         if mode == "--digest-report":
             print(json.dumps(digest_summary(report), ensure_ascii=True))
         elif mode == "--stream-report":

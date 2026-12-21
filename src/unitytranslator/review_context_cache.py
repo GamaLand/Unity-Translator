@@ -57,8 +57,9 @@ SIBLINGS = ("", "-wal", "-shm", "-journal")
 # diagnostics that decide verified or unverified included), plus this module's serialization;
 # repository.canonical is added separately. Each records its source digest when imported.
 DERIVATION_MODULES = (
-    "diagnostics", "dialogue_context", "domain", "renpy_format", "renpy_python", "renpy_say",
-    "renpy_scripts", "renpy_templates", "review_context_cache", "source_contracts",
+    "diagnostics", "dialogue_context", "domain", "renpy_custom_tags", "renpy_format",
+    "renpy_python", "renpy_say", "renpy_scripts", "renpy_templates", "review_context_cache",
+    "source_contracts",
 )
 SCHEMA = (
     "CREATE TABLE meta(name TEXT PRIMARY KEY, value TEXT NOT NULL) WITHOUT ROWID",

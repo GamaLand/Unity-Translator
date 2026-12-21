@@ -13,7 +13,7 @@ from unitytranslator.filesystem import ProjectPaths, hash_file
 from unitytranslator.jobs import JobStore, TranslationJobService
 from unitytranslator.portable import PortableProject, PortableService
 from unitytranslator.providers import LocalProvider, ProviderError
-from unitytranslator.renpy_format import RENPY_FORMAT, RENPY_TAG_DIALOGUE_FORMAT
+from unitytranslator.renpy_format import RENPY_FORMAT, RENPY_SELF_CLOSING_DIALOGUE_FORMAT
 from unitytranslator.renpy_templates import parse_template, quoted_literal, read_literal
 from unitytranslator.repository import ProjectRepository
 from unitytranslator.source_contracts import ReaderContext
@@ -168,7 +168,7 @@ def test_worker_and_shared_review_invalidate_ambiguous_structural_changes(tmp_pa
         repo.edit(row["unit_id"], row["version"], "Merhaba [name!q].")
         row = next(row for row in repo.page() if row["unit_id"] == unit_id)
         repo.approve(row["unit_id"], row["version"])
-        assert repo.format_rules(row["unit_id"]) == RENPY_TAG_DIALOGUE_FORMAT
+        assert repo.format_rules(row["unit_id"]) == RENPY_SELF_CLOSING_DIALOGUE_FORMAT
     assert hash_file(source) == before
     # Source insertion changes structural context, invalidating an ambiguous slot.
     source.write_text(TEMPLATE.replace('    e ""', '    e ""\n    # e "Another"\n    e ""'))
@@ -250,13 +250,13 @@ def test_portable_roundtrip_preserves_renpy_ownership_without_local_approval(tmp
     with ProjectRepository(restored_paths) as repo:
         result = PortableService(repo).restore(value)
         assert result["local_approvals"] == 0
-        assert repo.format_rules(unit_id) == RENPY_TAG_DIALOGUE_FORMAT
+        assert repo.format_rules(unit_id) == RENPY_SELF_CLOSING_DIALOGUE_FORMAT
         assert repo.page()[0]["status"] != "approved"
         assert repo.db.execute("SELECT count(*) FROM snapshot_sources").fetchone()[0] == 0
         row = next(row for row in repo.page() if row["unit_id"] == unit_id)
         with pytest.raises(ValueError):
             repo.edit(unit_id, row["version"], "[inject()]")
-        assert repo.format_rules(unit_id) == RENPY_TAG_DIALOGUE_FORMAT
+        assert repo.format_rules(unit_id) == RENPY_SELF_CLOSING_DIALOGUE_FORMAT
         damaged = value.model_dump()
         damaged["source_descriptors"][0]["format_rules"] = "literal-lines-v1"
         with pytest.raises(ValueError, match="ownership or format"):
@@ -290,13 +290,13 @@ def test_existing_pilot_queue_translates_renpy_sources_without_granting_approval
         assert len(seen) == 2
         assert all("Ren'Py" in value["context"] for value in seen)
         assert all(row["translation"] and row["status"] != "approved" for row in repo.page())
-        # New projects use renpy-text-v3: string keys add printf, both add custom tags.
+        # New projects use renpy-text-v4: string keys add printf, both add custom tags.
         for row in repo.db.execute(
             "SELECT t.metadata_json,u.original_key FROM translation_revisions t "
             "JOIN source_revisions s ON s.id=t.source_revision JOIN text_units u USING(unit_id)"
         ):
-            expected = ("renpy-text-v3" if row[1].startswith("string/")
-                        else RENPY_TAG_DIALOGUE_FORMAT)
+            expected = ("renpy-text-v4" if row[1].startswith("string/")
+                        else RENPY_SELF_CLOSING_DIALOGUE_FORMAT)
             assert json.loads(row[0])["protected_format_version"] == expected
 
 
@@ -333,8 +333,8 @@ def test_desktop_scans_selects_and_extracts_native_templates(tmp_path):
              if button.text() == tr("Read the source and extract text")).click()
         wait_for(app, lambda: window.review_model.rowCount() == 2)
         assert all(
-            row["format_rules"] == ("renpy-text-v3" if row["original_key"].startswith("string/")
-                                    else RENPY_TAG_DIALOGUE_FORMAT)
+            row["format_rules"] == ("renpy-text-v4" if row["original_key"].startswith("string/")
+                                    else RENPY_SELF_CLOSING_DIALOGUE_FORMAT)
             for row in window.review_model.rows
         )
         assert not errors

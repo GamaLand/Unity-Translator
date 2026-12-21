@@ -84,9 +84,10 @@ def test_package_contains_only_reviewed_text_and_fixed_installer(package):
     assert result["records"] == 1
     assert len(manifest["copy_omissions"]) == 4
     assert any(entry["path"] == "renpy/vendor_module.pyc" for entry in manifest["copy_files"])
-    # New projects use renpy-text-v3; the recipient enforces printf in string keys and
-    # balanced custom tags everywhere.
-    assert manifest["format_rules"] == "renpy-text-v3"
+    # New projects use renpy-text-v4; the recipient enforces printf in string keys,
+    # balanced custom tags everywhere and only the listed (here no) standalone tags.
+    assert manifest["format_rules"] == "renpy-text-v4"
+    assert manifest["self_closing_custom_tags"] == []
     with zipfile.ZipFile(result["path"]) as archive:
         for name in archive.namelist():
             raw = archive.read(name)
@@ -503,7 +504,7 @@ def test_renpy_text_v3_custom_tags_pass_the_exporter_and_the_recipient(tmp_path)
     )
     paths, _ = fixture(tmp_path, source)
     (paths.game / "Synthetic.exe").write_bytes(b"Synthetic EXE; must never execute")
-    extract_to_project(paths, "game/script.rpy")
+    extract_to_project(paths, "game/script.rpy", format_rules="renpy-text-v3")
     with ProjectRepository(paths) as repo:
         approve(repo, "{shake}Run, [name]!{/shake}", "{shake}Koş, [name]!{/shake}")
         approve(repo, "{wave}%d{/wave} items", "{wave}%d{/wave} öğe")
@@ -527,6 +528,7 @@ def test_renpy_text_v3_custom_tags_pass_the_exporter_and_the_recipient(tmp_path)
     (root / "package.json").write_text(json.dumps(manifest), encoding="utf-8")
     refused = run_ps(root, "-GameFolder", paths.game, "-OutputParent", output, "-ReviewOnly")
     assert refused.returncode != 0
+    # renpy-text-v4 also needs its standalone tag list, which v3 manifests lack.
     for unknown in ("renpy-text-v4", "renpy-text-v3-dialogue", 3):
         manifest["format_rules"] = unknown
         (root / "package.json").write_text(json.dumps(manifest), encoding="utf-8")

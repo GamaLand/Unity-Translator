@@ -1604,5 +1604,7 @@
   "{font}: missing {characters} (named in {location})": "{font}: faltam {characters} (citada em {location})",
   "{font}: missing {characters}": "{font}: faltam {characters}",
   "and {count} more fonts; see the report.": "e mais {count} fontes; veja o relatório.",
-  "Static evidence only: a listed font may be unused, and a game can choose fonts in code. Replacing fonts is not supported yet.": "Apenas evidência estática: uma fonte listada pode não ser usada, e um jogo pode escolher fontes no código. A substituição de fontes ainda não é suportada."
+  "Static evidence only: a listed font may be unused, and a game can choose fonts in code. Replacing fonts is not supported yet.": "Apenas evidência estática: uma fonte listada pode não ser usada, e um jogo pode escolher fontes no código. A substituição de fontes ainda não é suportada.",
+  "Upgrade Ren'Py text rules to renpy-text-v4 on this extraction": "Atualizar as regras de texto do Ren'Py para renpy-text-v4 nesta extração",
+  "Existing projects keep their text rule; new projects already use the newest one. When checked, the extraction also reads self-closing custom tags that the game registers statically and checks every translation against the new rule: only failing translations return to review. Finish or cancel unfinished jobs first. Text rules are never downgraded.": "Projetos existentes mantêm sua regra de texto; projetos novos já usam a mais recente. Se marcada, a extração também lê as tags personalizadas autofechadas que o jogo registra de forma estática e verifica cada tradução com a nova regra: somente as traduções que falharem voltam para revisão. Conclua ou cancele antes os trabalhos inacabados. As regras de texto nunca são rebaixadas."
 }

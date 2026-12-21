@@ -118,6 +118,52 @@ _CONTRACTS: dict[str, dict[str, tuple[str, ...]]] = {
         ),
     },
 }
+# Feature-gated contracts of renpy-symbolic-say-v4: the literal-speaker and say-argument
+# readers (say_expression over simple_expression/python_string, parse_arguments over
+# word/skip_whitespace/delimited_python/expr) and ArgumentInfo.get_code, which renders
+# the argument code hashed into native IDs. A mismatch disables the features only; those
+# forms stay counted. ArgumentInfo lives in parameter.py since 8.2 and in ast.py in 8.1.
+SAY_FEATURES = "renpy-say-literal-arguments-v1"
+_SAY_FEATURE_CONTRACTS: dict[str, dict[str, tuple[str, ...]]] = {
+    "parser.py": {
+        "parse_arguments": (
+            "763d4e304f8835ed1a010d613fc0a5e8dd5339636a8f6faa89b203a472f85441",
+            "ea5104f82d85399773611b4c9a0ead18d4561cb9b52831b6b2d1336ed65c757d",
+        ),
+    },
+    "lexer.py": {
+        "Lexer.say_expression": (
+            "553e5491893125d72b8b47db9483ff6a694cc99cd1272e7170bd2e58b11d0d7b",
+        ),
+        "Lexer.simple_expression": (
+            "ed0fb45cd0c3f04068db36c05f419f75a54955c543e0d0e2b6fabc67ee59cfcc",
+            "77a08f1a74df7cf8c93fdc82b6bf852fd7d07d9c0e1c8d459b45c24e41207064",
+        ),
+        "Lexer.python_string": (
+            "21ab38c86edf06ccca2e995e864634e4d0aa7a38989f49fabeda48c51dfe3290",
+        ),
+        "Lexer.delimited_python": (
+            "79b111ec4db166a5429167085b7fb6eb7a1d7a78df89e941908fc0f46a4485bf",
+        ),
+        "Lexer.word": (
+            "080fe746d32b3589039872407e918938a9eeeb984dcf148b791f87187a05dee5",
+            "c7a7a827bac2c8e9b5ab2c340be5f1b8d73cf456906594ea2f026a42e99058f7",
+        ),
+        "Lexer.skip_whitespace": (
+            "f598e6c2bc6c35a740ad008edb045091df04b893befed9f37dc33c4b1152bc95",
+        ),
+        "Lexer.expr": (
+            "f8aea6915aefd2a9e51942ebe5ce522a788ecade75f43828c2b89ec43f0155e2",
+        ),
+    },
+}
+# parameter.py when present, else ast.py.
+_ARGUMENT_CODE_FILES = ("parameter.py", "ast.py")
+_ARGUMENT_CODE = {
+    "ArgumentInfo.get_code": (
+        "0512dbff2660b611103505305b46e6e065d661fca25d5af75f9e00bc0e0f5e4b",
+    ),
+}
 _COMBINE = "14b0b78d3164dcab1090fd14b7100787006295f9ae4f0b2d0b6f6a04adf46570"
 _MODERN_CALLBACK = "cb9e90fd8ed61663793a9d09c36c6a5903b9cee2ad3b90142583a29be5e52d71"
 _MODERN_ATTRIBUTES = "d7fae52063aa93ed53d1723a05bbce4f94ac657a270652325e8d32f88a66c529"
@@ -150,10 +196,76 @@ def contract_fingerprint(tree: ast.Module, qualified: str) -> str:
     return sha256(ast.dump(node, include_attributes=False).encode()).hexdigest()
 
 
+def _contract_tree(path: Path, name: str) -> tuple[ast.Module, bytes]:
+    """One bounded engine file parsed as a syntax tree without docstrings."""
+    if not path.is_file() or path.stat().st_size > MAX_CONTRACT_BYTES:
+        raise Diagnostic("Missing or oversized Ren'Py native-ID source contract: {p0}", p0=name)
+    with path.open("rb") as stream:
+        raw = stream.read(MAX_CONTRACT_BYTES + 1)
+    if len(raw) > MAX_CONTRACT_BYTES:
+        raise ValueError("Ren'Py source contract size limit exceeded.")
+    try:
+        tree = ast.parse(raw.decode("utf-8-sig"))
+    except (SyntaxError, UnicodeError, RecursionError) as exc:
+        raise Diagnostic("Unverified Ren'Py source contract syntax: {p0}", p0=name) from exc
+    if sum(1 for _ in ast.walk(tree)) > MAX_AST_NODES:
+        raise ValueError("Ren'Py source contract AST limit exceeded.")
+    without_docs(tree)
+    return tree, raw
+
+
+def _say_features(
+    game: Path, trees: dict[str, ast.Module], cancelled: Callable[[], bool],
+) -> tuple[dict[str, dict[str, str]], dict[str, str]] | None:
+    """The verified say-feature contracts and extra file hashes, or None on any mismatch.
+
+    Only cancellation propagates; a missing, oversized, changed or unparseable contract
+    disables the features without refusing the extraction.
+    """
+    if cancelled():
+        raise ValueError("Source extraction was cancelled.")
+    contracts: dict[str, dict[str, str]] = {}
+    fingerprints: dict[str, str] = {}
+    try:
+        for name, required in _SAY_FEATURE_CONTRACTS.items():
+            verified = {}
+            for qualified, accepted in required.items():
+                digest = contract_fingerprint(trees[name], qualified)
+                if digest not in accepted:
+                    return None
+                verified[qualified] = digest
+            contracts[name] = verified
+        argument_file = next(
+            (name for name in _ARGUMENT_CODE_FILES
+             if checked_path(game / "renpy" / name).exists()), None,
+        )
+        if argument_file is None:
+            return None
+        if argument_file in trees:
+            tree = trees[argument_file]
+        else:
+            tree, raw = _contract_tree(checked_path(game / "renpy" / argument_file),
+                                       argument_file)
+            fingerprints["renpy/" + argument_file] = sha256(raw).hexdigest()
+        for qualified, accepted in _ARGUMENT_CODE.items():
+            digest = contract_fingerprint(tree, qualified)
+            if digest not in accepted:
+                return None
+            contracts.setdefault(argument_file, {})[qualified] = digest
+    except ValueError:
+        return None
+    return contracts, fingerprints
+
+
 def inspect_source_dialect(
     game: Path, version_raw: bytes, *, cancelled: Callable[[], bool] = lambda: False,
+    say_features: bool = False,
 ) -> dict[str, Any]:
-    """Version is evidence; audited lexer/parser/ID/ordering behavior enables reading."""
+    """Version is evidence; audited lexer/parser/ID/ordering behavior enables reading.
+
+    ``say_features`` (renpy-symbolic-say-v4) also checks the feature-gated contracts and
+    records ``say_features``; without it the evidence is unchanged.
+    """
     declared = _DECLARED_MAJOR.search(version_raw)
     if declared is not None and int(declared[1]) < 8:
         raise ValueError(
@@ -162,34 +274,27 @@ def inspect_source_dialect(
     paths = {name: checked_path(game / "renpy" / name) for name in _CONTRACTS}
     if not any(path.exists() for path in paths.values()):
         if _LEGACY_VERSION.search(version_raw):
-            return {"family": FAMILY, "evidence_kind": "legacy_pinned_source",
-                    "fingerprints": {}, "contracts": {}, "reserved_attributes": [],
-                    "python_source": None}
+            legacy: dict[str, Any] = {
+                "family": FAMILY, "evidence_kind": "legacy_pinned_source",
+                "fingerprints": {}, "contracts": {}, "reserved_attributes": [],
+                "python_source": None,
+            }
+            if say_features:
+                # 8.1.2 was not inspected for the say-feature contracts.
+                legacy["say_features"] = None
+            return legacy
         raise ValueError(
             "Ren'Py native-ID behavior is unverified: audited source contracts are missing; "
             "the legacy pinned source profile requires 8.1.2.23090503 evidence."
         )
     fingerprints, contracts = {}, {}
+    trees: dict[str, ast.Module] = {}
     python_source = None
     for name, required in _CONTRACTS.items():
         if cancelled():
             raise ValueError("Source extraction was cancelled.")
-        path = paths[name]
-        if not path.is_file() or path.stat().st_size > MAX_CONTRACT_BYTES:
-            raise Diagnostic(
-                "Missing or oversized Ren'Py native-ID source contract: {p0}", p0=name
-            )
-        with path.open("rb") as stream:
-            raw = stream.read(MAX_CONTRACT_BYTES + 1)
-        if len(raw) > MAX_CONTRACT_BYTES:
-            raise ValueError("Ren'Py source contract size limit exceeded.")
-        try:
-            tree = ast.parse(raw.decode("utf-8-sig"))
-        except (SyntaxError, UnicodeError, RecursionError) as exc:
-            raise Diagnostic("Unverified Ren'Py source contract syntax: {p0}", p0=name) from exc
-        if sum(1 for _ in ast.walk(tree)) > MAX_AST_NODES:
-            raise ValueError("Ren'Py source contract AST limit exceeded.")
-        without_docs(tree)
+        tree, raw = _contract_tree(paths[name], name)
+        trees[name] = tree
         verified = {}
         for qualified, accepted in required.items():
             digest = contract_fingerprint(tree, qualified)
@@ -217,9 +322,17 @@ def inspect_source_dialect(
     modern_attributes = contracts["lexer.py"]["Lexer.image_name_component"] == (
         _MODERN_ATTRIBUTES
     )
-    return {
+    evidence: dict[str, Any] = {
         "family": FAMILY, "evidence_kind": "audited_source_contracts",
         "fingerprints": fingerprints, "contracts": contracts,
         "reserved_attributes": sorted(_IMAGE_KEYWORDS_V2) if modern_attributes else [],
         "python_source": python_source,
     }
+    if say_features:
+        found = _say_features(game, trees, cancelled)
+        evidence["say_features"] = None if found is None else SAY_FEATURES
+        if found is not None:
+            for name, verified in found[0].items():
+                contracts[name] = {**contracts.get(name, {}), **verified}
+            fingerprints.update(found[1])
+    return evidence

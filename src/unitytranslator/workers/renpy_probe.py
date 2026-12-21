@@ -75,6 +75,7 @@ def template_files(game: Path, relative: str) -> tuple[str, tuple[Path, ...], li
 
 def probe(
     game: Path, relative: str, source_language: str, *, custom_tags: bool = False,
+    self_closing_tags: bool = False,
 ) -> dict[str, Any]:
     game = checked_path(game)
     language, files, excluded = template_files(game, relative)
@@ -87,7 +88,11 @@ def probe(
         with path.open("rb") as stream:
             raw = stream.read(MAX_FILE_BYTES + 1)
         before = sha256(raw).hexdigest()
-        document = parse_template(raw, language, custom_tags=custom_tags)
+        document = parse_template(
+            raw, language, custom_tags=custom_tags,
+            # Templates carry no registration evidence: v4 reads them as v3.
+            self_closing_tags=frozenset() if self_closing_tags else None,
+        )
         with path.open("rb") as stream:
             after = stream.read(MAX_FILE_BYTES + 1)
         if after != raw:
@@ -168,11 +173,13 @@ def template_exclusions(per_file: dict[str, dict[str, int]]) -> dict[str, int]:
 def main() -> int:
     try:
         args = sys.argv[1:]
-        # A trailing fixed flag selects renpy-text-v3 reading; nothing else is accepted.
-        custom_tags = args[-1:] == ["--custom-tags"]
-        game, relative, language = args[:-1] if custom_tags else args
+        # A trailing fixed flag selects renpy-text-v3 (custom) or renpy-text-v4
+        # (self-closing) reading; nothing else is accepted.
+        rules = args[-1] if args[-1:] in (["--custom-tags"], ["--self-closing-tags"]) else None
+        game, relative, language = args[:-1] if rules else args
         print(json.dumps(
-            probe(Path(game), relative, language, custom_tags=custom_tags), ensure_ascii=True,
+            probe(Path(game), relative, language, custom_tags=rules is not None,
+                  self_closing_tags=rules == "--self-closing-tags"), ensure_ascii=True,
         ))
         return 0
     except Exception as exc:

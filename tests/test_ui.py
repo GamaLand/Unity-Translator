@@ -60,6 +60,85 @@ def test_resume_and_new_job_send_current_model_selection(monkeypatch):
         wait_for(app, lambda: window.backend_closed)
 
 
+def test_extraction_upgrades_renpy_text_rules_only_when_chosen(monkeypatch):
+    from PySide6.QtWidgets import QPushButton
+
+    from unitytranslator.ui.i18n import tr
+    from unitytranslator.ui.pages.project import ProjectController
+
+    app = QApplication.instance() or QApplication([])
+    window = MainWindow()
+    try:
+        window.tabs.setTabEnabled(1, True)
+        extract = next(button for button in window.findChildren(QPushButton)
+                       if button.text() == tr("Read the source and extract text"))
+        window.source_file.setEditText("game/script.rpy")
+        submitted = []
+        with monkeypatch.context() as patch:
+            patch.setattr(window.bridge, "submit", lambda *args: submitted.append(args))
+            patch.setattr("unitytranslator.ui.window.QMessageBox.warning",
+                          lambda *args: None)
+            window.renpy_available = True
+            assert not window.upgrade_text_rules.isChecked()
+            extract.click()
+            window.upgrade_text_rules.setChecked(True)
+            extract.click()
+            # The choice belongs to one extraction: a completion clears it.
+            ProjectController(window).extracted("extract", {
+                "counts": {"records": 1, "characters": 1}, "report": "report.json",
+            })
+            assert not window.upgrade_text_rules.isChecked()
+            window.upgrade_text_rules.setChecked(True)
+            window.failed("extract", "Refused.")
+            assert not window.upgrade_text_rules.isChecked()
+            # Non-Ren'Py extraction never carries a text rule, even when it is checked.
+            window.renpy_available = False
+            window.upgrade_text_rules.setChecked(True)
+            extract.click()
+            window.scanned_engine = "renpy"
+            extract.click()
+            window.scanned_engine = "unity"
+            window.inspection_engine.setCurrentIndex(window.inspection_engine.findData("unity"))
+            extract.click()
+            window.inspection_engine.setCurrentIndex(window.inspection_engine.findData("renpy"))
+            extract.click()
+        # Existing projects keep their rule unless the newest one is chosen explicitly.
+        upgraded = {"format_rules": "renpy-text-v4"}
+        assert [args[1] for args in submitted if args[0] == "extract"] == [
+            {"source": "game/script.rpy", "engine": "auto"},
+            {"source": "game/script.rpy", "engine": "auto", **upgraded},
+            {"source": "game/script.rpy", "engine": "auto"},
+            {"source": "game/script.rpy", "engine": "auto", **upgraded},
+            {"source": "game/script.rpy", "engine": "unity"},
+            {"source": "game/script.rpy", "engine": "renpy", **upgraded},
+        ]
+    finally:
+        window.close()
+        wait_for(app, lambda: window.backend_closed)
+
+
+def test_opening_a_project_clears_the_text_rule_upgrade(tmp_path):
+    app = QApplication.instance() or QApplication([])
+    game = tmp_path / "game"
+    game.mkdir()
+    project = tmp_path / "project"
+    with ProjectRepository(ProjectPaths(game, project)) as repo:
+        repo.ingest([draft(key="UI/0")], {})
+    window = MainWindow()
+    window.upgrade_text_rules.setChecked(True)
+    window.scanned_engine = "renpy"
+    window.game_path.setText(str(game))
+    window.project_path.setText(str(project))
+    window.open_project()
+    try:
+        wait_for(app, lambda: window.project_open)
+        assert not window.upgrade_text_rules.isChecked()
+        assert window.scanned_engine is None
+    finally:
+        window.close()
+        wait_for(app, lambda: window.backend_closed)
+
+
 def test_translation_continues_minimized_without_gui_event_processing(tmp_path, monkeypatch):
     app = QApplication.instance() or QApplication([])
     game = tmp_path / "game"

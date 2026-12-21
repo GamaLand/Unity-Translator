@@ -12,7 +12,13 @@ from weakref import WeakKeyDictionary
 from unitytranslator.control_markers import ControlMarker
 from unitytranslator.filesystem import checked_path, hash_file
 from unitytranslator.reader_adapters import BUILTIN_READERS, result_from_report
-from unitytranslator.renpy_format import RENPY_FORMATS, reads_custom_tags, unit_rules
+from unitytranslator.renpy_custom_tags import evidence_names
+from unitytranslator.renpy_format import (
+    RENPY_FORMATS,
+    reads_custom_tags,
+    reads_self_closing_tags,
+    unit_rules,
+)
 from unitytranslator.renpy_say import SYNTAX_V2, SYNTAX_VERSION, SayShape, valid_syntax
 from unitytranslator.renpy_templates import (
     MAX_FILE_BYTES,
@@ -118,8 +124,25 @@ def _stored_syntax(repo: ProjectRepository, source: SourceDescriptor) -> str:
     return valid_syntax(row[0] or SYNTAX_VERSION)
 
 
+def _standalone_tags(
+    rules: str, metadata: dict[str, Any] | None = None,
+) -> frozenset[str] | None:
+    """The renpy-text-v4 reparse argument of a descriptor rule (None below v4).
+
+    Original-source snapshots supply their recorded registration evidence; templates
+    carry none, so they accept no standalone tag.
+    """
+    if not reads_self_closing_tags(rules):
+        return None
+    return evidence_names((metadata or {}).get("self_closing_custom_tags"))
+
+
 def _with_say_defaults(metadata: dict[str, Any]) -> dict[str, Any]:
-    """Compare legacy plain snapshots without rewriting history or granting approvals."""
+    """Compare legacy plain snapshots without rewriting history or granting approvals.
+
+    v4 ``arguments`` gets no default: readers omit the key while it is empty, so an
+    entry compares equal only to an entry written the same way.
+    """
     return {
         "syntax_version": SYNTAX_VERSION, **metadata,
         "records": [
@@ -246,6 +269,7 @@ def _emit(
             raw = ("\n".join(lines) + "\n").encode("utf-8")
             output = parse_template(
                 raw, language, custom_tags=reads_custom_tags(rules), syntax=syntax,
+                self_closing_tags=_standalone_tags(rules, snapshot.metadata),
             )
             actual = [(r.kind, r.block, r.say_shape(), r.source, r.candidate)
                       for r in output.records]
@@ -625,7 +649,9 @@ def export_preflighted(
             }
             if metadata.get("fingerprints") not in (fingerprints, legacy_fingerprints) or any(
                 metadata.get(key) != value for key, value in snapshot.metadata.items()
-            ):
+            ) or metadata.get("dialect_evidence", {}).get("say_features") != report.get(
+                "dialect_evidence", {},
+            ).get("say_features"):
                 raise ValueError("Native source snapshot content is stale; extract locally again.")
             raw = base64.b64decode(snapshot.metadata["raw_base64"], validate=True)
             document = (
@@ -637,6 +663,7 @@ def export_preflighted(
                     for entry in snapshot.metadata["records"]
                 )) if original else parse_template(
                     raw, input_language, custom_tags=reads_custom_tags(source.format_rules),
+                    self_closing_tags=_standalone_tags(source.format_rules),
                 )
             )
             documents.append((source, snapshot, document))
@@ -736,6 +763,12 @@ def export_preflighted(
             "installation": "unsupported", "language_activation": "unverified",
             "source_files_modified": False,
         }
+        if reads_self_closing_tags(first.format_rules):
+            # The recipient accepts exactly these standalone custom tags.
+            manifest["self_closing_custom_tags"] = sorted(set().union(*(
+                _standalone_tags(source.format_rules, snapshot.metadata) or ()
+                for source, snapshot, _ in documents
+            )))
         if original:
             manifest["exclusion_counts"] = report["exclusion_counts"]
             manifest["input_kind"] = "original_source"

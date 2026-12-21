@@ -1604,5 +1604,7 @@
   "{font}: missing {characters} (named in {location})": "{font}: нет {characters} (упоминается в {location})",
   "{font}: missing {characters}": "{font}: нет {characters}",
   "and {count} more fonts; see the report.": "и ещё шрифтов: {count}; см. отчёт.",
-  "Static evidence only: a listed font may be unused, and a game can choose fonts in code. Replacing fonts is not supported yet.": "Только статические сведения: указанный шрифт может не использоваться, а игра может выбирать шрифты в коде. Замена шрифтов пока не поддерживается."
+  "Static evidence only: a listed font may be unused, and a game can choose fonts in code. Replacing fonts is not supported yet.": "Только статические сведения: указанный шрифт может не использоваться, а игра может выбирать шрифты в коде. Замена шрифтов пока не поддерживается.",
+  "Upgrade Ren'Py text rules to renpy-text-v4 on this extraction": "Обновить правила текста Ren'Py до renpy-text-v4 при этом извлечении",
+  "Existing projects keep their text rule; new projects already use the newest one. When checked, the extraction also reads self-closing custom tags that the game registers statically and checks every translation against the new rule: only failing translations return to review. Finish or cancel unfinished jobs first. Text rules are never downgraded.": "Существующие проекты сохраняют своё правило текста; новые проекты уже используют самое новое. Если флажок установлен, извлечение также читает самозакрывающиеся собственные теги, которые игра регистрирует статически, и проверяет каждый перевод по новому правилу: на проверку возвращаются только не прошедшие её переводы. Сначала завершите или отмените незавершённые задания. Правила текста никогда не понижаются."
 }

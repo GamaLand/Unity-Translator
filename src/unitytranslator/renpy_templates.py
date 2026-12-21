@@ -14,11 +14,20 @@ from typing import Any
 
 from unitytranslator import record_loaded_source
 from unitytranslator.domain import TextUnitDraft
-from unitytranslator.renpy_format import RENPY_FORMAT, RENPY_TAG_FORMAT, tokens
+from unitytranslator.renpy_format import (
+    RENPY_FORMAT,
+    RENPY_SELF_CLOSING_FORMAT,
+    RENPY_TAG_FORMAT,
+    gated_tokens,
+)
 from unitytranslator.renpy_say import (
+    LITERAL_SPEAKER,
     SYNTAX_V2,
+    SYNTAX_V4,
     SYNTAX_VERSION,
     SayShape,
+    canonical_arguments,
+    literal_speaker_shape,
     symbolic_prefix,
     valid_syntax,
 )
@@ -107,17 +116,43 @@ def read_literal(value: str, start: int = 0, *, say: bool = False) -> tuple[str,
     raise ValueError("Unterminated Ren'Py literal.")
 
 
+def _literal_speaker_end(value: str, syntax: str) -> int:
+    """v4 exporter output: the end of a leading literal speaker and its one space, or 0."""
+    if syntax != SYNTAX_V4:
+        return 0
+    match = LITERAL_SPEAKER.match(value)
+    return match.end() + 1 if match and value[match.end():match.end() + 2] == ' "' else 0
+
+
+def _v4_suffix(suffix: str) -> tuple[bool, str] | None:
+    """The fixed v4 output suffix: ``[ nointeract][ (k="v", ...)]``, or None."""
+    nointeract = suffix.startswith(" nointeract")
+    rest = suffix[len(" nointeract"):] if nointeract else suffix
+    if not rest:
+        return nointeract, ""
+    if rest.startswith(" ") and canonical_arguments(rest[1:]):
+        return nointeract, rest[1:]
+    return None
+
+
 def _say(value: str, syntax: str = SYNTAX_V2) -> tuple[SayShape, str, int, int]:
-    start = next((i for i, char in enumerate(value) if char in "\"'"), -1)
-    if start < 0 or (start and value[start - 1] != " "):
-        raise ValueError("Unsupported Ren'Py say structure.")
-    shape = symbolic_prefix(value[:start - 1] if start else "", syntax)
+    speaker_end = _literal_speaker_end(value, syntax)
+    if speaker_end:
+        start = speaker_end
+        shape = literal_speaker_shape(value[:start - 1])
+    else:
+        start = next((i for i, char in enumerate(value) if char in "\"'"), -1)
+        if start < 0 or (start and value[start - 1] != " "):
+            raise ValueError("Unsupported Ren'Py say structure.")
+        shape = symbolic_prefix(value[:start - 1] if start else "", syntax)
     text, end = read_literal(value, start, say=True)
     suffix = value[end:]
-    if suffix not in ("", " nointeract"):
+    clauses = _v4_suffix(suffix) if syntax == SYNTAX_V4 else (
+        (suffix == " nointeract", "") if suffix in ("", " nointeract") else None
+    )
+    if clauses is None:
         raise ValueError("Unsupported Ren'Py say suffix.")
-    shape = SayShape(shape.speaker, shape.attributes, shape.temporary_attributes,
-                     suffix == " nointeract")
+    shape = SayShape(shape.speaker, shape.attributes, shape.temporary_attributes, *clauses)
     return shape, text, start, end
 
 
@@ -135,13 +170,18 @@ class TemplateRecord:
     attributes: tuple[str, ...] = ()
     temporary_attributes: tuple[str, ...] = ()
     nointeract: bool = False
+    # Canonical v4 say arguments; snapshot entries omit the key while it is empty.
+    arguments: str = ""
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "attributes", tuple(self.attributes))
         object.__setattr__(self, "temporary_attributes", tuple(self.temporary_attributes))
 
     def say_shape(self) -> SayShape:
-        return SayShape(self.speaker, self.attributes, self.temporary_attributes, self.nointeract)
+        return SayShape(
+            self.speaker, self.attributes, self.temporary_attributes, self.nointeract,
+            self.arguments,
+        )
 
 
 @dataclass(frozen=True)
@@ -170,8 +210,13 @@ class TemplateDocument:
             if record.kind == "dialogue":
                 # Keep the historical shape for unchanged plain statements.
                 shape: tuple[object, ...] = (record.speaker, record.source)
-                if record.attributes or record.temporary_attributes or record.nointeract:
+                if (
+                    record.attributes or record.temporary_attributes or record.nointeract
+                    or record.arguments
+                ):
                     shape += (record.attributes, record.temporary_attributes, record.nointeract)
+                if record.arguments:
+                    shape += (record.arguments,)
                 shapes.setdefault(record.block, []).append(shape)
         structures = {
             block: sha256(repr(shape).encode()).hexdigest() for block, shape in shapes.items()
@@ -199,9 +244,13 @@ class TemplateDocument:
                 source_language, record.source, sha256(record.source.encode()).hexdigest(),
                 "dialogue" if record.kind == "dialogue" else "interface", context,
             ))
-            entries.append({"unit_id": unit_id, **asdict(record),
-                            "attributes": list(record.attributes),
-                            "temporary_attributes": list(record.temporary_attributes)})
+            entry = {"unit_id": unit_id, **asdict(record),
+                     "attributes": list(record.attributes),
+                     "temporary_attributes": list(record.temporary_attributes)}
+            if not record.arguments:
+                # Earlier snapshots stay byte-identical.
+                del entry["arguments"]
+            entries.append(entry)
         metadata: dict[str, Any] = {
             "logical_id": logical,
             "raw_base64": base64.b64encode(self.raw).decode("ascii"),
@@ -274,6 +323,18 @@ def _signature(code: str, syntax: str = SYNTAX_V2) -> tuple[str | None, object] 
     except ValueError:
         return None
     suffix = code[end:]
+    if syntax == SYNTAX_V4:
+        speaker_end = _literal_speaker_end(code, syntax)
+        if speaker_end:
+            # A v4 literal speaker as the exporter writes it.
+            try:
+                _, end = read_literal(code, speaker_end, say=True)
+            except ValueError:
+                return None
+            if _v4_suffix(code[end:]) is not None:
+                return None, ("literal_speaker", code[end:])
+        elif _v4_suffix(suffix) is not None:
+            return None, (shape, suffix)
     if start == 0 and suffix[:2] in (' "', " '"):
         # A literal speaker expression, as the generator writes `"Name" "What"`.
         try:
@@ -316,14 +377,20 @@ def _block_exclusions(lines: list[str], syntax: str = SYNTAX_V2) -> str | None:
 
 def parse_template(
     raw: bytes, language: str, *, custom_tags: bool = False, syntax: str = SYNTAX_V2,
+    self_closing_tags: frozenset[str] | None = None,
 ) -> TemplateDocument:
     """Read one template; ``custom_tags`` accepts balanced custom tags (renpy-text-v3).
 
-    Template input keeps renpy-symbolic-say-v2. The exporter's round trip passes the
-    grammar its original-source snapshot was read with, so v3 speakers reparse.
+    ``self_closing_tags`` (not None) reads and declares renpy-text-v4; a standalone
+    custom tag must be one of them (template readers pass none). Template input
+    keeps renpy-symbolic-say-v2. The exporter's round trip passes the grammar its
+    original-source snapshot was read with, so v3 speakers and v4 literal speakers and
+    say arguments reparse.
     """
     language_identifier(language)
     valid_syntax(syntax)
+    self_closing = self_closing_tags is not None
+    custom_tags = custom_tags or self_closing
     # A paired source comment begins with a literal or a speaker and a space.
     comment_say = re.compile(
         r"[A-Za-z_]\w* .*?[\"']" if syntax == SYNTAX_V2 else r"[A-Za-z_][\w.\[\]]* .*?[\"']"
@@ -477,9 +544,9 @@ def parse_template(
                 raise ValueError("Ren'Py dialogue needs an unambiguous matching source comment.")
             source, kind = pending[1], "dialogue"
         try:
-            tokens(source, custom=custom_tags)
+            gated_tokens(source, custom=custom_tags, standalone_tags=self_closing_tags)
             if target:
-                tokens(target, custom=custom_tags)
+                gated_tokens(target, custom=custom_tags, standalone_tags=self_closing_tags)
         except ValueError:
             # Counted like the original-source reader's unsupported_text_syntax; a
             # string pair is excluded alone and keeps the later slots unchanged.
@@ -493,7 +560,7 @@ def parse_template(
         records.append(TemplateRecord(
             kind, block, slot, shape.speaker, source, target,
             line_offset + 4 + start, line_offset + 4 + end, number,
-            shape.attributes, shape.temporary_attributes, shape.nointeract,
+            shape.attributes, shape.temporary_attributes, shape.nointeract, shape.arguments,
         ))
         if len(records) > MAX_RECORDS:
             raise ValueError("Ren'Py template record limit exceeded.")
@@ -503,5 +570,7 @@ def parse_template(
         raise ValueError("Missing or incomplete native Ren'Py template statements.")
     return TemplateDocument(
         raw, language, tuple(records), tuple(sorted(exclusions.items())),
-        tuple(excluded_blocks), RENPY_TAG_FORMAT if custom_tags else RENPY_FORMAT,
+        tuple(excluded_blocks), RENPY_SELF_CLOSING_FORMAT if self_closing else (
+            RENPY_TAG_FORMAT if custom_tags else RENPY_FORMAT
+        ),
     )

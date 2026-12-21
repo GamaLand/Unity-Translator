@@ -53,6 +53,7 @@ from unitytranslator.jobs import MAX_PARALLEL_REQUESTS
 from unitytranslator.language import DEFAULT_STYLE, LANGUAGE_NAMES
 from unitytranslator.presentation_tags import MAX_TAGS as MAX_PRESENTATION_TAGS
 from unitytranslator.providers import reasoning_supported
+from unitytranslator.renpy_format import RENPY_SELF_CLOSING_FORMAT
 from unitytranslator.repository import MAX_FILTER_TEXT, REVIEW_PAGE_SIZE
 from unitytranslator.review_selection import canonical_all_confirmation
 from unitytranslator.ui.bridge import BackendBridge
@@ -1176,13 +1177,23 @@ class MainWindow(QMainWindow):
         self.source_file.setEditable(True)
         layout.addWidget(QLabel(tr("After scanning, select the source file to inspect:")))
         layout.addWidget(self.source_file)
-        extract = QPushButton(tr("Read the source and extract text"))
-        extract.clicked.connect(
-            lambda: self.bridge.submit("extract", {
-                "source": self.source_file.currentText(),
-                "engine": self.inspection_engine.currentData(),
-            })
+        # Existing Ren'Py projects keep their text rule; the newest rule is only an
+        # explicit choice for one extraction, as --format-rules is on the command line.
+        self.upgrade_text_rules = QCheckBox(
+            tr("Upgrade Ren'Py text rules to renpy-text-v4 on this extraction")
         )
+        self.upgrade_text_rules.setToolTip(tr(
+            "Existing projects keep their text rule; new projects already use the newest "
+            "one. When checked, the extraction also reads self-closing custom tags that "
+            "the game registers statically and checks every translation against the new "
+            "rule: only failing translations return to review. Finish or cancel unfinished "
+            "jobs first. Text rules are never downgraded."
+        ))
+        layout.addWidget(self.upgrade_text_rules)
+        # Engine evidence of the last scan in this session; None until a scan completes.
+        self.scanned_engine: str | None = None
+        extract = QPushButton(tr("Read the source and extract text"))
+        extract.clicked.connect(self.submit_extract)
         layout.addWidget(extract)
         cancel_extract = QPushButton(tr("Cancel text extraction"))
         cancel_extract.clicked.connect(lambda: self.bridge.submit("cancel_extract"))
@@ -1190,6 +1201,20 @@ class MainWindow(QMainWindow):
         self.discovery = QTextEdit()
         self.discovery.setReadOnly(True)
         layout.addWidget(self.discovery)
+
+    def submit_extract(self) -> None:
+        engine = self.inspection_engine.currentData()
+        # The text rule choice belongs to Ren'Py sources only: an explicit Ren'Py engine,
+        # or automatic detection with an open Ren'Py project or a scan that found Ren'Py.
+        renpy = engine == "renpy" or (engine == "auto" and (
+            self.renpy_available or self.scanned_engine == "renpy"
+        ))
+        self.bridge.submit("extract", {
+            "source": self.source_file.currentText(),
+            "engine": engine,
+            **({"format_rules": RENPY_SELF_CLOSING_FORMAT}
+               if renpy and self.upgrade_text_rules.isChecked() else {}),
+        })
 
     def check_game_process(self):
         if not self.project_open:
@@ -3529,6 +3554,9 @@ class MainWindow(QMainWindow):
             ))
 
     def failed(self, command, message):
+        if command == "extract":
+            # The upgrade is a choice for one extraction; it is never carried over.
+            self.upgrade_text_rules.setChecked(False)
         if command in ("create_job", "create_affected_job", "create_page_job"):
             self.set_job_preparing(False)
             self.job_progress.setRange(0, 1)

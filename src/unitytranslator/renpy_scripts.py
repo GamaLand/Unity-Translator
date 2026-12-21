@@ -17,7 +17,12 @@ from typing import Any
 
 from unitytranslator import record_loaded_source
 from unitytranslator.diagnostics import Diagnostic
-from unitytranslator.renpy_format import RENPY_FORMAT, RENPY_TAG_FORMAT, tokens
+from unitytranslator.renpy_format import (
+    RENPY_FORMAT,
+    RENPY_SELF_CLOSING_FORMAT,
+    RENPY_TAG_FORMAT,
+    gated_tokens,
+)
 from unitytranslator.renpy_python import (
     PYTHON_BLOCKS_V1,
     PYTHON_BLOCKS_V2,
@@ -26,10 +31,17 @@ from unitytranslator.renpy_python import (
     source_order,
 )
 from unitytranslator.renpy_say import (
+    ARGUMENT_VALUE,
+    LITERAL_SPEAKER,
+    SAY_FEATURES,
     SCRIPT_SYNTAX,
     SYNTAX_V2,
+    SYNTAX_V4,
     SayShape,
+    argument_name,
+    arguments_text,
     glued_speaker,
+    literal_speaker_shape,
     symbolic_prefix,
     valid_syntax,
 )
@@ -97,14 +109,28 @@ def _squash(value: str) -> str:
     return re.sub(r"\s+", "", value)
 
 
-def _say_candidates(raw: str) -> set[str]:
-    """Over-approximate texts the engine may read from one literal (whitespace-insensitive)."""
+def _say_candidates(raw: str, engine_v4: bool = False) -> set[str]:
+    """Over-approximate texts the engine may read from one literal (whitespace-insensitive).
+
+    ``engine_v4`` (renpy-symbolic-say-v4 suspects) adds what the engine reads but the v3
+    candidates missed: list_logical_lines drops every carriage return inside literals,
+    and Lexer.string deletes a bare ``\\u``. The v2/v3 candidate set is unchanged.
+    """
     width = 3 if raw[:3] in ('"""', "'''", "```") else 1
     body = raw[width:-width]
-    decoded = _ESCAPE.sub(lambda m: chr(int(m[2], 16)) if m[2] else {
-        "n": "\n", "{": "{{", "[": "[[", "%": "%%"}.get(m[1], m[1]), body)
-    parts = {body, decoded}
-    for value in (body, decoded):
+    bodies = [body]
+    if engine_v4 and "\r" in body:
+        bodies.append(body.replace("\r", ""))
+    values: list[str] = []
+    for item in bodies:
+        values.append(item)
+        values.append(_ESCAPE.sub(lambda m: chr(int(m[2], 16)) if m[2] else {
+            "n": "\n", "{": "{{", "[": "[[", "%": "%%"}.get(m[1], m[1]), item))
+        if engine_v4:
+            values.append(_ESCAPE.sub(lambda m: chr(int(m[2], 16)) if m[2] else {
+                "n": "\n", "{": "{{", "[": "[[", "%": "%%", "u": ""}.get(m[1], m[1]), item))
+    parts = set(values)
+    for value in values:
         parts.update(re.split(r"\n\s*\n", value))
         parts.update(value.split("\n"))
     return {item for item in map(_squash, parts) if item}
@@ -222,23 +248,50 @@ def _translation_argument(statement: list[Lexeme], index: int) -> bool:
     return j >= 1 and statement[j].raw == "(" and statement[j - 1].raw in ("_", "__", "_p")
 
 
-def say_literal(raw: str, *, custom_tags: bool = False) -> str:
-    """Pinned lexer.string subset: collapse spaces before expanding fixed escapes."""
+def say_literal(
+    raw: str, *, custom_tags: bool = False, self_closing_tags: frozenset[str] | None = None,
+    unicode_escapes: bool = False,
+) -> str:
+    """Pinned lexer.string subset: collapse spaces before expanding fixed escapes.
+
+    ``unicode_escapes`` (renpy-symbolic-say-v4) decodes ``\\u`` with one to four hex
+    digits as the engine does; a bare ``\\u`` (deleted upstream) and a decoded carriage
+    return (hashed differently by the template writer) stay unsupported. It also drops
+    raw carriage returns inside the literal like list_logical_lines; an escaped one,
+    which changes what the escape applies to, stays unsupported.
+    ``self_closing_tags`` selects renpy-text-v4 reading: a standalone custom tag must
+    name a statically registered self-closing tag.
+    """
+    if unicode_escapes and "\r" in raw:
+        if "\\\r" in raw:
+            raise ValueError("Invalid Ren'Py string literal.")
+        raw = raw.replace("\r", "")
     body = re.sub(r" +", " ", raw[1:-1])
 
     def escape(match: re.Match[str]) -> str:
         c = match[1]
+        if c[0] == "u":
+            if not unicode_escapes or not match[2] or int(match[2], 16) == 0x0D:
+                raise ValueError("Unsupported Unicode source escape.")
+            return chr(int(match[2], 16))
         if c in "{[%":
             return c * 2
         if c == "n":
             return "\n"
-        if c == "u":
-            raise ValueError("Unsupported Unicode source escape.")
         return c
 
-    result = re.sub(r"\\(.)", escape, body)
-    tokens(result, custom=custom_tags)
+    result = re.sub(r"\\(u([0-9a-fA-F]{1,4})|.)" if unicode_escapes else r"\\(.)", escape, body)
+    gated_tokens(result, custom=custom_tags, standalone_tags=self_closing_tags)
     return result
+
+
+def _v3_literal(raw: str, *, custom_tags: bool) -> bool:
+    """Whether the renpy-symbolic-say-v3 and renpy-text-v3 rules read this say literal."""
+    try:
+        say_literal(raw, custom_tags=custom_tags)
+    except ValueError:
+        return False
+    return True
 
 
 def munge_filename(member: str) -> str:
@@ -332,17 +385,113 @@ def menu_header(statement: Sequence[Lexeme], text: str) -> tuple[str, bool]:
 def native_identifier(
     label: str, speaker: str, text: str, *, attributes: tuple[str, ...] = (),
     temporary_attributes: tuple[str, ...] = (), nointeract: bool = False,
-    explicit_id: str = "",
+    explicit_id: str = "", arguments: str = "",
 ) -> str:
-    """Reproduce canonical symbolic Say data, never executable AST nodes."""
+    """Reproduce canonical symbolic Say data, never executable AST nodes.
+
+    Say.get_code order: who, attributes, temporary attributes, what, nointeract,
+    ``id``, then the canonical arguments.
+    """
     literal = quoted_literal(text)
     literal = re.sub(r"(?<= ) ", r"\\ ", literal)
     code = SayShape(speaker, attributes, temporary_attributes, nointeract).statement(literal)
     if explicit_id:
         code += " id " + explicit_id
+    if arguments:
+        code += " " + arguments
     return label.replace(".", "_") + "_" + md5(
         (code + "\r\n").encode("utf-8"), usedforsecurity=False,
     ).hexdigest()[:8]
+
+
+def say_clauses(tail: Sequence[Lexeme], line: int) -> tuple[bool, str, str]:
+    """renpy-symbolic-say-v4 finish_say clauses after the literal, in any order.
+
+    Accepts ``nointeract``, ``id NAME`` and one keyword=string argument list, each at
+    most once and on the literal's physical line. Returns (nointeract, explicit id,
+    canonical arguments). Anything else (``with``, positional, starred or non-string
+    arguments, ``==``, a trailing comma or whitespace before ``,``/``)``) is refused.
+    """
+    if not tail or any(token.line != line for token in tail):
+        raise ValueError("Unsupported Ren'Py say suffix.")
+    nointeract = False
+    explicit_id: str | None = None
+    arguments: str | None = None
+    index = 0
+    while index < len(tail):
+        token = tail[index]
+        if token.kind == "identifier" and token.raw == "nointeract" and not nointeract:
+            nointeract = True
+            index += 1
+        elif token.kind == "identifier" and token.raw == "id" and explicit_id is None and (
+            index + 1 < len(tail) and tail[index + 1].kind == "identifier"
+        ):
+            explicit_id = tail[index + 1].raw
+            index += 2
+        elif token.kind == "punctuation" and token.raw == "(" and arguments is None:
+            pairs: list[tuple[str, str]] = []
+            index += 1
+            while True:
+                group = tail[index:index + 4]
+                if len(group) != 4:
+                    raise ValueError("Unsupported Ren'Py say suffix.")
+                name, equals, value, after = group
+                if (
+                    name.kind != "identifier" or equals.kind != "punctuation"
+                    or equals.raw != "=" or value.kind != "string"
+                    or ARGUMENT_VALUE.fullmatch(value.raw) is None
+                    or after.kind != "punctuation" or after.raw not in (",", ")")
+                    or value.end != after.start or not argument_name(name.raw)
+                ):
+                    raise ValueError("Unsupported Ren'Py say suffix.")
+                pairs.append((name.raw, value.raw))
+                index += 4
+                if after.raw == ")":
+                    break
+            arguments = arguments_text(pairs)
+        else:
+            raise ValueError("Unsupported Ren'Py say suffix.")
+    return nointeract, explicit_id or "", arguments or ""
+
+
+def clause_key(tail: Sequence[Lexeme], text: str) -> tuple[str, bool] | None:
+    """The v4 suspect key of a say tail: order-insensitive ``id`` and argument parts.
+
+    Returns (``id`` part + squashed argument group, nointeract flag), or None when a
+    lexeme outside ``nointeract``, ``id NAME`` and balanced parentheses appears; the
+    caller then keeps the v3 key. A trailing comma inside the group is dropped, so
+    refused forms whose engine code can equal an accepted one share its key.
+    """
+    flag = False
+    identifier = arguments = ""
+    index = 0
+    while index < len(tail):
+        token = tail[index]
+        if token.kind == "identifier" and token.raw == "nointeract":
+            flag = True
+            index += 1
+        elif token.kind == "identifier" and token.raw == "id" and index + 1 < len(tail) and (
+            tail[index + 1].kind == "identifier"
+        ):
+            identifier = "id" + tail[index + 1].raw
+            index += 2
+        elif token.kind == "punctuation" and token.raw == "(":
+            depth, end = 0, index
+            while end < len(tail):
+                if tail[end].kind == "punctuation" and tail[end].raw == "(":
+                    depth += 1
+                elif tail[end].kind == "punctuation" and tail[end].raw == ")":
+                    depth -= 1
+                    if depth == 0:
+                        break
+                end += 1
+            if end == len(tail):
+                return None
+            arguments = re.sub(r",\)$", ")", _squash(text[token.start:tail[end].end]))
+            index = end + 1
+        else:
+            return None
+    return identifier + arguments, flag
 
 
 @dataclass(frozen=True)
@@ -353,6 +502,8 @@ class ScriptDocument:
     locations: tuple[dict[str, Any], ...]
     exclusions: dict[str, int]
     syntax_version: str = SYNTAX_V2
+    # renpy-text-v4 registration evidence; the metadata key exists only under v4.
+    custom_tag_evidence: dict[str, Any] | None = None
 
     def snapshot(self, relative: str, source_language: str) -> SourceSnapshot:
         base = self.document.snapshot(relative, source_language)
@@ -367,6 +518,8 @@ class ScriptDocument:
             "input_kind": "original_source", "original_members": list(self.members),
             "locations": list(self.locations), "exclusions": self.exclusions,
         }
+        if self.custom_tag_evidence is not None:
+            metadata["self_closing_custom_tags"] = self.custom_tag_evidence
         return SourceSnapshot(source, tuple(
             replace(unit, context=unit.context + "; parser=" + PARSER_VERSION)
             for unit in base.units
@@ -380,15 +533,29 @@ def parse_scripts(
     python_dialect: str | None = None,
     custom_tags: bool = False,
     say_syntax: str = SCRIPT_SYNTAX,
+    say_features: str | None = None,
+    self_closing_tags: bool = False,
+    tag_evidence: dict[str, Any] | None = None,
 ) -> ScriptDocument:
     """Read a complete selected container's plain dialogue and explicit string keys.
 
     ``custom_tags`` accepts balanced custom tags (renpy-text-v3); every statement that
-    the base rule reads keeps its record and native ID. ``say_syntax`` selects the fixed
+    the base rule reads keeps its record and native ID. ``self_closing_tags`` reads and
+    declares renpy-text-v4: a static prepass over the complete member set
+    (``renpy_custom_tags``) finds the registered self-closing tags before any statement
+    is read, and a standalone custom tag outside them stays excluded. A streaming caller
+    passes that prepass result as ``tag_evidence``. ``say_syntax`` selects the fixed
     symbolic-say grammar; renpy-symbolic-say-v2 reproduces the earlier reading exactly,
-    and v3 keeps every v2 record and native ID while reading more statements.
+    v3 keeps every v2 record and native ID while reading more statements, and v4 keeps
+    every v3 record and native ID. Under v4, literal speakers and say arguments need
+    ``say_features`` to name the verified say-feature contracts; ``\\u`` escapes decode
+    under v4 alone.
     """
     v3 = valid_syntax(say_syntax) != SYNTAX_V2
+    v4 = say_syntax == SYNTAX_V4
+    features = v4 and say_features == SAY_FEATURES
+    standalone: frozenset[str] | None = None
+    evidence: dict[str, Any] | None = None
     records: list[TemplateRecord] = []
     originals = []
     locations: list[dict[str, Any]] = []
@@ -410,7 +577,7 @@ def parse_scripts(
             exclusions["private_name_munging"] += 1
             return
         try:
-            tokens(value, custom=custom_tags)
+            gated_tokens(value, custom=custom_tags, standalone_tags=standalone)
         except ValueError:
             exclusions["unsupported_text_syntax"] += 1
             return
@@ -432,13 +599,24 @@ def parse_scripts(
             strings[value] = len(records)
         records.append(TemplateRecord(
             kind, block, 0, speaker, value, "", start, end, token.line,
-            shape.attributes, shape.temporary_attributes, shape.nointeract,
+            shape.attributes, shape.temporary_attributes, shape.nointeract, shape.arguments,
         ))
 
     # Lists retain the legacy sorting contract. A streaming reader supplies an
     # already sorted inventory; never materialize all original bytes to sort it.
     ordered = (sorted(members, key=lambda item: source_order(item[0]))
                if isinstance(members, Sequence) else members)
+    if self_closing_tags:
+        from unitytranslator.renpy_custom_tags import custom_tag_evidence, evidence_names
+
+        evidence = tag_evidence
+        if evidence is None:
+            # Registrations may follow the statements using them: read them first.
+            ordered = list(ordered)
+            evidence = custom_tag_evidence(
+                ordered, python_dialect=python_dialect, cancelled=cancelled,
+            )
+        standalone = evidence_names(evidence)
     count, total, lexical_total, previous = 0, 0, 0, ""
     for member, raw in ordered:
         if cancelled():
@@ -681,23 +859,55 @@ def parse_scripts(
             if literal_index < 0:
                 pending_translatable = False
                 continue
+            # renpy-symbolic-say-v4: a plain double-quoted literal speaker, spaced or
+            # glued, read as say_expression's verbatim python_string slice.
+            literal_speaker = (
+                features and head != "extend" and literal_index == 0 and len(statement) >= 2
+                and statement[0].kind == "string" and statement[1].kind == "string"
+                and LITERAL_SPEAKER.fullmatch(statement[0].raw) is not None
+                and not direct_menu_item
+                and re.fullmatch(" *", text[statement[0].end:statement[1].start]) is not None
+            )
+            if literal_speaker:
+                literal_index = 1
             literal_token = statement[literal_index]
             raw_prefix = text[statement[0].start:literal_token.start]
             if literal_index and statement[literal_index - 1].raw in ("r", "R") and (
                 statement[literal_index - 1].end == literal_token.start
             ):
                 raw_prefix = raw_prefix[:-1]
-            suffix_key = _squash(text[literal_token.end:statement[-1].end])
+            # The engine reads a plain literal speaker the same way whatever whitespace
+            # precedes the next literal (Lexer.skip_whitespace, list_logical_lines drops
+            # carriage returns), whatever that literal's form, and inside a menu: refused
+            # forms get the suspect key of the accepted one.
+            key_index, key_prefix = literal_index, _squash(raw_prefix)
+            if features and not literal_speaker and head != "extend" and literal_index == 0 and (
+                statement[0].kind == "string"
+                and LITERAL_SPEAKER.fullmatch(statement[0].raw) is not None
+            ):
+                after = 1
+                while after < len(statement) and statement[after].kind == "punctuation" and (
+                    statement[after].raw.isspace()
+                ):
+                    after += 1
+                if after < len(statement) and statement[after].kind in ("string", "opaque"):
+                    key_index, key_prefix = after, _squash(statement[0].raw)
+            key_token = statement[key_index]
+            suffix_key = _squash(text[key_token.end:statement[-1].end])
             explicit_nointeract = suffix_key.startswith("nointeract")
             if explicit_nointeract:
                 suffix_key = suffix_key.removeprefix("nointeract")
+            if v4 and (clauses := clause_key(statement[key_index + 1:], text)) is not None:
+                # Order-insensitive id/argument key; equal to the v3 key for every tail
+                # the v3 grammar accepts.
+                suffix_key, explicit_nointeract = clauses
             # Effective nointeract: explicit, or implied for a speaker's say inside a menu.
-            say_key = (label.replace(".", "_"), _squash(raw_prefix), suffix_key,
-                       explicit_nointeract or (direct_menu_item and bool(_squash(raw_prefix))))
+            say_key = (label.replace(".", "_"), key_prefix, suffix_key,
+                       explicit_nointeract or (direct_menu_item and bool(key_prefix)))
 
             def suspect(
-                key: tuple[object, ...] = say_key, token: Lexeme = literal_token,
-                where: str = member + ":" + str(literal_token.line),
+                key: tuple[object, ...] = say_key, token: Lexeme = key_token,
+                where: str = member + ":" + str(key_token.line),
                 grouped: bool = pending_translatable or (
                     direct_menu_item and menus[-1].pending_group
                 ),
@@ -707,7 +917,7 @@ def parse_scripts(
                 if grouped:
                     return
                 if key[0]:
-                    for candidate in _say_candidates(token.raw):
+                    for candidate in _say_candidates(token.raw, v4):
                         suspects.setdefault((*key, candidate), where)
 
             if head == "extend":
@@ -723,7 +933,10 @@ def parse_scripts(
                             or text[literal_token.start - 1] != " "):
                         raise ValueError("Not a computable continuation.")
                     rest = symbolic_prefix(re.sub(r"\s+", " ", ("x" + raw_prefix.strip()[6:])))
-                    extend_value = say_literal(literal_token.raw, custom_tags=custom_tags)
+                    extend_value = say_literal(
+                        literal_token.raw, custom_tags=custom_tags,
+                        self_closing_tags=standalone, unicode_escapes=v4,
+                    )
                 except ValueError:
                     continue
                 # The engine allocates continuation IDs like any other say.
@@ -746,7 +959,9 @@ def parse_scripts(
                 pending_translatable = False
                 continue
             try:
-                if literal_index and text[statement[literal_index].start - 1] != " " and not (
+                if literal_index and not literal_speaker and text[
+                    statement[literal_index].start - 1
+                ] != " " and not (
                     v3 and glued_speaker(
                         text[statement[0].start:literal_token.start], say_syntax,
                     )
@@ -755,7 +970,9 @@ def parse_scripts(
                 prefix = "" if literal_index == 0 else text[
                     statement[0].start:statement[literal_index].start
                 ].strip()
-                shape = symbolic_prefix(re.sub(r"\s+", " ", prefix), say_syntax)
+                shape = literal_speaker_shape(prefix) if literal_speaker else symbolic_prefix(
+                    re.sub(r"\s+", " ", prefix), say_syntax,
+                )
                 if any(name.lstrip("-") in reserved_attributes for name in (
                     *shape.attributes, *shape.temporary_attributes,
                 )):
@@ -781,14 +998,34 @@ def parse_scripts(
                 exclusions["raw_say_literal"] += 1
                 suspect()
                 continue
-            tail = statement[literal_index + 1:]
+            original_tail = tail = statement[literal_index + 1:]
             nointeract = bool(tail and tail[0].raw == "nointeract")
             if nointeract:
                 tail = tail[1:]
-            shape = replace(shape, nointeract=nointeract or (direct_menu_item and bool(speaker)))
-            explicit_id = ""
+            explicit_id = arguments = ""
             if len(tail) == 2 and tail[0].raw == "id" and tail[1].kind == "identifier":
                 explicit_id = tail[1].raw
+                tail = []
+            clauses_read = False
+            if tail and features and not direct_menu_item:
+                # renpy-symbolic-say-v4 clauses in any order; a refusal keeps the v3 result.
+                try:
+                    nointeract, explicit_id, arguments = say_clauses(original_tail, literal.line)
+                except ValueError:
+                    pass
+                else:
+                    tail, clauses_read = [], True
+            if "__" in arguments:
+                # Logical-line munging rewrites private names, in strings too.
+                exclusions["private_name_munging"] += 1
+                suspect()
+                pending_translatable = False
+                continue
+            shape = replace(
+                shape, nointeract=nointeract or (direct_menu_item and bool(speaker)),
+                arguments=arguments,
+            )
+            if explicit_id:
                 if "__" in explicit_id:
                     exclusions["private_name_munging"] += 1
                     suspect()
@@ -800,9 +1037,11 @@ def parse_scripts(
                     # An excluded say still closes a voice/nvl group upstream.
                     pending_translatable = False
                     continue
-                tail = []
             try:
-                value = say_literal(literal.raw, custom_tags=custom_tags)
+                value = say_literal(
+                    literal.raw, custom_tags=custom_tags, self_closing_tags=standalone,
+                    unicode_escapes=v4,
+                )
             except ValueError:
                 exclusions["unsupported_say_literal"] += 1
                 suspect()
@@ -825,6 +1064,9 @@ def parse_scripts(
                 add("string", "strings", "", value, literal, member)
             elif direct_menu_item and not speaker:
                 exclusions["unsupported_menu_item"] += 1
+                if key_index != literal_index:
+                    # A literal speaker's say in a menu still takes a serial upstream.
+                    suspect()
             elif direct_menu_item and (
                 menus[-1].choice_seen or menus[-1].caption_seen or menus[-1].say_seen
             ):
@@ -845,6 +1087,17 @@ def parse_scripts(
                     suspect()
             else:
                 where = suspects.get((*say_key, _squash(value)))
+                if where is not None and (v4 or standalone is not None):
+                    v3_reads = _v3_literal(literal.raw, custom_tags=custom_tags)
+                    if literal_speaker or clauses_read or not v3_reads:
+                        # A form only renpy-symbolic-say-v4 or renpy-text-v4 reads keeps
+                        # the decision the earlier rules made (counted, suspect), so v4
+                        # never refuses a source they read nor emits an ambiguous ID.
+                        exclusions["unsupported_say_suffix" if literal_speaker or v3_reads
+                                   else "unsupported_say_literal"] += 1
+                        suspect()
+                        pending_translatable = False
+                        continue
                 if where is not None:
                     raise Diagnostic(
                         "An excluded say statement at {p0} may share the native "
@@ -856,6 +1109,7 @@ def parse_scripts(
                     label, speaker, value, attributes=shape.attributes,
                     temporary_attributes=shape.temporary_attributes,
                     nointeract=shape.nointeract, explicit_id=explicit_id,
+                    arguments=shape.arguments,
                 )
                 digest = base.rsplit("_", 1)[-1]
                 base = unique(base)
@@ -879,9 +1133,11 @@ def parse_scripts(
     # A data-only normalized intermediate; retained originals are the source authority.
     document = TemplateDocument(
         b"", SOURCE_NAMESPACE, tuple(records),
-        format_rules=RENPY_TAG_FORMAT if custom_tags else RENPY_FORMAT,
+        format_rules=RENPY_SELF_CLOSING_FORMAT if self_closing_tags else (
+            RENPY_TAG_FORMAT if custom_tags else RENPY_FORMAT
+        ),
     )
     return ScriptDocument(
         document, fingerprint, tuple(originals), tuple(locations), dict(exclusions),
-        say_syntax,
+        say_syntax, evidence,
     )

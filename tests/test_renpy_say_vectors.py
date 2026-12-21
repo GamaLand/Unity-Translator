@@ -15,6 +15,7 @@ from typing import Any
 
 import pytest
 
+from unitytranslator.renpy_say import SYNTAX_V3
 from unitytranslator.renpy_scripts import native_identifier, parse_scripts
 from unitytranslator.renpy_templates import parse_template
 
@@ -97,7 +98,8 @@ def test_vector_ids_follow_the_engine_reference(case: dict[str, Any]) -> None:
 
 @pytest.mark.parametrize("case", CASES, ids=[case["name"] for case in CASES])
 def test_original_source_reader_matches_vectors(case: dict[str, Any]) -> None:
-    document = parse_scripts([("script.rpy", source(case))], "a" * 64)
+    # The vectors pin renpy-symbolic-say-v3; v4 keeps them (tests/test_renpy_say_v4.py).
+    document = parse_scripts([("script.rpy", source(case))], "a" * 64, say_syntax=SYNTAX_V3)
     records = document.document.records
     assert [record.block for record in records if record.kind == "dialogue"] == [
         block["id"] for block in case["blocks"] if block["script"] == "dialogue"

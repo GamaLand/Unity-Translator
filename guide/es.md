@@ -44,6 +44,11 @@ de origen y destino del proyecto.
    etiquetas de texto propias emparejadas, como `{shake}…{/shake}`, deben conservarse sin
    cambios; los proyectos antiguos activan estas comprobaciones al volver a extraer con
    `--format-rules renpy-text-v3`.
+   Las etiquetas propias autocerradas que registra el juego, como `{energy=-5}`, también
+   deben conservarse sin cambios. Los proyectos nuevos las comprueban; los antiguos
+   activan esta comprobación con `--format-rules renpy-text-v4` o con
+   **Actualizar las reglas de texto de Ren'Py a renpy-text-v4 en esta extracción**
+   en **Textos**.
 6. **Revisión:** compara, corrige, guarda y aprueba. Guardar un borrador no lo aprueba.
    La aprobación por página afecta solo a los registros aptos seleccionados. Para aprobar
    todas las traducciones, acepta primero el alcance y las advertencias; después escribe

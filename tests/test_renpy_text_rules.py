@@ -32,14 +32,15 @@ def test_new_projects_start_with_string_printf_protection(tmp_path) -> None:
     paths, _ = fixture(tmp_path, SOURCE)
     extract_to_project(paths, "game/script.rpy")
     with ProjectRepository(paths) as repo:
-        # New projects use renpy-text-v3: v1/v2 protection plus balanced custom tags.
-        assert descriptor_rules(repo) == {"renpy-text-v3"}
+        # New projects use renpy-text-v4: v1/v2 protection plus balanced and registered
+        # self-closing custom tags.
+        assert descriptor_rules(repo) == {"renpy-text-v4"}
         current = rows(repo)
         assert repo.format_rules(current["Hello [name!q]. 100% sure."]["unit_id"]) == (
-            "renpy-text-v3-dialogue"
+            "renpy-text-v4-dialogue"
         )
         key = current["Day %d of %(total)s"]
-        assert repo.format_rules(key["unit_id"]) == "renpy-text-v3"
+        assert repo.format_rules(key["unit_id"]) == "renpy-text-v4"
         with pytest.raises(ValueError):
             repo.edit(key["unit_id"], key["version"], "Gün")
 
@@ -162,7 +163,7 @@ def test_v3_protects_balanced_custom_tags_and_keeps_self_closing_ones_excluded(
     from unitytranslator.validation import review_issues
 
     paths, _ = fixture(tmp_path, TAGGED)
-    result = extract_to_project(paths, "game/script.rpy")
+    result = extract_to_project(paths, "game/script.rpy", format_rules="renpy-text-v3")
     assert result["counts"]["records"] == 5
     with ProjectRepository(paths) as repo:
         current = rows(repo)
@@ -287,3 +288,93 @@ def test_template_custom_tag_blocks_read_only_under_v3() -> None:
     tagged_snapshot = tagged.snapshot("game/tl/sample/a.rpy", "en")
     assert base_ids < {u.unit_id for u in tagged_snapshot.units}
     assert tagged_snapshot.source.format_rules == "renpy-text-v3"
+
+
+SELF_CLOSING = TAGGED + '''    e "It costs {energy=-5} energy."
+    $ cost = _("{energy=-5} per day")
+init python:
+    config.self_closing_custom_text_tags["energy"] = energy_tag
+'''
+
+
+def latest_metadata(repo: ProjectRepository) -> dict:
+    return json.loads(repo.db.execute(
+        "SELECT metadata_json FROM source_snapshots WHERE metadata_json LIKE '%records%' "
+        "ORDER BY created_at DESC,rowid DESC LIMIT 1"
+    ).fetchone()[0])
+
+
+def test_v3_projects_upgrade_to_v4_explicitly_without_invalidations(tmp_path) -> None:
+    from unitytranslator.dialogue_context import snapshot_windows
+    from unitytranslator.source_contracts import SourceDescriptor
+
+    paths, _ = fixture(tmp_path, SELF_CLOSING)
+    extract_to_project(paths, "game/script.rpy", format_rules="renpy-text-v3")
+    with ProjectRepository(paths) as repo:
+        approve(repo, "{shake}Run!{/shake}", "{shake}Koş!{/shake}")
+        approve(repo, "Day %d of %(total)s", "Gün %d / %(total)s")
+        approve(repo, "{wave}%d{/wave} items", "{wave}%d{/wave} öğe")
+        before = rows(repo)
+        pilot_identity = JobStore(repo).fingerprint()
+    assert "It costs {energy=-5} energy." not in before
+    extract_to_project(paths, "game/script.rpy")  # A plain re-extraction keeps v3.
+    with ProjectRepository(paths) as repo:
+        assert descriptor_rules(repo) == {"renpy-text-v3"}
+        assert rows(repo) == before
+        assert "self_closing_custom_tags" not in latest_metadata(repo)
+    extract_to_project(paths, "game/script.rpy", format_rules="renpy-text-v4")
+    with ProjectRepository(paths) as repo:
+        assert descriptor_rules(repo) == {"renpy-text-v4"}
+        after = rows(repo)
+        assert set(after) - set(before) == {"It costs {energy=-5} energy.", "{energy=-5} per day"}
+        assert "{pause}Wait." not in after
+        for text, row in before.items():
+            kept = after[text]
+            assert (kept["unit_id"], kept["status"], kept["version"],
+                    kept["translation_revision"], kept["source_revision"]) == (
+                row["unit_id"], row["status"], row["version"], row["translation_revision"],
+                row["source_revision"],
+            )
+        record = [
+            json.loads(row[0])
+            for row in repo.db.execute("SELECT metadata_json FROM source_snapshots")
+            if json.loads(row[0]).get("kind") == "format_rules_upgrade"
+        ]
+        assert [(r["from"], r["to"], r["invalidated_units"], r["invalidated_approvals"])
+                for r in record] == [("renpy-text-v3", "renpy-text-v4", [], 0)]
+        assert JobStore(repo).fingerprint() != pilot_identity
+        metadata = latest_metadata(repo)
+        assert metadata["self_closing_custom_tags"]["names"] == ["energy"]
+        assert repo.format_rules(after["It costs {energy=-5} energy."]["unit_id"]) == (
+            "renpy-text-v4-dialogue"
+        )
+        descriptor = SourceDescriptor(**json.loads(repo.db.execute(
+            "SELECT descriptor_json FROM source_descriptors WHERE active=1"
+        ).fetchone()[0]))
+    # Dialogue context windows are rebuilt (not dropped) for the v4 snapshot.
+    windows = snapshot_windows(descriptor, metadata)
+    assert after["It costs {energy=-5} energy."]["unit_id"] in windows
+    with pytest.raises(ValueError, match="downgraded"):
+        extract_to_project(paths, "game/script.rpy", format_rules="renpy-text-v3")
+
+
+def test_ingest_maps_each_reader_rule_to_its_own_target(tmp_path) -> None:
+    from unitytranslator.discovery import probe_source
+    from unitytranslator.reader_adapters import result_from_report
+
+    paths, _ = fixture(tmp_path, SELF_CLOSING)
+    v3 = probe_source(paths, "game/script.rpy", text_rules="renpy-text-v3")
+    v4 = probe_source(paths, "game/script.rpy", text_rules="renpy-text-v4")
+    v1 = probe_source(paths, "game/script.rpy", text_rules="renpy-text-v1")
+    assert v4["counts"]["records"] == v3["counts"]["records"] + 2
+    with ProjectRepository(paths) as repo:
+        with pytest.raises(ValueError, match="another text rule"):
+            repo.ingest_reader_result(result_from_report(v3), format_rules="renpy-text-v4")
+        # A v1 reading never carries the v4 label (it maps to v1 or v2 only).
+        with pytest.raises(ValueError, match="another text rule"):
+            repo.ingest_reader_result(result_from_report(v1), format_rules="renpy-text-v4")
+        with pytest.raises(ValueError, match="another text rule"):
+            repo.ingest_reader_result(result_from_report(v4), format_rules="renpy-text-v3")
+        # A direct ingest takes the rule its reader declared.
+        repo.ingest_reader_result(result_from_report(v4))
+        assert descriptor_rules(repo) == {"renpy-text-v4"}

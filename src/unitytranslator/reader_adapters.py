@@ -204,7 +204,7 @@ class RenpyTemplateReader:
 
     def probe(self, context: ReaderContext, relative: str) -> ReaderProbe:
         from unitytranslator.capabilities import discovery_capabilities
-        from unitytranslator.renpy_format import reads_custom_tags
+        from unitytranslator.renpy_format import reads_custom_tags, reads_self_closing_tags
         from unitytranslator.renpy_templates import MAX_FILE_BYTES, parse_template
         from unitytranslator.worker_process import run_json_worker
         from unitytranslator.workers.renpy_probe import (
@@ -219,9 +219,12 @@ class RenpyTemplateReader:
             else [sys.executable, "-m", "unitytranslator.workers.renpy_probe"]
         )
         custom = reads_custom_tags(context.text_rules)
+        # Templates carry no registration evidence: v4 reads them as v3 and declares v4.
+        self_closing = frozenset[str]() if reads_self_closing_tags(context.text_rules) else None
         report = run_json_worker(
             [*worker, str(context.game), relative, context.source_language,
-             *(["--custom-tags"] if custom else [])],
+             *(["--self-closing-tags"] if self_closing is not None else
+               ["--custom-tags"] if custom else [])],
             timeout=context.timeout, cancelled=context.cancelled,
         )
         if report.get("complete_source_set") is not True or report.get("adapter_id") != self.id:
@@ -243,7 +246,9 @@ class RenpyTemplateReader:
                 raw = stream.read(MAX_FILE_BYTES + 1)
             if sha256(raw).hexdigest() != report["fingerprints"][snapshot.source.source_file]:
                 raise ValueError("Ren'Py source changed before acceptance.")
-            document = parse_template(raw, language, custom_tags=custom)
+            document = parse_template(
+                raw, language, custom_tags=custom, self_closing_tags=self_closing,
+            )
             verified = document.snapshot(snapshot.source.source_file, context.source_language)
             if verified != snapshot:
                 raise ValueError("Ren'Py records differ from their verified source snapshot.")
@@ -284,8 +289,8 @@ class RenpyScriptReader:
 
     def probe(self, context: ReaderContext, relative: str) -> ReaderProbe:
         from unitytranslator.capabilities import discovery_capabilities
-        from unitytranslator.renpy_format import reads_custom_tags
-        from unitytranslator.renpy_say import SCRIPT_SYNTAX, SYNTAX_V2, valid_syntax
+        from unitytranslator.renpy_format import reads_custom_tags, reads_self_closing_tags
+        from unitytranslator.renpy_say import SCRIPT_SYNTAX, SYNTAX_V2, SYNTAX_V3, valid_syntax
         from unitytranslator.worker_process import run_json_worker
         from unitytranslator.workers.renpy_script_probe import (
             digest_summary,
@@ -295,17 +300,22 @@ class RenpyScriptReader:
 
         anchor = _renpy_source_anchor(context)
         custom = reads_custom_tags(context.text_rules)
+        self_closing = reads_self_closing_tags(context.text_rules)
         say_syntax = valid_syntax(context.say_syntax or SCRIPT_SYNTAX)
         worker = (
             [sys.executable, "--renpy-script-worker"] if getattr(sys, "frozen", False)
             else [sys.executable, "-m", "unitytranslator.workers.renpy_script_probe"]
         )
-        # The worker returns only a canonical digest and counts, never the report.
+        # The worker returns only a canonical digest and counts, never the report. A
+        # recorded earlier grammar is always named, so the worker never falls back to
+        # its own current grammar (a stored snapshot rereads with the grammar it recorded).
+        say_flag = {SYNTAX_V2: ["--symbolic-say-v2"], SYNTAX_V3: ["--symbolic-say-v3"]}
         received = run_json_worker(
             [*worker, str(context.game), relative, context.source_language,
              *(["--anchor", anchor] if anchor else []),
-             *(["--symbolic-say-v2"] if say_syntax == SYNTAX_V2 else []),
-             *(["--custom-tags"] if custom else []), "--digest-report"],
+             *say_flag.get(say_syntax, []),
+             *(["--self-closing-tags"] if self_closing else
+               ["--custom-tags"] if custom else []), "--digest-report"],
             timeout=context.timeout, cancelled=context.cancelled, max_output=64 * 1024,
         )
         if not valid_digest_summary(received):
@@ -317,7 +327,7 @@ class RenpyScriptReader:
         report = probe(
             context.game, relative, context.source_language,
             cancelled=context.cancelled, timeout=context.timeout, anchor=anchor,
-            custom_tags=custom, say_syntax=say_syntax,
+            custom_tags=custom, say_syntax=say_syntax, self_closing_tags=self_closing,
         )
         local = digest_summary(report)
         if local != received:

@@ -1,0 +1,1052 @@
+{
+ "contract": "renpy-symbolic-say-v4",
+ "say_features": "renpy-say-literal-arguments-v1",
+ "note": "Synthetic sources only. Expected IDs restate the audited 8.1.3-8.3.7 say_statement (say_expression over simple_expression and python_string), finish_say/parse_arguments, Lexer.string, Say.get_code with ArgumentInfo.get_code, encode_say_string and Restructurer create_translate/unique_identifier rules. v3_exclusions is the renpy-symbolic-say-v3 reading (null: v3 refuses the set as ambiguous). featureless_exclusions is the v4 reading without verified say-feature contracts. Counted statements are each read under v4 with verified contracts, followed by one accepted say.",
+ "cases": [
+  {
+   "name": "literal_speaker_spaced_and_glued",
+   "note": "say_expression keeps the literal verbatim; get_code joins it with one space.",
+   "source": [
+    "label start:",
+    "    \"Name\" \"Hello.\"",
+    "    \"Name\"\"Hello.\"",
+    "label kept:",
+    "    e \"Kept.\""
+   ],
+   "blocks": [
+    {
+     "label": "start",
+     "say": {
+      "who": "\"Name\"",
+      "what": "Hello."
+     },
+     "id": "start_a29c0335"
+    },
+    {
+     "label": "start",
+     "say": {
+      "who": "\"Name\"",
+      "what": "Hello."
+     },
+     "id": "start_a29c0335_1"
+    },
+    {
+     "label": "kept",
+     "say": {
+      "who": "e",
+      "what": "Kept."
+     },
+     "id": "kept_5d57986d"
+    }
+   ],
+   "v4_exclusions": {},
+   "v3_exclusions": {
+    "unsupported_say_suffix": 2
+   },
+   "featureless_exclusions": {
+    "unsupported_say_suffix": 2
+   }
+  },
+  {
+   "name": "literal_speaker_matches_the_v1_fixture_id",
+   "note": "The ID the v1 fixture records for the counted form.",
+   "source": [
+    "label start:",
+    "    \"Narrator\" \"Hello.\"",
+    "label kept:",
+    "    e \"Kept.\""
+   ],
+   "blocks": [
+    {
+     "label": "start",
+     "say": {
+      "who": "\"Narrator\"",
+      "what": "Hello."
+     },
+     "id": "start_13262cfb"
+    },
+    {
+     "label": "kept",
+     "say": {
+      "who": "e",
+      "what": "Kept."
+     },
+     "id": "kept_5d57986d"
+    }
+   ],
+   "v4_exclusions": {},
+   "v3_exclusions": {
+    "unsupported_say_suffix": 1
+   },
+   "featureless_exclusions": {
+    "unsupported_say_suffix": 1
+   }
+  },
+  {
+   "name": "literal_speaker_punctuation_and_spaces",
+   "source": [
+    "label start:",
+    "    \"???\" \"Who is there?\"",
+    "    \"Pizza Guy\" \"Delivery.\"",
+    "label kept:",
+    "    e \"Kept.\""
+   ],
+   "blocks": [
+    {
+     "label": "start",
+     "say": {
+      "who": "\"???\"",
+      "what": "Who is there?"
+     },
+     "id": "start_aedfb65a"
+    },
+    {
+     "label": "start",
+     "say": {
+      "who": "\"Pizza Guy\"",
+      "what": "Delivery."
+     },
+     "id": "start_44f96fed"
+    },
+    {
+     "label": "kept",
+     "say": {
+      "who": "e",
+      "what": "Kept."
+     },
+     "id": "kept_5d57986d"
+    }
+   ],
+   "v4_exclusions": {},
+   "v3_exclusions": {
+    "unsupported_say_suffix": 2
+   },
+   "featureless_exclusions": {
+    "unsupported_say_suffix": 2
+   }
+  },
+  {
+   "name": "literal_speaker_is_never_squashed",
+   "note": "python_string does not collapse spaces in the speaker.",
+   "source": [
+    "label start:",
+    "    \"Pizza  Guy\" \"Hi.\"",
+    "    \"Pizza Guy\" \"Hi.\"",
+    "label kept:",
+    "    e \"Kept.\""
+   ],
+   "blocks": [
+    {
+     "label": "start",
+     "say": {
+      "who": "\"Pizza  Guy\"",
+      "what": "Hi."
+     },
+     "id": "start_a3b67ce0"
+    },
+    {
+     "label": "start",
+     "say": {
+      "who": "\"Pizza Guy\"",
+      "what": "Hi."
+     },
+     "id": "start_ea2ae132"
+    },
+    {
+     "label": "kept",
+     "say": {
+      "who": "e",
+      "what": "Kept."
+     },
+     "id": "kept_5d57986d"
+    }
+   ],
+   "v4_exclusions": {},
+   "v3_exclusions": {
+    "unsupported_say_suffix": 2
+   },
+   "featureless_exclusions": {
+    "unsupported_say_suffix": 2
+   }
+  },
+  {
+   "name": "literal_speaker_nointeract",
+   "source": [
+    "label start:",
+    "    \"Name\" \"Hello.\" nointeract",
+    "label kept:",
+    "    e \"Kept.\""
+   ],
+   "blocks": [
+    {
+     "label": "start",
+     "say": {
+      "who": "\"Name\"",
+      "what": "Hello.",
+      "interact": false
+     },
+     "id": "start_d99e31a2"
+    },
+    {
+     "label": "kept",
+     "say": {
+      "who": "e",
+      "what": "Kept."
+     },
+     "id": "kept_5d57986d"
+    }
+   ],
+   "v4_exclusions": {},
+   "v3_exclusions": {
+    "unsupported_say_suffix": 1
+   },
+   "featureless_exclusions": {
+    "unsupported_say_suffix": 1
+   }
+  },
+  {
+   "name": "narration_arguments_are_canonical",
+   "note": "ArgumentInfo.get_code drops the whitespace around '='.",
+   "source": [
+    "label start:",
+    "    \"Hello.\" (what_style = \"x\")",
+    "label kept:",
+    "    e \"Kept.\""
+   ],
+   "blocks": [
+    {
+     "label": "start",
+     "say": {
+      "who": "",
+      "what": "Hello.",
+      "arguments": "(what_style=\"x\")"
+     },
+     "id": "start_6944e0a4"
+    },
+    {
+     "label": "kept",
+     "say": {
+      "who": "e",
+      "what": "Kept."
+     },
+     "id": "kept_5d57986d"
+    }
+   ],
+   "v4_exclusions": {},
+   "v3_exclusions": {
+    "unsupported_say_suffix": 1
+   },
+   "featureless_exclusions": {
+    "unsupported_say_suffix": 1
+   }
+  },
+  {
+   "name": "argument_spacing_shares_one_code",
+   "source": [
+    "label start:",
+    "    e \"Hello.\" (what_style=\"x\")",
+    "    e \"Hello.\"(what_style=\"x\")",
+    "    e \"Hello.\" ( what_style =  \"x\")",
+    "label kept:",
+    "    e \"Kept.\""
+   ],
+   "blocks": [
+    {
+     "label": "start",
+     "say": {
+      "who": "e",
+      "what": "Hello.",
+      "arguments": "(what_style=\"x\")"
+     },
+     "id": "start_acb8bf4e"
+    },
+    {
+     "label": "start",
+     "say": {
+      "who": "e",
+      "what": "Hello.",
+      "arguments": "(what_style=\"x\")"
+     },
+     "id": "start_acb8bf4e_1"
+    },
+    {
+     "label": "start",
+     "say": {
+      "who": "e",
+      "what": "Hello.",
+      "arguments": "(what_style=\"x\")"
+     },
+     "id": "start_acb8bf4e_2"
+    },
+    {
+     "label": "kept",
+     "say": {
+      "who": "e",
+      "what": "Kept."
+     },
+     "id": "kept_5d57986d"
+    }
+   ],
+   "v4_exclusions": {},
+   "v3_exclusions": {
+    "unsupported_say_suffix": 3
+   },
+   "featureless_exclusions": {
+    "unsupported_say_suffix": 3
+   }
+  },
+  {
+   "name": "two_arguments",
+   "source": [
+    "label start:",
+    "    e \"Hello.\" (what_style=\"x\", who_style=\"y\")",
+    "label kept:",
+    "    e \"Kept.\""
+   ],
+   "blocks": [
+    {
+     "label": "start",
+     "say": {
+      "who": "e",
+      "what": "Hello.",
+      "arguments": "(what_style=\"x\", who_style=\"y\")"
+     },
+     "id": "start_ee25b6f2"
+    },
+    {
+     "label": "kept",
+     "say": {
+      "who": "e",
+      "what": "Kept."
+     },
+     "id": "kept_5d57986d"
+    }
+   ],
+   "v4_exclusions": {},
+   "v3_exclusions": {
+    "unsupported_say_suffix": 1
+   },
+   "featureless_exclusions": {
+    "unsupported_say_suffix": 1
+   }
+  },
+  {
+   "name": "clauses_in_any_order",
+   "note": "finish_say accepts the clauses in any order; get_code orders them.",
+   "source": [
+    "label start:",
+    "    e \"Hello.\" nointeract (what_style=\"x\")",
+    "    e \"Hello.\" (what_style=\"x\") nointeract",
+    "label kept:",
+    "    e \"Kept.\""
+   ],
+   "blocks": [
+    {
+     "label": "start",
+     "say": {
+      "who": "e",
+      "what": "Hello.",
+      "interact": false,
+      "arguments": "(what_style=\"x\")"
+     },
+     "id": "start_9d14c62e"
+    },
+    {
+     "label": "start",
+     "say": {
+      "who": "e",
+      "what": "Hello.",
+      "interact": false,
+      "arguments": "(what_style=\"x\")"
+     },
+     "id": "start_9d14c62e_1"
+    },
+    {
+     "label": "kept",
+     "say": {
+      "who": "e",
+      "what": "Kept."
+     },
+     "id": "kept_5d57986d"
+    }
+   ],
+   "v4_exclusions": {},
+   "v3_exclusions": {
+    "unsupported_say_suffix": 2
+   },
+   "featureless_exclusions": {
+    "unsupported_say_suffix": 2
+   }
+  },
+  {
+   "name": "literal_speaker_nointeract_and_arguments",
+   "source": [
+    "label start:",
+    "    \"Name\" \"Hello.\" nointeract (what_style=\"x\")",
+    "label kept:",
+    "    e \"Kept.\""
+   ],
+   "blocks": [
+    {
+     "label": "start",
+     "say": {
+      "who": "\"Name\"",
+      "what": "Hello.",
+      "interact": false,
+      "arguments": "(what_style=\"x\")"
+     },
+     "id": "start_1e6c1711"
+    },
+    {
+     "label": "kept",
+     "say": {
+      "who": "e",
+      "what": "Kept."
+     },
+     "id": "kept_5d57986d"
+    }
+   ],
+   "v4_exclusions": {},
+   "v3_exclusions": {
+    "unsupported_say_suffix": 1
+   },
+   "featureless_exclusions": {
+    "unsupported_say_suffix": 1
+   }
+  },
+  {
+   "name": "explicit_id_precedes_arguments_in_code",
+   "note": "The block is the explicit id; the computed ID becomes the alternate.",
+   "source": [
+    "label start:",
+    "    \"Name\" \"Hello.\" (what_style=\"x\") id my_id",
+    "label kept:",
+    "    e \"Kept.\""
+   ],
+   "blocks": [
+    {
+     "label": "start",
+     "say": {
+      "who": "\"Name\"",
+      "what": "Hello.",
+      "id": "my_id",
+      "arguments": "(what_style=\"x\")"
+     },
+     "id": "my_id"
+    },
+    {
+     "label": "kept",
+     "say": {
+      "who": "e",
+      "what": "Kept."
+     },
+     "id": "kept_5d57986d"
+    }
+   ],
+   "v4_exclusions": {},
+   "v3_exclusions": {
+    "unsupported_say_suffix": 1
+   },
+   "featureless_exclusions": {
+    "unsupported_say_suffix": 1
+   }
+  },
+  {
+   "name": "dotted_label_prefix",
+   "source": [
+    "label office.terminal:",
+    "    \"Terminal\" \"Enter code\" (what_style = \"msg_style\")",
+    "label kept:",
+    "    e \"Kept.\""
+   ],
+   "blocks": [
+    {
+     "label": "office.terminal",
+     "say": {
+      "who": "\"Terminal\"",
+      "what": "Enter code",
+      "arguments": "(what_style=\"msg_style\")"
+     },
+     "id": "office_terminal_ed25f2f8"
+    },
+    {
+     "label": "kept",
+     "say": {
+      "who": "e",
+      "what": "Kept."
+     },
+     "id": "kept_5d57986d"
+    }
+   ],
+   "v4_exclusions": {},
+   "v3_exclusions": {
+    "unsupported_say_suffix": 1
+   },
+   "featureless_exclusions": {
+    "unsupported_say_suffix": 1
+   }
+  },
+  {
+   "name": "literal_speaker_serials",
+   "source": [
+    "label start:",
+    "    \"Name\" \"Hi.\"",
+    "    \"Name\" \"Hi.\"",
+    "    e \"Hi.\"",
+    "label kept:",
+    "    e \"Kept.\""
+   ],
+   "blocks": [
+    {
+     "label": "start",
+     "say": {
+      "who": "\"Name\"",
+      "what": "Hi."
+     },
+     "id": "start_816e5619"
+    },
+    {
+     "label": "start",
+     "say": {
+      "who": "\"Name\"",
+      "what": "Hi."
+     },
+     "id": "start_816e5619_1"
+    },
+    {
+     "label": "start",
+     "say": {
+      "who": "e",
+      "what": "Hi."
+     },
+     "id": "start_bd01b74b"
+    },
+    {
+     "label": "kept",
+     "say": {
+      "who": "e",
+      "what": "Kept."
+     },
+     "id": "kept_5d57986d"
+    }
+   ],
+   "v4_exclusions": {},
+   "v3_exclusions": {
+    "unsupported_say_suffix": 2
+   },
+   "featureless_exclusions": {
+    "unsupported_say_suffix": 2
+   }
+  },
+  {
+   "name": "call_from_alternate",
+   "note": "An underscore call-from label gives the alternate prefix.",
+   "source": [
+    "label start:",
+    "    call x from _call_a",
+    "    \"Name\" \"Hi.\"",
+    "label x:",
+    "    return",
+    "label kept:",
+    "    e \"Kept.\""
+   ],
+   "blocks": [
+    {
+     "label": "start",
+     "say": {
+      "who": "\"Name\"",
+      "what": "Hi."
+     },
+     "id": "start_816e5619",
+     "alternate_label": "_call_a"
+    },
+    {
+     "label": "kept",
+     "say": {
+      "who": "e",
+      "what": "Kept."
+     },
+     "id": "kept_5d57986d"
+    }
+   ],
+   "v4_exclusions": {},
+   "v3_exclusions": {
+    "unsupported_say_suffix": 1
+   },
+   "featureless_exclusions": {
+    "unsupported_say_suffix": 1
+   }
+  },
+  {
+   "name": "unicode_escape_decodes_like_the_literal",
+   "note": "Lexer.string decodes \\u to the character, which encode_say_string writes raw.",
+   "source": [
+    "label start:",
+    "    e \"new \\u03C0phone\"",
+    "    e \"new πphone\"",
+    "label kept:",
+    "    e \"Kept.\""
+   ],
+   "blocks": [
+    {
+     "label": "start",
+     "say": {
+      "who": "e",
+      "what": "new πphone"
+     },
+     "id": "start_a93c3500"
+    },
+    {
+     "label": "start",
+     "say": {
+      "who": "e",
+      "what": "new πphone"
+     },
+     "id": "start_a93c3500_1"
+    },
+    {
+     "label": "kept",
+     "say": {
+      "who": "e",
+      "what": "Kept."
+     },
+     "id": "kept_5d57986d"
+    }
+   ],
+   "v4_exclusions": {},
+   "v3_exclusions": null,
+   "featureless_exclusions": {}
+  },
+  {
+   "name": "unicode_escape_takes_one_to_four_hex_digits",
+   "source": [
+    "label start:",
+    "    e \"\\u41\"",
+    "    e \"\\u00e9e9\"",
+    "label kept:",
+    "    e \"Kept.\""
+   ],
+   "blocks": [
+    {
+     "label": "start",
+     "say": {
+      "who": "e",
+      "what": "A"
+     },
+     "id": "start_32c94664"
+    },
+    {
+     "label": "start",
+     "say": {
+      "who": "e",
+      "what": "ée9"
+     },
+     "id": "start_d9821ab1"
+    },
+    {
+     "label": "kept",
+     "say": {
+      "who": "e",
+      "what": "Kept."
+     },
+     "id": "kept_5d57986d"
+    }
+   ],
+   "v4_exclusions": {},
+   "v3_exclusions": {
+    "unsupported_say_literal": 2
+   },
+   "featureless_exclusions": {}
+  },
+  {
+   "name": "unicode_escape_after_the_space_collapse",
+   "note": "Spaces collapse before escapes expand.",
+   "source": [
+    "label start:",
+    "    e \"a \\u0020b\"",
+    "label kept:",
+    "    e \"Kept.\""
+   ],
+   "blocks": [
+    {
+     "label": "start",
+     "say": {
+      "who": "e",
+      "what": "a  b"
+     },
+     "id": "start_9a1a32c4"
+    },
+    {
+     "label": "kept",
+     "say": {
+      "who": "e",
+      "what": "Kept."
+     },
+     "id": "kept_5d57986d"
+    }
+   ],
+   "v4_exclusions": {},
+   "v3_exclusions": {
+    "unsupported_say_literal": 1
+   },
+   "featureless_exclusions": {}
+  },
+  {
+   "name": "unicode_escaped_brace_is_a_tag",
+   "note": "A decoded brace is not doubled.",
+   "source": [
+    "label start:",
+    "    e \"\\u007bb}x{/b}\"",
+    "label kept:",
+    "    e \"Kept.\""
+   ],
+   "blocks": [
+    {
+     "label": "start",
+     "say": {
+      "who": "e",
+      "what": "{b}x{/b}"
+     },
+     "id": "start_bb85facc"
+    },
+    {
+     "label": "kept",
+     "say": {
+      "who": "e",
+      "what": "Kept."
+     },
+     "id": "kept_5d57986d"
+    }
+   ],
+   "v4_exclusions": {},
+   "v3_exclusions": {
+    "unsupported_say_literal": 1
+   },
+   "featureless_exclusions": {}
+  },
+  {
+   "name": "other_escapes_are_unchanged",
+   "source": [
+    "label office:",
+    "    e \"Cost 50\\% off, [[sic] \\{b}\"",
+    "label kept:",
+    "    e \"Kept.\""
+   ],
+   "blocks": [
+    {
+     "label": "office",
+     "say": {
+      "who": "e",
+      "what": "Cost 50%% off, [[sic] {{b}"
+     },
+     "id": "office_3946c105"
+    },
+    {
+     "label": "kept",
+     "say": {
+      "who": "e",
+      "what": "Kept."
+     },
+     "id": "kept_5d57986d"
+    }
+   ],
+   "v4_exclusions": {},
+   "v3_exclusions": {},
+   "featureless_exclusions": {}
+  },
+  {
+   "name": "refused_literal_speaker_forms_stay_suspects",
+   "note": "Whitespace other than spaces (or a dropped carriage return) before the literal, a backtick or triple-quoted literal, and a say in a menu read the same literal speaker upstream and take a serial there; the later equal say keeps its v3 decision instead of the base ID.",
+   "source": [
+    "label a:",
+    "    \"Name\" \"Hi.\"",
+    "    \"Name\" \"Hi.\"",
+    "label b:",
+    "    \"Name\"\f\"Hi.\"",
+    "    \"Name\" \"Hi.\"",
+    "label c:",
+    "    \"Name\"\r\"Hi.\"",
+    "    \"Name\" \"Hi.\"",
+    "label d:",
+    "    \"Name\" `Hi.`",
+    "    \"Name\" \"Hi.\"",
+    "label f:",
+    "    \"Name\" \"\"\"Hi.\"\"\"",
+    "    \"Name\" \"Hi.\"",
+    "label g:",
+    "    menu:",
+    "        \"Name\" \"Hi.\"",
+    "        \"Go\":",
+    "            pass",
+    "    \"Name\" \"Hi.\" nointeract",
+    "label kept:",
+    "    e \"Kept.\""
+   ],
+   "blocks": [
+    {
+     "label": "kept",
+     "say": {
+      "who": "e",
+      "what": "Kept."
+     },
+     "id": "kept_5d57986d"
+    }
+   ],
+   "v4_exclusions": {
+    "unsupported_say_suffix": 11,
+    "multiline_or_backtick_literal": 2,
+    "unsupported_menu_item": 1
+   },
+   "v3_exclusions": {
+    "unsupported_say_suffix": 11,
+    "multiline_or_backtick_literal": 2,
+    "unsupported_menu_item": 1
+   },
+   "featureless_exclusions": {
+    "unsupported_say_suffix": 11,
+    "multiline_or_backtick_literal": 2,
+    "unsupported_menu_item": 1
+   }
+  },
+  {
+   "name": "forms_only_v4_reads_keep_their_v3_decision_after_a_suspect",
+   "note": "A refused trailing space or trailing comma shares the clause key of an accepted argument list; the later say, which v3 counted, stays counted rather than refusing the source.",
+   "source": [
+    "label start:",
+    "    e \"Hello.\" (what_style=\"x\" )",
+    "    e \"Hello.\" (what_style=\"x\")",
+    "    e \"Hello.\" (what_style=\"x\",) nointeract",
+    "    e \"Hello.\" nointeract (what_style=\"x\")",
+    "label kept:",
+    "    e \"Kept.\""
+   ],
+   "blocks": [
+    {
+     "label": "kept",
+     "say": {
+      "who": "e",
+      "what": "Kept."
+     },
+     "id": "kept_5d57986d"
+    }
+   ],
+   "v4_exclusions": {
+    "unsupported_say_suffix": 4
+   },
+   "v3_exclusions": {
+    "unsupported_say_suffix": 4
+   },
+   "featureless_exclusions": {
+    "unsupported_say_suffix": 4
+   }
+  }
+ ],
+ "counted": [
+  {
+   "statement": [
+    "'Name' \"Hello.\""
+   ],
+   "kind": "unsupported_say_suffix"
+  },
+  {
+   "statement": [
+    "\"Bob\\u00e9\" \"Hello.\""
+   ],
+   "kind": "unsupported_say_suffix"
+  },
+  {
+   "statement": [
+    "\"[n]\" \"Hi.\""
+   ],
+   "kind": "unsupported_say_suffix"
+  },
+  {
+   "statement": [
+    "\"a;b\" \"Hi.\""
+   ],
+   "kind": "unsupported_say_suffix"
+  },
+  {
+   "statement": [
+    "\"\" \"Hi.\""
+   ],
+   "kind": "unsupported_say_suffix"
+  },
+  {
+   "statement": [
+    "\"Name\" happy \"Hi.\""
+   ],
+   "kind": "unsupported_say_suffix"
+  },
+  {
+   "statement": [
+    "e \"Hello.\" (what_style=\"x\" )"
+   ],
+   "kind": "unsupported_say_suffix"
+  },
+  {
+   "statement": [
+    "e \"Hello.\" (what_style='x')"
+   ],
+   "kind": "unsupported_say_suffix"
+  },
+  {
+   "statement": [
+    "e \"Hello.\" (x)"
+   ],
+   "kind": "unsupported_say_suffix"
+  },
+  {
+   "statement": [
+    "e \"Hello.\" (*a)"
+   ],
+   "kind": "unsupported_say_suffix"
+  },
+  {
+   "statement": [
+    "e \"Hello.\" (**k)"
+   ],
+   "kind": "unsupported_say_suffix"
+  },
+  {
+   "statement": [
+    "e \"Hello.\" (what_style=style_x)"
+   ],
+   "kind": "unsupported_say_suffix"
+  },
+  {
+   "statement": [
+    "e \"Hello.\" (what_style=r\"x\")"
+   ],
+   "kind": "unsupported_say_suffix"
+  },
+  {
+   "statement": [
+    "e \"Hello.\" (what_style=\"x\",)"
+   ],
+   "kind": "unsupported_say_suffix"
+  },
+  {
+   "statement": [
+    "e \"Hello.\" (a=\"1\", a=\"2\")"
+   ],
+   "kind": "unsupported_say_suffix"
+  },
+  {
+   "statement": [
+    "e \"Hello.\" (if=\"x\")"
+   ],
+   "kind": "unsupported_say_suffix"
+  },
+  {
+   "statement": [
+    "e \"Hello.\" (at=\"x\")"
+   ],
+   "kind": "unsupported_say_suffix"
+  },
+  {
+   "statement": [
+    "e \"Hello.\" (a==\"x\")"
+   ],
+   "kind": "unsupported_say_suffix"
+  },
+  {
+   "statement": [
+    "e \"Hello.\" (a=\"1\", b=\"2\", c=\"3\", d=\"4\", f=\"5\")"
+   ],
+   "kind": "unsupported_say_suffix"
+  },
+  {
+   "statement": [
+    "e \"Hello.\" (what_style=\"x\") (who_style=\"y\")"
+   ],
+   "kind": "unsupported_say_suffix"
+  },
+  {
+   "statement": [
+    "e \"Hello.\" (what_style=\"x\") with dissolve"
+   ],
+   "kind": "unsupported_say_suffix"
+  },
+  {
+   "statement": [
+    "e \"Hello.\" id a id b"
+   ],
+   "kind": "unsupported_say_suffix"
+  },
+  {
+   "statement": [
+    "e \"Hello.\" nointeract nointeract"
+   ],
+   "kind": "unsupported_say_suffix"
+  },
+  {
+   "statement": [
+    "e \"Hello.\" (what_style=\"x\",",
+    "        who_style=\"y\")"
+   ],
+   "kind": "unsupported_say_suffix"
+  },
+  {
+   "statement": [
+    "e \"Hello.\" (what_style=\"x\") \\",
+    "        nointeract"
+   ],
+   "kind": "unsupported_say_suffix"
+  },
+  {
+   "statement": [
+    "e \"Hello.\" (what_style=\"__x\")"
+   ],
+   "kind": "private_name_munging"
+  },
+  {
+   "statement": [
+    "e \"Hello.\" (__style=\"x\")"
+   ],
+   "kind": "private_name_munging"
+  },
+  {
+   "statement": [
+    "\"__Name\" \"Hello.\""
+   ],
+   "kind": "private_name_munging"
+  },
+  {
+   "statement": [
+    "e \"bare \\u\""
+   ],
+   "kind": "unsupported_say_literal"
+  },
+  {
+   "statement": [
+    "e \"cr \\u000d\""
+   ],
+   "kind": "unsupported_say_literal"
+  },
+  {
+   "statement": [
+    "e \"\\u0000\""
+   ],
+   "kind": "unsupported_say_literal"
+  },
+  {
+   "statement": [
+    "e \"\\uD800\""
+   ],
+   "kind": "unsupported_say_literal"
+  },
+  {
+   "statement": [
+    "e \"\\u2028\""
+   ],
+   "kind": "unsupported_say_literal"
+  },
+  {
+   "statement": [
+    "r\"Name\" \"Hi.\""
+   ],
+   "kind": "raw_say_literal"
+  }
+ ]
+}

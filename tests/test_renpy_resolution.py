@@ -16,7 +16,11 @@ from unitytranslator.filesystem import hash_file
 from unitytranslator.renpy_export import export_native
 from unitytranslator.renpy_python import PYTHON_BLOCKS_V2, source_order
 from unitytranslator.repository import ProjectRepository
-from unitytranslator.workers.renpy_script_probe import digest_summary, probe
+from unitytranslator.workers.renpy_script_probe import (
+    digest_summary,
+    probe,
+    worker_arguments,
+)
 
 
 @pytest.fixture
@@ -27,12 +31,9 @@ def verified_resolver(monkeypatch):
                 "python_source": PYTHON_BLOCKS_V2}
 
     def worker(command, **kwargs):
-        args = command[3:-1]  # Fixed Python module invocation and digest-report flag.
-        custom = args[-1:] == ["--custom-tags"]
-        args = args[:-1] if custom else args
-        return digest_summary(probe(Path(args[0]), args[1], args[2],
-                                    anchor=args[4] if args[3:4] == ["--anchor"] else None,
-                                    custom_tags=custom))
+        # Fixed Python module invocation; the worker's own fixed flag parsing.
+        (game, relative, language), options, _ = worker_arguments(list(command[3:]))
+        return digest_summary(probe(Path(game), relative, language, **options))
 
     monkeypatch.setattr(
         "unitytranslator.workers.renpy_script_probe.inspect_source_dialect", evidence,

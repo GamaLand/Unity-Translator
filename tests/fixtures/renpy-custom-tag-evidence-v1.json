@@ -1,0 +1,556 @@
+{
+ "version": "renpy-custom-tag-evidence-v1",
+ "cases": [
+  {
+   "note": "init python registration",
+   "members": [
+    [
+     "a.rpy",
+     "init -50 python:\n    config.self_closing_custom_text_tags[\"energy\"] = energy_tag\n"
+    ]
+   ],
+   "status": "static",
+   "names": [
+    "energy"
+   ],
+   "self_closing": [
+    "energy"
+   ],
+   "spanning": [],
+   "sites": [
+    [
+     "a.rpy",
+     2,
+     "self_closing",
+     "energy"
+    ]
+   ],
+   "unresolved": []
+  },
+  {
+   "note": "_ren.py block with a column-0 registration",
+   "python": true,
+   "members": [
+    [
+     "b_ren.py",
+     "\"\"\"renpy\ninit -50 python:\n\"\"\"\n\nrenpy.config.self_closing_custom_text_tags[\"height\"] = height_tag\n"
+    ]
+   ],
+   "status": "static",
+   "names": [
+    "height"
+   ],
+   "self_closing": [
+    "height"
+   ],
+   "spanning": [],
+   "sites": [
+    [
+     "b_ren.py",
+     5,
+     "self_closing",
+     "height"
+    ]
+   ],
+   "unresolved": []
+  },
+  {
+   "note": "a spanning registration wins",
+   "members": [
+    [
+     "a.rpy",
+     "init python:\n    config.self_closing_custom_text_tags[\"x\"] = f\n    config.custom_text_tags[\"x\"] = g\n    config.custom_text_tags[\"wave\"] = g\n"
+    ]
+   ],
+   "status": "static",
+   "names": [],
+   "self_closing": [
+    "x"
+   ],
+   "spanning": [
+    "wave",
+    "x"
+   ],
+   "sites": [
+    [
+     "a.rpy",
+     2,
+     "self_closing",
+     "x"
+    ],
+    [
+     "a.rpy",
+     3,
+     "spanning",
+     "x"
+    ],
+    [
+     "a.rpy",
+     4,
+     "spanning",
+     "wave"
+    ]
+   ],
+   "unresolved": []
+  },
+  {
+   "note": "numeric init offsets and later definitions",
+   "members": [
+    [
+     "a.rpy",
+     "init 999 python:\n    def f(tag, argument):\n        return [(0, \"x\")]\n    renpy.config.self_closing_custom_text_tags['weight'] = f\n"
+    ]
+   ],
+   "status": "static",
+   "names": [
+    "weight"
+   ],
+   "self_closing": [
+    "weight"
+   ],
+   "spanning": [],
+   "sites": [
+    [
+     "a.rpy",
+     4,
+     "self_closing",
+     "weight"
+    ]
+   ],
+   "unresolved": []
+  },
+  {
+   "note": "invalid and built-in keys are ignored",
+   "members": [
+    [
+     "a.rpy",
+     "init python:\n    config.self_closing_custom_text_tags[\"bad-name\"] = f\n    config.self_closing_custom_text_tags[\"w\"] = f\n"
+    ]
+   ],
+   "status": "absent",
+   "names": [],
+   "self_closing": [],
+   "spanning": [],
+   "sites": [],
+   "unresolved": []
+  },
+  {
+   "note": "commented registration",
+   "members": [
+    [
+     "a.rpy",
+     "init python:\n    # config.self_closing_custom_text_tags[\"e\"] = f\n    pass\n"
+    ]
+   ],
+   "status": "absent",
+   "names": [],
+   "self_closing": [],
+   "spanning": [],
+   "sites": [],
+   "unresolved": []
+  },
+  {
+   "note": "registration inside a string literal",
+   "members": [
+    [
+     "a.rpy",
+     "init python:\n    note = \"config.self_closing_custom_text_tags['e'] = f\"\n"
+    ]
+   ],
+   "status": "absent",
+   "names": [],
+   "self_closing": [],
+   "spanning": [],
+   "sites": [],
+   "unresolved": []
+  },
+  {
+   "note": "member without the marker is not lexed",
+   "members": [
+    [
+     "a.rpy",
+     "label start:\n    e \"Hi.\"\n"
+    ]
+   ],
+   "status": "absent",
+   "names": [],
+   "self_closing": [],
+   "spanning": [],
+   "sites": [],
+   "unresolved": []
+  },
+  {
+   "note": "dynamic key",
+   "members": [
+    [
+     "a.rpy",
+     "init python:\n    config.self_closing_custom_text_tags[name] = f\n"
+    ]
+   ],
+   "status": "unresolved",
+   "names": [],
+   "unresolved": [
+    [
+     "a.rpy",
+     2
+    ]
+   ]
+  },
+  {
+   "note": "update",
+   "members": [
+    [
+     "a.rpy",
+     "init python:\n    config.self_closing_custom_text_tags.update({\"e\": f})\n"
+    ]
+   ],
+   "status": "unresolved",
+   "names": [],
+   "unresolved": [
+    [
+     "a.rpy",
+     2
+    ]
+   ]
+  },
+  {
+   "note": "conditional",
+   "members": [
+    [
+     "a.rpy",
+     "init python:\n    if persistent.x:\n        config.self_closing_custom_text_tags[\"e\"] = f\n"
+    ]
+   ],
+   "status": "unresolved",
+   "names": [],
+   "unresolved": [
+    [
+     "a.rpy",
+     3
+    ]
+   ]
+  },
+  {
+   "note": "dollar line",
+   "members": [
+    [
+     "a.rpy",
+     "label start:\n    $ config.self_closing_custom_text_tags[\"e\"] = f\n"
+    ]
+   ],
+   "status": "unresolved",
+   "names": [],
+   "unresolved": [
+    [
+     "a.rpy",
+     2
+    ]
+   ]
+  },
+  {
+   "note": "named store",
+   "members": [
+    [
+     "a.rpy",
+     "init python in s:\n    config.self_closing_custom_text_tags[\"e\"] = f\n"
+    ]
+   ],
+   "status": "unresolved",
+   "names": [],
+   "unresolved": [
+    [
+     "a.rpy",
+     2
+    ]
+   ]
+  },
+  {
+   "note": "deletion",
+   "members": [
+    [
+     "a.rpy",
+     "init python:\n    del config.self_closing_custom_text_tags[\"x\"]\n"
+    ]
+   ],
+   "status": "unresolved",
+   "names": [],
+   "unresolved": [
+    [
+     "a.rpy",
+     2
+    ]
+   ]
+  },
+  {
+   "note": "reassignment",
+   "members": [
+    [
+     "a.rpy",
+     "init python:\n    config.self_closing_custom_text_tags = {}\n"
+    ]
+   ],
+   "status": "unresolved",
+   "names": [],
+   "unresolved": [
+    [
+     "a.rpy",
+     2
+    ]
+   ]
+  },
+  {
+   "note": "store prefix",
+   "members": [
+    [
+     "a.rpy",
+     "init python:\n    store.config.self_closing_custom_text_tags[\"x\"] = f\n"
+    ]
+   ],
+   "status": "unresolved",
+   "names": [],
+   "unresolved": [
+    [
+     "a.rpy",
+     2
+    ]
+   ]
+  },
+  {
+   "note": "define",
+   "members": [
+    [
+     "a.rpy",
+     "define config.self_closing_custom_text_tags[\"e\"] = f\n"
+    ]
+   ],
+   "status": "unresolved",
+   "names": [],
+   "unresolved": [
+    [
+     "a.rpy",
+     1
+    ]
+   ]
+  },
+  {
+   "note": "python early",
+   "members": [
+    [
+     "a.rpy",
+     "python early:\n    config.self_closing_custom_text_tags[\"e\"] = f\n"
+    ]
+   ],
+   "status": "unresolved",
+   "names": [],
+   "unresolved": [
+    [
+     "a.rpy",
+     2
+    ]
+   ]
+  },
+  {
+   "note": "read",
+   "members": [
+    [
+     "a.rpy",
+     "init python:\n    f = config.custom_text_tags[\"atl\"]\n"
+    ]
+   ],
+   "status": "unresolved",
+   "names": [],
+   "unresolved": [
+    [
+     "a.rpy",
+     2
+    ]
+   ]
+  },
+  {
+   "note": "comparison",
+   "members": [
+    [
+     "a.rpy",
+     "init python:\n    config.self_closing_custom_text_tags[\"e\"] == f\n"
+    ]
+   ],
+   "status": "unresolved",
+   "names": [],
+   "unresolved": [
+    [
+     "a.rpy",
+     2
+    ]
+   ]
+  },
+  {
+   "note": "chained",
+   "members": [
+    [
+     "a.rpy",
+     "init python:\n    config.self_closing_custom_text_tags[\"a\"] = config.custom_text_tags[\"b\"] = f\n"
+    ]
+   ],
+   "status": "unresolved",
+   "names": [],
+   "unresolved": [
+    [
+     "a.rpy",
+     2
+    ]
+   ]
+  },
+  {
+   "note": "escaped key",
+   "members": [
+    [
+     "a.rpy",
+     "init python:\n    config.self_closing_custom_text_tags[\"en\\x65rgy\"] = f\n"
+    ]
+   ],
+   "status": "unresolved",
+   "names": [],
+   "unresolved": [
+    [
+     "a.rpy",
+     2
+    ]
+   ]
+  },
+  {
+   "note": "prefixed key",
+   "members": [
+    [
+     "a.rpy",
+     "init python:\n    config.self_closing_custom_text_tags[r\"energy\"] = f\n"
+    ]
+   ],
+   "status": "unresolved",
+   "names": [],
+   "unresolved": [
+    [
+     "a.rpy",
+     2
+    ]
+   ]
+  },
+  {
+   "note": "augmented",
+   "members": [
+    [
+     "a.rpy",
+     "init python:\n    config.self_closing_custom_text_tags[\"e\"] += f\n"
+    ]
+   ],
+   "status": "unresolved",
+   "names": [],
+   "unresolved": [
+    [
+     "a.rpy",
+     2
+    ]
+   ]
+  },
+  {
+   "note": "one unresolved site disables the accepted ones",
+   "members": [
+    [
+     "a.rpy",
+     "init -50 python:\n    config.self_closing_custom_text_tags[\"energy\"] = energy_tag\n"
+    ],
+    [
+     "b.rpy",
+     "init python:\n    config.self_closing_custom_text_tags[key] = f\n"
+    ]
+   ],
+   "status": "unresolved",
+   "names": [],
+   "self_closing": [
+    "energy"
+   ],
+   "spanning": [],
+   "sites": [
+    [
+     "a.rpy",
+     2,
+     "self_closing",
+     "energy"
+    ]
+   ],
+   "unresolved": [
+    [
+     "b.rpy",
+     2
+    ]
+   ]
+  },
+  {
+   "note": "reflective getattr",
+   "members": [
+    [
+     "a.rpy",
+     "init -50 python:\n    config.self_closing_custom_text_tags[\"energy\"] = energy_tag\ninit 10 python:\n    getattr(config, \"custom_text_tags\")[\"energy\"] = energy_span\n"
+    ]
+   ],
+   "status": "unresolved",
+   "names": [],
+   "unresolved": [
+    [
+     "a.rpy",
+     4
+    ]
+   ]
+  },
+  {
+   "note": "reflective setattr",
+   "members": [
+    [
+     "a.rpy",
+     "init -50 python:\n    config.self_closing_custom_text_tags[\"energy\"] = energy_tag\ninit python:\n    setattr(config, 'self_closing_custom_text_tags', {})\n"
+    ]
+   ],
+   "status": "unresolved",
+   "names": [],
+   "unresolved": [
+    [
+     "a.rpy",
+     4
+    ]
+   ]
+  },
+  {
+   "note": "vars subscript",
+   "members": [
+    [
+     "a.rpy",
+     "init -50 python:\n    config.self_closing_custom_text_tags[\"energy\"] = energy_tag\ninit python:\n    vars(config)[\"custom_text_tags\"][\"energy\"] = g\n"
+    ]
+   ],
+   "status": "unresolved",
+   "names": [],
+   "unresolved": [
+    [
+     "a.rpy",
+     4
+    ]
+   ]
+  },
+  {
+   "note": "f-string field",
+   "members": [
+    [
+     "a.rpy",
+     "init -50 python:\n    config.self_closing_custom_text_tags[\"energy\"] = energy_tag\ninit python:\n    x = f\"{config.custom_text_tags.update(energy=h)}\"\n"
+    ]
+   ],
+   "status": "unresolved",
+   "names": [],
+   "unresolved": [
+    [
+     "a.rpy",
+     4
+    ]
+   ]
+  }
+ ]
+}

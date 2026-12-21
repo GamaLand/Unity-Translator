@@ -22,6 +22,7 @@ from unitytranslator.engines import engine_evidence, renpy_inputs
 from unitytranslator.filesystem import checked_path, hash_file
 from unitytranslator.recipient_scripts import installer_bytes
 from unitytranslator.renpy_archive import read_index
+from unitytranslator.renpy_custom_tags import MAX_NAMES
 from unitytranslator.renpy_dialects import _CONTRACTS as _DIALECT_CONTRACTS
 from unitytranslator.renpy_export import (
     MAX_OUTPUT_FILES,
@@ -33,6 +34,7 @@ from unitytranslator.renpy_export import (
     preflight,
     recorded_fingerprints,
 )
+from unitytranslator.renpy_format import RENPY_SELF_CLOSING_FORMAT, valid_custom_tag_name
 from unitytranslator.renpy_language_selector import (
     SELECTOR_KEY_LABEL,
     SELECTOR_PATH,
@@ -195,6 +197,19 @@ def _cmd(action: str) -> bytes:
     ).encode("ascii")
 
 
+def _self_closing_tags(native: dict[str, Any], package: dict[str, Any]) -> None:
+    """Copy the renpy-text-v4 standalone tag names: required exactly under that rule."""
+    rules = native.get("format_rules") == RENPY_SELF_CLOSING_FORMAT
+    names = native.get("self_closing_custom_tags")
+    if rules != (names is not None) or (rules and (
+        not isinstance(names, list) or len(names) > MAX_NAMES or names != sorted(set(names))
+        or not all(isinstance(name, str) and valid_custom_tag_name(name) for name in names)
+    )):
+        raise ValueError("Native source snapshot content is stale; extract locally again.")
+    if rules:
+        package["self_closing_custom_tags"] = names
+
+
 def _export_package(
     repo: ProjectRepository, language: str, *, additive: bool,
 ) -> dict[str, Any]:
@@ -274,6 +289,7 @@ def _export_package(
     if native.get("format_rules", "renpy-text-v1") != "renpy-text-v1":
         # Older manifests stay byte-identical; the recipient refuses unknown rule values.
         package["format_rules"] = native["format_rules"]
+    _self_closing_tags(native, package)
     addon = installer_bytes("renpy-additive.ps1")
     if additive:
         package.pop("copy_folder")
@@ -333,6 +349,8 @@ def _export_package(
         "target_language", "language_mapping", "fingerprints", "coverage", "outside_scope",
         "selection",
     )}
+    if "self_closing_custom_tags" in native:
+        evidence["self_closing_custom_tags"] = native["self_closing_custom_tags"]
     if "exclusion_counts" in native:
         evidence["exclusion_counts"] = native["exclusion_counts"]
     if "dialect_evidence" in native:
@@ -504,6 +522,19 @@ def export_install_package(
     return _export_package_v4(repo, language, route, report)
 
 
+def _stored_say_features(repo: ProjectRepository) -> bool:
+    """Whether the current original-source snapshots recorded verified say features."""
+    values = {row[0] for row in repo.db.execute(
+        "SELECT json_extract(ss.metadata_json,'$.dialect_evidence.say_features') "
+        "FROM source_descriptors d JOIN snapshot_sources s ON s.source_id=d.id "
+        "JOIN source_snapshots ss ON ss.id=s.snapshot_id WHERE d.active=1 "
+        "AND d.adapter_id='renpy-scripts' AND ss.id=(SELECT s2.snapshot_id "
+        "FROM snapshot_sources s2 JOIN source_snapshots x ON x.id=s2.snapshot_id "
+        "WHERE s2.source_id=d.id ORDER BY x.created_at DESC,x.rowid DESC LIMIT 1)"
+    )}
+    return any(value is not None for value in values)
+
+
 def _cmd_v4(action: str) -> bytes:
     # Format 4 forwards its arguments, for example -GameFolder "..." -ReviewOnly.
     return (
@@ -515,11 +546,14 @@ def _cmd_v4(action: str) -> bytes:
 
 def _engine_files(
     game: Path, family: dict[str, Any], executable: Path, *, selector: bool = False,
+    say_features: bool = False,
 ) -> list[dict[str, Any]]:
     """Engine files bound by bytes: family contracts, dialect contracts, version, launcher.
 
     With the language selector, its contract files are bound too: files that only the
-    selector needs have the role ``language-selector``.
+    selector needs have the role ``language-selector``. With verified say features,
+    ``renpy/parameter.py`` (ArgumentInfo.get_code, which runtime lookup uses to
+    recompute argument IDs) is bound as a source-dialect file when it exists.
     """
     roles: dict[str, tuple[str, list[str]]] = {}
     for name, contracts in family["contract_files"].items():
@@ -533,6 +567,10 @@ def _engine_files(
         relative = "renpy/" + name
         if relative not in roles:
             roles[relative] = ("source-dialect", sorted(contracts))
+    if say_features and "renpy/parameter.py" not in roles and checked_path(
+        game / "renpy/parameter.py"
+    ).is_file():
+        roles["renpy/parameter.py"] = ("source-dialect", ["ArgumentInfo.get_code"])
     if checked_path(game / "renpy/vc_version.py").is_file():
         roles["renpy/vc_version.py"] = ("version", [])
     roles[executable.stem + ".py"] = (
@@ -605,6 +643,7 @@ def manifest_v4(
     }
     if native.get("format_rules", "renpy-text-v1") != "renpy-text-v1":
         package["format_rules"] = native["format_rules"]
+    _self_closing_tags(native, package)
     if family["evidence_status"] == "static":
         package["installation_notice"] = (
             PILOT_NOTICE_FIXED_LANGUAGE if fixed_language else PILOT_NOTICE
@@ -788,7 +827,10 @@ def _export_package_v4(
         **{entry["path"]: entry["sha256"] for entry in inventory["archives"]
            if "sha256" in entry},
     })
-    engine = _engine_files(game, family, executable_path, selector=with_selector)
+    say_features = _stored_say_features(repo)
+    engine = _engine_files(
+        game, family, executable_path, selector=with_selector, say_features=say_features,
+    )
     engine_paths = {entry["path"]: entry for entry in engine}
     inputs = {path: dict(entry) for path, entry in inventory["inputs"].items()
               if path not in engine_paths}
@@ -834,8 +876,8 @@ def _export_package_v4(
     if take_inventory() != inventory:
         raise ValueError("Game script inputs changed during packaging.")
     if match_runtime_family(game) != family or _engine_files(
-        game, family, executable_path, selector=with_selector,
-    ) != engine:
+        game, family, executable_path, selector=with_selector, say_features=say_features,
+    ) != engine or (native["dialect_evidence"].get("say_features") is not None) != say_features:
         raise ValueError("Ren'Py engine files changed during packaging.")
     _launch_root(game, executable_path)
     for relative, digest in native["fingerprints"].items():
@@ -888,6 +930,8 @@ def _export_package_v4(
         "target_language", "language_mapping", "fingerprints", "coverage", "outside_scope",
         "exclusion_counts", "dialect_evidence", "version_evidence", "source_resolution",
     )}
+    if "self_closing_custom_tags" in native:
+        staged_evidence["self_closing_custom_tags"] = native["self_closing_custom_tags"]
     staged_evidence["approvals"] = {"file": APPROVALS, "records": len(selected),
                                     "sha256": sha256(evidence).hexdigest()}
     contents = {
@@ -933,7 +977,7 @@ def _export_package_v4(
     if take_inventory() != inventory:
         raise ValueError("Game script inputs changed during packaging.")
     if match_runtime_family(game) != family or _engine_files(
-        game, family, executable_path, selector=with_selector,
+        game, family, executable_path, selector=with_selector, say_features=say_features,
     ) != engine or hash_file(executable_path) != executable["sha256"]:
         raise ValueError("Ren'Py engine files changed during packaging.")
     _launch_root(game, executable_path)

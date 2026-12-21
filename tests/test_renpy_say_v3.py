@@ -33,6 +33,7 @@ from unitytranslator.renpy_say import (
     SCRIPT_SYNTAX,
     SYNTAX_V2,
     SYNTAX_V3,
+    SYNTAX_V4,
     glued_speaker,
     speaker_expression,
     symbolic_prefix,
@@ -87,8 +88,9 @@ def source(case: dict[str, Any]) -> bytes:
     return ("\n".join(case["source"]) + "\n").encode("utf-8")
 
 
-def test_current_original_source_grammar_is_v3() -> None:
-    assert SCRIPT_SYNTAX == SYNTAX_V3
+def test_current_original_source_grammar_is_v4() -> None:
+    # renpy-symbolic-say-v4 keeps every v3 decision (tests/test_renpy_say_v4.py).
+    assert SCRIPT_SYNTAX == SYNTAX_V4
 
 
 @pytest.mark.parametrize("vector", SPEAKERS, ids=[v["speaker"] for v in SPEAKERS])
@@ -96,6 +98,8 @@ def test_speaker_vectors_follow_the_fixed_grammar(vector: dict[str, Any]) -> Non
     assert speaker_expression(vector["speaker"], SYNTAX_V3) is vector["v3"]
     assert speaker_expression(vector["speaker"], SYNTAX_V2) is vector["v2"]
     assert glued_speaker(vector["speaker"], SYNTAX_V3) is vector["glued"]
+    assert glued_speaker(vector["speaker"], SYNTAX_V4) is vector["glued"]
+    assert speaker_expression(vector["speaker"], SYNTAX_V4) is vector["v3"]
     assert not glued_speaker(vector["speaker"], SYNTAX_V2)
     # v3 widens only the speaker; every v2 decision stays.
     assert not vector["v2"] or vector["v3"]
@@ -123,7 +127,7 @@ def test_vector_ids_follow_the_engine_reference(case: dict[str, Any]) -> None:
 
 @pytest.mark.parametrize("case", CASES, ids=[case["name"] for case in CASES])
 def test_v3_reader_matches_vectors(case: dict[str, Any]) -> None:
-    document = parse_scripts([("script.rpy", source(case))], "a" * 64)
+    document = parse_scripts([("script.rpy", source(case))], "a" * 64, say_syntax=SYNTAX_V3)
     records = [r for r in document.document.records if r.kind == "dialogue"]
     assert [(r.block, r.speaker, r.source, r.attributes, r.nointeract) for r in records] == [
         (b["id"], b["say"]["who"], b["say"]["what"], tuple(b["say"].get("attributes", ())),
@@ -173,7 +177,7 @@ def test_v3_template_round_trip_reads_dotted_speakers_and_templates_keep_v2() ->
 
 def test_export_copies_speakers_from_source_and_quotes_model_text() -> None:
     case = CASES[0]
-    parsed = parse_scripts([("script.rpy", source(case))], "a" * 64)
+    parsed = parse_scripts([("script.rpy", source(case))], "a" * 64, say_syntax=SYNTAX_V3)
     snapshot = parsed.snapshot("game/script.rpy", "en")
     injected = [
         'Merhaba." mc.other "x', '\\" jump.start "', "mc . name", 'girls"Yo."',
@@ -288,9 +292,10 @@ def test_recipient_native_validator_accepts_exactly_the_fixed_grammar(tmp_path: 
         "Add-Type -TypeDefinition ([IO.File]::ReadAllText($args[0],[Text.Encoding]::UTF8))\n"
         ". ([ScriptBlock]::Create([IO.File]::ReadAllText($args[1],[Text.Encoding]::UTF8)))\n"
         "$package=@{language='turkish'}; $script:printfRules=$true; $script:customTags=$true\n"
+        "$script:selfClosingNames=$null\n"
         "$cases=[IO.File]::ReadAllText($args[2],[Text.Encoding]::UTF8) | ConvertFrom-Json\n"
         "$results=@(foreach($name in $cases){ foreach($v3 in @($true,$false)){\n"
-        "  $script:sayV3=$v3\n"
+        "  $script:sayV3=$v3; $script:sayV4=$false\n"
         "  $script:nativeBlocks=[Collections.Generic.Dictionary[string,bool]]::new()\n"
         "  $script:nativeKeys=[Collections.Generic.Dictionary[string,bool]]::new()\n"
         "  try { CheckNative (Join-Path $args[3] ($name+'.rpy')); $true } catch { $false } } })\n"
@@ -319,7 +324,8 @@ def test_existing_v2_project_keeps_its_grammar_until_re_extraction(tmp_path, mon
     manifest = json.loads(Path(staged["manifest"]).read_bytes())
     assert manifest["syntax_version"] == SYNTAX_V2
     assert manifest["exclusion_counts"]["unsupported_say_prefix"] == 1
-    # An explicit re-extraction reads v3, adds records and keeps the existing unit.
+    # An explicit re-extraction reads the current grammar, adds records and keeps the
+    # existing unit (renpy-symbolic-say-v4 keeps every v3 decision).
     extract_to_project(paths, "game/script.rpy")
     with ProjectRepository(paths) as repo:
         rows = {r["source_text"]: r for r in repo.page()}
@@ -328,7 +334,7 @@ def test_existing_v2_project_keeps_its_grammar_until_re_extraction(tmp_path, mon
         approve(repo, "Dotted.", "Noktali.")
         staged = export_native(repo, "turkish")
     manifest = json.loads(Path(staged["manifest"]).read_bytes())
-    assert manifest["syntax_version"] == SYNTAX_V3
+    assert manifest["syntax_version"] == SYNTAX_V4
     payload = b"".join(p.read_bytes() for p in Path(staged["folder"]).rglob("*.rpy"))
     assert b'    mc.name "Noktali."' in payload and b'    # mc.name "Dotted."' in payload
 
@@ -356,7 +362,7 @@ def test_export_refuses_an_injected_snapshot_speaker_expression(tmp_path):
         export_native(repo, "turkish")
 
 
-def test_additive_package_declares_v3_and_the_recipient_enforces_it(tmp_path):
+def test_additive_package_declares_its_grammar_and_the_recipient_enforces_it(tmp_path):
     paths, _ = fixture(tmp_path, DOTTED)
     (paths.game / "Synthetic.exe").write_bytes(b"Synthetic EXE; must never execute")
     extract_to_project(paths, "game/script.rpy")
@@ -367,7 +373,7 @@ def test_additive_package_declares_v3_and_the_recipient_enforces_it(tmp_path):
     with zipfile.ZipFile(result["path"]) as archive:
         archive.extractall(root)  # Our fixed exporter-generated synthetic ZIP only.
     manifest = json.loads((root / "package.json").read_bytes())
-    assert manifest["syntax_version"] == SYNTAX_V3
+    assert manifest["syntax_version"] == SYNTAX_V4
     review = run_ps(root, "-GameFolder", paths.game, "-ReviewOnly")
     assert review.returncode == 0, review.stderr
     # Under a v2 declaration the dotted speaker is outside the grammar; unknown values fail.

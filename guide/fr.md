@@ -45,6 +45,11 @@ source et cible du projet.
    balises de texte personnalisées appariées comme `{shake}…{/shake}` doivent être
    conservés sans changement ; les anciens projets activent ces contrôles en réextrayant
    avec `--format-rules renpy-text-v3`.
+   Les balises personnalisées autofermantes que le jeu enregistre, comme `{energy=-5}`,
+   doivent aussi rester inchangées. Les nouveaux projets les contrôlent ; les anciens
+   projets activent ce contrôle avec `--format-rules renpy-text-v4` ou
+   **Mettre à niveau les règles de texte Ren'Py vers renpy-text-v4 lors de cette
+   extraction** dans **Textes**.
 6. **Révision :** comparez, corrigez, enregistrez puis approuvez les traductions.
    L’enregistrement d’un brouillon ne vaut pas approbation. L’approbation par page ne
    concerne que les éléments admissibles sélectionnés. Pour tout approuver, confirmez

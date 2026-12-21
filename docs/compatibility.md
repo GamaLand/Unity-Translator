@@ -256,6 +256,31 @@ opaque literals in `__()`, `_p()` and `u`-prefixed `_()` calls became counted
 exclusions again, kept every unit ID, source hash and exclusion count above for all
 three games (no such literals there).
 
+On 21 December 2026, copies of the 113,898-record LR2 project were re-extracted from the
+read-only game folder with `renpy-symbolic-say-v4` and then `renpy-text-v4`; nothing was
+launched and the game folder inventory (6,715 entries) was unchanged. Measured forms: 250
+plain literal-speaker says (36 distinct names, 4 glued; 18 of them with arguments), 30
+`(what_style="...")` argument clauses (12 with symbolic speakers), 7 `\u` escapes and 60
+statements with self-closing custom tags (36 says, 24 menu choices). The earlier
+estimates of 41 tag statements and 4 escapes were low, and 248 of the 249 literals
+counted as docstrings were already ignored evidence; the other one is a top-level
+monologue before any label. Say v4 alone gives 114,167 records (unsupported say
+suffixes 262 to 0, unsupported say literals 80 to 73); the explicit `renpy-text-v4`
+upgrade gives 114,226 (+36 dialogue, +23 string keys; 13 unsupported say literals). The
+self-closing tag evidence was static, with 8 accepted names and 18 span tags. Coverage
+stays partial with 15 excluded statements: 8 `{=style}` tags, 4 crossed span tags, 1
+unclosed span tag, 1 top-level monologue and 1 private-name form. All 113,898 existing
+units kept their key, source hash, context and revision; none was retired, 345 approvals
+and a draft were unchanged and the upgrade invalidated no translation. The 305 new
+dialogue IDs match an independent recomputation from the engine's say code rules and
+collide with none of the 138,693 existing block and alternate IDs. A copy with all
+114,225 approvable records approved staged 29 shards (27.8 MB) that reparse with no
+exclusions; the recipient validator accepted them in 5.3 s and a format-4 package
+review-only check passed in 6.1 s. One probe took 47-52 s (the same code before: 48-58 s
+today) with a parent peak of 0.34 GiB. The loose-source 8.3.7 game (4,167), the archived
+8.2.1 game (13,615 and 13,627) and the SDK template folders gave identical results
+before and after.
+
 Ren'Py discovery reports engine hints, input/container kind and bounded static version
 evidence separately from extraction, translation, export and installation support.
 Mixed-engine auto detection requires an explicit inspection selection; this grants

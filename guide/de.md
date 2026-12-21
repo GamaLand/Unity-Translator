@@ -45,6 +45,10 @@ Quell- oder Zielsprache des Projekts.
    eigene Text-Tags wie `{shake}…{/shake}` müssen unverändert erhalten bleiben; ältere
    Projekte aktivieren diese Prüfungen durch erneutes Extrahieren mit
    `--format-rules renpy-text-v3`.
+   Auch selbstschließende eigene Tags, die das Spiel registriert, wie `{energy=-5}`,
+   müssen unverändert bleiben. Neue Projekte prüfen sie; ältere Projekte aktivieren
+   dies mit `--format-rules renpy-text-v4` oder unter **Texte** mit
+   **Ren'Py-Textregeln bei dieser Extraktion auf renpy-text-v4 aktualisieren**.
 6. **Prüfen:** Vergleichen und bearbeiten Sie Texte, speichern Sie und genehmigen Sie
    anschließend. Ein gespeicherter Entwurf ist keine Genehmigung. Die Seitengenehmigung
    gilt nur für ausgewählte geeignete Einträge. Bei der Genehmigung aller Übersetzungen

@@ -45,7 +45,7 @@ class SourceDescriptor:
         validate_relative_source(self.source_file)
         if self.format_rules not in (
             "protected-i2-v4", "literal-lines-v1", "renpy-text-v1", "renpy-text-v2",
-            "renpy-text-v3",
+            "renpy-text-v3", "renpy-text-v4",
         ):
             raise ValueError("Unknown built-in source format rules.")
         for value in (
@@ -92,7 +92,8 @@ class ReaderContext:
     source_language: str
     timeout: float = 120
     cancelled: Callable[[], bool] = field(default=lambda: False, repr=False, compare=False)
-    # The project's Ren'Py text rule; renpy-text-v3 makes readers accept custom tags.
+    # The project's Ren'Py text rule; renpy-text-v3 makes readers accept custom tags and
+    # renpy-text-v4 also statically registered self-closing ones.
     text_rules: str = ""
     # The symbolic-say grammar an original-source reader applies. Empty selects the
     # current grammar (new extractions); export passes the grammar its snapshot recorded.
