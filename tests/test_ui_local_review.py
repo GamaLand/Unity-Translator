@@ -90,7 +90,7 @@ def test_review_action_confirms_runs_and_shows_codes_apart(
         window.table.selectRow(0)
         app.processEvents()
         assert tr(
-            "Local reviewer {p0} ({p1}): {p2}", p0="synthetic", p1="review-v1",
+            "Local reviewer {p0} ({p1}): {p2}", p0="synthetic", p1="review-v2",
             p2="; ".join([tr("Local reviewer: meaning"), tr("Local reviewer: tone")]),
         ) in window.review_details.text()
         assert [row["status"] for row in window.review_model.rows] == ["translated"] * 2

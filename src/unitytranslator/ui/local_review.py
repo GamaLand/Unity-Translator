@@ -3,14 +3,13 @@
 from typing import Any
 
 from unitytranslator.diagnostics import Failure
-from unitytranslator.local_review import MAX_RUN_RECORDS, label
+from unitytranslator.local_review import MAX_RUN_RECORDS, issues_of, label
 from unitytranslator.ui.i18n import diagnostic, localize, tr
 
 
 def code_labels(reviews: list[dict[str, Any]]) -> list[str]:
     """Distinct local reviewer labels of one revision, apart from automated checks."""
-    codes = sorted({code for review in reviews for code in review["issues"]})
-    return [diagnostic(label(code)) for code in codes]
+    return [diagnostic(label(code)) for code in issues_of(reviews)]
 
 
 def review_lines(reviews: list[dict[str, Any]]) -> list[str]:

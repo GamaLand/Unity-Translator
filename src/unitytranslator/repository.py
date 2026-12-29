@@ -71,6 +71,25 @@ CONTROL_MARKERS_SETTING = "control_markers"
 # version's immutable document is stored under PRESENTATION_TAGS_SETTING + ":" + version.
 PRESENTATION_TAGS_SETTING = "presentation_tags"
 
+# Settings that identify one local reviewer apart from its prompt version.
+REVIEWER_IDENTITY = (
+    "provider", "model", "reasoning_effort", "temperature", "structured_output",
+)
+# Condition on local_reviews r: no later review of the same revision by the same reviewer
+# under another prompt version. Superseded rows stay stored, but their codes no longer count.
+CURRENT_LOCAL_REVIEW = (
+    "NOT EXISTS(SELECT 1 FROM local_reviews n "
+    "WHERE n.translation_revision=r.translation_revision AND n.created_at>r.created_at "
+    "AND json_extract(n.reviewer_json,'$.prompt_version') IS NOT "
+    "json_extract(r.reviewer_json,'$.prompt_version')"
+    + "".join(
+        f" AND json_extract(n.reviewer_json,'$.{field}') IS "
+        f"json_extract(r.reviewer_json,'$.{field}')"
+        for field in REVIEWER_IDENTITY
+    )
+    + ")"
+)
+
 
 def policy_snapshot(policies: dict[str, Any]) -> dict[str, Any]:
     """Optional policy versions recorded with human review snapshots, when active."""
@@ -823,7 +842,9 @@ class ProjectRepository:
                 "EXISTS(SELECT 1 FROM local_reviews r "
                 "WHERE r.translation_revision=w.translation_revision{})"
             )
-            coded = reviewed.format(" AND r.issues_json<>'[]'")
+            coded = reviewed.format(
+                " AND r.issues_json<>'[]' AND " + CURRENT_LOCAL_REVIEW
+            )
             if local_review == "flagged":
                 conditions.append(coded)
             elif local_review == "clean":

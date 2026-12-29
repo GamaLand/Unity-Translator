@@ -13,6 +13,7 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from test_renpy_scripts import fixture
 from test_repository import draft
 
 from unitytranslator import local_review
@@ -24,6 +25,7 @@ from unitytranslator.application import (
     ApplicationSession,
 )
 from unitytranslator.diagnostics import Diagnostic, english_catalog
+from unitytranslator.discovery import extract_to_project
 from unitytranslator.domain import GenerationProfile
 from unitytranslator.jobs import JobStore, TranslationJobService
 from unitytranslator.local_review import (
@@ -40,8 +42,10 @@ from unitytranslator.local_review import (
     LocalReviewRun,
     parse_verdict,
 )
+from unitytranslator.policy import GlossaryRule, PolicyStore
 from unitytranslator.providers import ProviderError
 from unitytranslator.reports import job_report, save_current_quality_audit, save_review_html
+from unitytranslator.repository import ProjectRepository
 
 Reply = Callable[[dict[str, Any], dict[str, Any]], Awaitable[tuple[int, Any]]]
 
@@ -226,7 +230,7 @@ def test_valid_codes_are_added_and_shown_without_changing_records(tmp_path: Path
                     3, 3, 0,
                 )
                 assert preview["address"] == f"http://127.0.0.1:{server.port}/v1"
-                assert preview["model"] == "synthetic" and preview["prompt_version"] == "review-v1"
+                assert preview["model"] == "synthetic" and preview["prompt_version"] == "review-v2"
                 assert server.reviews == []  # The preview sends no review request.
                 result = await session.dispatch("local_review_run", {
                     **identity, "token": preview["token"], "user_action": True,
@@ -255,7 +259,7 @@ def test_valid_codes_are_added_and_shown_without_changing_records(tmp_path: Path
                 rows = {item["unit_id"]: item for item in page["rows"]}
                 (shown,) = rows["UI/a"]["local_reviews"]
                 assert shown["issues"] == ["meaning_review", "tone_review"]
-                assert (shown["model"], shown["prompt_version"]) == ("synthetic", "review-v1")
+                assert (shown["model"], shown["prompt_version"]) == ("synthetic", "review-v2")
                 assert rows["UI/b"]["local_reviews"][0]["issues"] == []
                 assert rows["UI/d"]["local_reviews"] == []
                 assert json.loads(rows["UI/a"]["issues_json"]) == json.loads(
@@ -1616,6 +1620,222 @@ def test_running_events_report_a_requested_pause(
                 second.set()
                 result = await task
                 assert result["status"] == "paused" and result["resume_count"] == 6
+        finally:
+            await session.close()
+
+    asyncio.run(main())
+
+
+async def review_one(repo: Any, unit_id: str, port: int, **values: Any) -> dict[str, Any]:
+    reviewer = local_review.reviewer_profile(profile(port, **values))
+    revision = row(repo, unit_id)["translation_revision"]
+    item = local_review.current_item(repo, unit_id, revision)
+    assert item is not None
+    provider = local_review.LocalProvider(reviewer["provider"], reviewer["address"])
+    return await local_review.review_record(provider, reviewer, item)
+
+
+def test_reviewer_sees_relevant_glossary_rules_as_data(tmp_path: Path) -> None:
+    async def main() -> None:
+        session, _, _ = await open_session(tmp_path)
+        try:
+            repo = session.repo
+            version = PolicyStore(repo).set_glossary([
+                GlossaryRule(source="Start", target="Başla", kind="preferred_translation"),
+                GlossaryRule(source="Credits", target="Yapımcılar", kind="preferred_translation"),
+            ])
+            async with FakeServer() as server:
+                result = await review_one(repo, "UI/a", server.port)
+                await review_one(repo, "UI/b", server.port)
+            requests = [json.loads(p["messages"][1]["content"]) for p in server.reviews]
+            # Only the rules of this source text, in the shape the translator receives.
+            assert [r["source"] for r in requests[0]["glossary"]] == ["Start"]
+            assert requests[0]["glossary"][0]["target"] == "Başla"
+            assert "scope" not in requests[0]["glossary"][0]
+            assert "glossary" not in requests[1] and "fixed" not in requests[0]
+            assert result["metadata"]["glossary_version"] == version
+            assert result["metadata"]["glossary_rules"] == 1
+            assert result["metadata"]["glossary_omitted"] is False
+        finally:
+            await session.close()
+
+    asyncio.run(main())
+
+
+def test_glossary_is_left_out_before_a_record_is_refused_for_context(tmp_path: Path) -> None:
+    async def main() -> None:
+        session, _, _ = await open_session(tmp_path)
+        try:
+            repo = session.repo
+            async with FakeServer() as server:
+                await review_one(repo, "UI/a", server.port)
+                plain = server.reviews[0]
+                size = len(json.dumps(
+                    {key: plain[key] for key in ("messages", "response_format")},
+                    ensure_ascii=False,
+                ).encode("utf-8"))
+                PolicyStore(repo).set_glossary([
+                    GlossaryRule(source="Start", target="B" * 200, kind="preferred_translation"),
+                ])
+                # Room for the plain request with 128 output tokens, not for the rule.
+                result = await review_one(
+                    repo, "UI/a", server.port, output_tokens=128,
+                    context_tokens=int((size + 128 + 60) / 0.8) + 1,
+                )
+            assert "glossary" not in json.loads(server.reviews[1]["messages"][1]["content"])
+            assert result["metadata"]["glossary_omitted"] is True
+            assert result["metadata"]["glossary_rules"] == 0
+        finally:
+            await session.close()
+
+    asyncio.run(main())
+
+
+def test_reviewer_is_told_which_fixed_markers_stay_untranslated(tmp_path: Path) -> None:
+    paths, _ = fixture(
+        tmp_path,
+        'label start:\n    menu:\n        "Pay her (disabled)":\n            pass\n'
+        '    "Plain line."\n',
+    )
+    extract_to_project(paths, "game/script.rpy")
+    with ProjectRepository(paths) as repo:
+        PolicyStore(repo).set_control_markers([{"literal": " (disabled)", "role": "suffix"}])
+        items = {}
+        for source, text in (("Pay her (disabled)", "Ona öde (disabled)"),
+                             ("Plain line.", "Düz satır.")):
+            record = next(r for r in repo.page() if r["source_text"] == source)
+            assert repo.edit(record["unit_id"], record["version"], text)
+            revision = row(repo, record["unit_id"])["translation_revision"]
+            items[source] = local_review.current_item(repo, record["unit_id"], revision)
+        assert items["Pay her (disabled)"]["fixed"] == [" (disabled)"]
+        assert items["Plain line."]["fixed"] == []
+
+        async def main() -> None:
+            async with FakeServer() as server:
+                reviewer = local_review.reviewer_profile(profile(server.port))
+                provider = local_review.LocalProvider("llama-cpp", reviewer["address"])
+                await local_review.review_record(
+                    provider, reviewer, items["Pay her (disabled)"],
+                )
+            request = json.loads(server.reviews[0]["messages"][1]["content"])
+            assert request["fixed"] == [" (disabled)"]
+            assert local_review.FIXED_NOTE in server.reviews[0]["messages"][0]["content"]
+
+        asyncio.run(main())
+
+
+@pytest.mark.parametrize("language,rules,present", [
+    ("tr", "renpy-text-v4", ["RENPY_NOTE", "tr"]),
+    ("tr-TR", "protected-i2-v4", ["tr"]),
+    ("de", "renpy-text-v3", ["RENPY_NOTE"]),
+    ("de", "protected-i2-v4", []),
+])
+def test_notes_are_added_only_where_they_are_true(
+    tmp_path: Path, language: str, rules: str, present: list[str],
+) -> None:
+    async def main() -> None:
+        async with FakeServer() as server:
+            reviewer = local_review.reviewer_profile(profile(server.port))
+            provider = local_review.LocalProvider("llama-cpp", reviewer["address"])
+            await local_review.review_record(provider, reviewer, {
+                "request_id": "r1", "source_language": "en", "target_language": language,
+                "category": "dialogue", "context": "", "source_text": "Start", "text": "X",
+                "format_rules": rules,
+            })
+        prompt = server.reviews[0]["messages"][0]["content"]
+        notes = {"RENPY_NOTE": local_review.RENPY_NOTE, "tr": local_review.LANGUAGE_NOTES["tr"],
+                 "fixed": local_review.FIXED_NOTE, "glossary": local_review.GLOSSARY_NOTE}
+        assert [name for name, note in notes.items() if note in prompt] == present
+
+    asyncio.run(main())
+
+
+def synthetic_item(**values: Any) -> dict[str, Any]:
+    return {
+        "request_id": "r1", "source_language": "en", "target_language": "tr",
+        "category": "dialogue", "context": "", "source_text": "Start", "text": "Başla",
+        "format_rules": "renpy-text-v4", **values,
+    }
+
+
+def test_optional_parts_give_way_to_thinking_and_then_to_the_record() -> None:
+    async def main() -> None:
+        rule = {"source": "Start", "target": "B" * 200, "kind": "preferred_translation"}
+
+        async def send(output: int, item: dict[str, Any], **values: Any) -> dict[str, Any]:
+            reviewer = local_review.reviewer_profile(
+                profile(server.port, output_tokens=output, **values)
+            )
+            provider = local_review.LocalProvider("llama-cpp", reviewer["address"])
+            return (await local_review.review_record(provider, reviewer, item))["metadata"]
+
+        async with FakeServer() as server:
+            text = "word " * 60
+            item = synthetic_item(source_text=text, text=text, glossary=[rule] * 5)
+            roomy = await send(128, item, reasoning_effort="adaptive")
+            assert roomy["glossary_rules"] == 5
+            wanted = roomy["diagnostics"]["reasoning_budget_tokens"]
+            # Rules that would cut the thinking budget are left out, the budget stays whole.
+            tight = await send(2048, item, reasoning_effort="adaptive")
+            assert tight["glossary_omitted"] is True and tight["notes"] == 2
+            assert tight["diagnostics"]["reasoning_budget_tokens"] == wanted
+            # A profile with little room for the prompt still reviews short records.
+            small = await send(4096, synthetic_item(source_text="word " * 100))
+            assert small["notes"] == 0
+            prompt = server.reviews[-1]["messages"][0]["content"]
+            assert local_review.RENPY_NOTE not in prompt
+
+    asyncio.run(main())
+
+
+def test_a_later_prompt_version_supersedes_the_same_reviewer(tmp_path: Path) -> None:
+    async def main() -> None:
+        session, _, _ = await open_session(tmp_path)
+        try:
+            repo = session.repo
+            revision = row(repo, "UI/a")["translation_revision"]
+
+            def add(version: str, model: str, issues: list[str], second: int) -> None:
+                reviewer = {**local_review.reviewer_profile(profile(1, model=model)),
+                            "prompt_version": version}
+                with repo.transaction() as db:
+                    db.execute("INSERT INTO local_reviews VALUES(?,?,?,?,?,?,?,?,?)", (
+                        f"{version}{model}", "UI/a", revision,
+                        local_review.reviewer_key(reviewer), json.dumps(reviewer),
+                        json.dumps(issues), "", "{}", f"2026-01-01T00:00:0{second}+00:00",
+                    ))
+
+            def listed(state: str) -> list[str]:
+                where, parameters = repo.filters(local_review=state)
+                return [r[0] for r in repo.db.execute(
+                    "SELECT u.unit_id FROM text_units u "
+                    "JOIN source_revisions s ON s.id=u.source_revision "
+                    "JOIN work_items w ON w.unit_id=u.unit_id "
+                    "LEFT JOIN translation_revisions t ON t.id=w.translation_revision "
+                    f"WHERE {where}", parameters,
+                )]
+
+            def summary() -> dict[str, Any]:
+                return local_review.summary(local_review.reviews_for(repo, [revision]))
+
+            add("review-v1", "synthetic", ["grammar_review"], 1)
+            assert listed("flagged") == ["UI/a"]
+            # Old rows keep their own version in reports.
+            assert summary()["prompt_version"] == "review-v1"
+            add("review-v2", "synthetic", [], 2)
+            assert listed("flagged") == [] and listed("clean") == ["UI/a"]
+            assert local_review.coded_revisions(repo) == set()
+            assert summary()["prompt_versions"] == ["review-v2"]
+            assert summary()["code_counts"] == {}
+            # Both rows stay stored and are listed with the record.
+            stored_reviews = local_review.reviews_for(repo, [revision])[revision]
+            assert [r["superseded"] for r in stored_reviews] == [True, False]
+            # Another model's codes are its own and still count.
+            add("review-v1", "other", ["tone_review"], 3)
+            assert listed("flagged") == ["UI/a"]
+            assert local_review.coded_revisions(repo) == {revision}
+            assert summary()["code_counts"] == {"tone_review": 1}
+            assert summary()["prompt_version"] is None
         finally:
             await session.close()
 

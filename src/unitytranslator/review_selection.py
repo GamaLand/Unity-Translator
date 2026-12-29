@@ -7,6 +7,7 @@ from uuid import uuid4
 from unitytranslator.control_markers import ControlMarker
 from unitytranslator.renpy_format import unit_rules
 from unitytranslator.repository import (
+    CURRENT_LOCAL_REVIEW,
     ProjectRepository,
     canonical,
     descriptor_rules,
@@ -286,7 +287,7 @@ def _filtered_preview(
         "t.source_revision AS translated_source,"
         "EXISTS(SELECT 1 FROM editor_drafts e WHERE e.unit_id=u.unit_id) AS has_draft,"
         "EXISTS(SELECT 1 FROM local_reviews r WHERE r.translation_revision="
-        "w.translation_revision AND r.issues_json<>'[]') AS flagged "
+        f"w.translation_revision AND r.issues_json<>'[]' AND {CURRENT_LOCAL_REVIEW}) AS flagged "
         "FROM text_units u JOIN work_items w USING(unit_id) "
         "JOIN source_revisions s ON s.id=u.source_revision "
         "LEFT JOIN translation_revisions t ON t.id=w.translation_revision "

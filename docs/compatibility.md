@@ -359,6 +359,23 @@ a person/number error as grammar), each with an accurate note, and none of the s
 correct ones. No status, check or approval changed. This is one small synthetic
 sample, not a precision measurement.
 
+On 29 December 2026 the whole-scope local reviewer ran against 345 stored English-to-Turkish
+model translations on copies of the 114,226-record LR2 project (llama.cpp b12774, the same
+model, 12 slots, adaptive reasoning, 12 parallel requests). Three complete runs, each
+paused once and resumed, reviewed every record exactly once with no failures and changed no
+other table. Pausing waited 10-12 s for the active requests. A run took 283-295 s, about
+0.8 s per record, which extrapolates to roughly a day for the whole game. `review-v1` reported 50
+records; by one manual reading about 17 of them were useful. Among the false reports, 9
+wanted the fixed `(disabled)` marker translated, 2 rejected the Turkish `%%10` order and 9
+rejected correct shared person endings. `review-v2`, which sends the fixed markers and
+glossary rules, reported 44 records, about 18 of them useful: 1 marker report and no `%%` report
+remained, but shared endings were still reported 8 times; that run's extra note about them
+made no measurable difference and was removed. On a labelled set, `review-v1` and the
+drafts of `review-v2` found at least 30 of 31 translations with deliberately inserted errors. With thinking off, a review
+took about 0.3 s, but 11-13 of 40 otherwise unreported translations were flagged, against 0-4 with
+adaptive reasoning. One model, one language pair and one reader's labels; not a precision
+measurement.
+
 A read-only inspection of a second local layout, LR2, found static Ren'Py
 8.3.6.25022803 evidence, 588 loose `.rpy` files totaling 18,701,812 bytes,
 289 `_ren.py` files and 877 `.rpyc` files, with no `game/tl` directory.

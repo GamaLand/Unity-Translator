@@ -21,9 +21,11 @@ from uuid import uuid4
 
 from pydantic import BaseModel, ConfigDict, StrictStr, ValidationError
 
+from unitytranslator.control_markers import applies, occurrences
 from unitytranslator.diagnostics import Diagnostic
 from unitytranslator.jobs import MAX_PARALLEL_REQUESTS
 from unitytranslator.json_boundary import strict_json
+from unitytranslator.policy import PolicyStore, prompt_rule
 from unitytranslator.providers import (
     ADAPTIVE_REASONING_POLICY,
     REASONING_MODES,
@@ -34,9 +36,38 @@ from unitytranslator.providers import (
     reasoning_supported,
     response_diagnostics,
 )
-from unitytranslator.repository import ProjectRepository, canonical, now, review_filters
+from unitytranslator.renpy_format import RENPY_FORMATS
+from unitytranslator.repository import (
+    CURRENT_LOCAL_REVIEW,
+    REVIEWER_IDENTITY,
+    ProjectRepository,
+    canonical,
+    now,
+    review_filters,
+)
 
-PROMPT_VERSION = "review-v1"
+PROMPT_VERSION = "review-v2"
+# Fixed instruction texts added only to the records they are true for. They state project
+# decisions and engine or language facts that a model otherwise reports as mistakes.
+FIXED_NOTE = (
+    "Each string listed in fixed must stay exactly as in the source, untranslated; that is "
+    "correct."
+)
+GLOSSARY_NOTE = (
+    "A glossary target is the required wording, with the endings the sentence needs; using "
+    "it is correct, and another word for that term is terminology_review."
+)
+RENPY_NOTE = (
+    "Correct and never a problem: a name in square brackets is replaced with a value by the "
+    "game, a tag in braces is formatting, and %% displays one percent sign that may move to "
+    "where the target language writes it."
+)
+LANGUAGE_NOTES = {
+    "tr": (
+        "In Turkish the percent sign stands before the number: '%%10' is correct for "
+        "'10%%'."
+    ),
+}
 # The closed code set; a reply with any other code is rejected as a whole.
 CODES = (
     "meaning_review",
@@ -336,6 +367,18 @@ async def review_record(
         "source": item["source_text"],
         "translation": item["text"],
     }
+    if item.get("fixed"):
+        data["fixed"] = item["fixed"]
+    glossary = list(item.get("glossary") or ())
+    if glossary:
+        data["glossary"] = glossary
+    language = str(item["target_language"]).split("-")[0].casefold()
+    notes = [
+        *([FIXED_NOTE] if item.get("fixed") else ()),
+        *([RENPY_NOTE] if item.get("format_rules") in RENPY_FORMATS else ()),
+        *([LANGUAGE_NOTES[language]] if language in LANGUAGE_NOTES else ()),
+    ]
+    prompt = prompt.strip()
     output_tokens = int(reviewer["output_tokens"])
     payload: dict[str, Any] = {
         "model": reviewer["model"],
@@ -343,7 +386,9 @@ async def review_record(
         "max_tokens": output_tokens,
         "stream": False,
         "messages": [
-            {"role": "system", "content": prompt},
+            {"role": "system", "content": " ".join(
+                [prompt, *([GLOSSARY_NOTE] if glossary else ()), *notes]
+            )},
             {"role": "user", "content": json.dumps(data, ensure_ascii=False)},
         ],
     }
@@ -361,14 +406,35 @@ async def review_record(
             if reviewer["provider"] == "lm-studio"
             else {"type": "json_object", "schema": schema}
         )
-    measured = {"messages": payload["messages"], **(
-        {"response_format": payload["response_format"]} if "response_format" in payload else {}
-    )}
-    size = len(json.dumps(measured, ensure_ascii=False).encode("utf-8"))
+
+    def request_size() -> int:
+        measured = {"messages": payload["messages"], **(
+            {"response_format": payload["response_format"]}
+            if "response_format" in payload else {}
+        )}
+        return len(json.dumps(measured, ensure_ascii=False).encode("utf-8"))
+
+    size = request_size()
     safe = int(int(reviewer["context_tokens"]) * 0.8)
+    wanted = (
+        adaptive_reasoning_budget(item["source_text"] + item["text"], [])
+        if reasoning == "adaptive" else 0
+    )
+    if glossary and size + output_tokens + wanted > safe:
+        # Glossary rules only help the reviewer: they give way to its thinking budget and to
+        # records that fit without them.
+        glossary = []
+        del data["glossary"]
+        payload["messages"][0]["content"] = " ".join([prompt, *notes])
+        payload["messages"][1]["content"] = json.dumps(data, ensure_ascii=False)
+        size = request_size()
+    if notes and size + output_tokens > safe:
+        # Without the notes a record needs about the room it needed under review-v1.
+        notes = []
+        payload["messages"][0]["content"] = prompt
+        size = request_size()
     budget = 0
     if reasoning == "adaptive":
-        wanted = adaptive_reasoning_budget(item["source_text"] + item["text"], [])
         budget = max(0, min(wanted, safe - output_tokens - size))
         payload["thinking_budget_tokens"] = budget
         payload["max_tokens"] = output_tokens + budget
@@ -416,6 +482,10 @@ async def review_record(
         "metadata": {
             "elapsed_seconds": round(perf_counter() - started, 3),
             "diagnostics": diagnostics,
+            "glossary_version": item.get("glossary_version"),
+            "glossary_rules": len(glossary),
+            "glossary_omitted": bool(item.get("glossary")) and not glossary,
+            "notes": len(notes),
         },
     }
 
@@ -450,6 +520,22 @@ def current_item(repo: ProjectRepository, unit_id: str, revision: str) -> dict[s
     ).fetchone()
     if row is None or not row["active"] or row["translation_revision"] != revision:
         return None
+    # What the project already decided for this text: fixed control markers that must stay
+    # as they are, and the glossary rules the translation had to follow.
+    rules = repo.format_rules(unit_id)
+    markers = repo.control_markers()
+    fixed: list[str] = []
+    if applies(rules, markers):
+        try:
+            found = occurrences(row["source_text"], rules, markers)[0]
+        except ValueError:
+            found = ()
+        fixed = sorted({marker.literal for marker in found})
+    policy = PolicyStore(repo)
+    glossary_version = policy.active_version("glossary")
+    relevant = policy.compiled(glossary_version).relevant(
+        row["source_text"], row["category"], format_rules=rules,
+    )
     return {
         "unit_id": unit_id,
         "translation_revision": revision,
@@ -459,6 +545,10 @@ def current_item(repo: ProjectRepository, unit_id: str, revision: str) -> dict[s
         "source_language": row["source_language"],
         "category": row["category"],
         "context": row["context"],
+        "format_rules": rules,
+        "fixed": fixed,
+        "glossary": [prompt_rule(rule) for rule in relevant],
+        "glossary_version": glossary_version,
         "request_id": uuid4().hex[:12],
     }
 
@@ -683,7 +773,11 @@ class LocalReviewRun:
 def reviews_for(
     repo: ProjectRepository, revisions: Iterable[str | None],
 ) -> dict[str, list[dict[str, Any]]]:
-    """Stored local reviews by translation revision, oldest first."""
+    """Stored local reviews by translation revision, oldest first.
+
+    ``superseded`` marks a review that the same reviewer repeated later under another prompt
+    version (the Python form of ``CURRENT_LOCAL_REVIEW``); its codes no longer count.
+    """
     identifiers = sorted({revision for revision in revisions if revision})
     found: dict[str, list[dict[str, Any]]] = {}
     for start in range(0, len(identifiers), 500):
@@ -695,7 +789,18 @@ def reviews_for(
             chunk,
         ):
             reviewer = json.loads(row["reviewer_json"])
-            found.setdefault(row["translation_revision"], []).append({
+            earlier = found.setdefault(row["translation_revision"], [])
+            identity = tuple(reviewer.get(field) for field in REVIEWER_IDENTITY)
+            for review in earlier:
+                if (
+                    review["identity"] == identity
+                    and review["created_at"] < row["created_at"]
+                    and review["prompt_version"] != reviewer.get("prompt_version")
+                ):
+                    review["superseded"] = True
+            earlier.append({
+                "identity": identity,
+                "superseded": False,
                 "issues": json.loads(row["issues_json"]),
                 "note": row["note"],
                 "created_at": row["created_at"],
@@ -704,14 +809,20 @@ def reviews_for(
                 "prompt_version": reviewer.get("prompt_version"),
                 "reasoning_effort": reviewer.get("reasoning_effort"),
             })
+    for reviews in found.values():
+        for review in reviews:
+            del review["identity"]
     return found
 
 
 def coded_revisions(repo: ProjectRepository) -> set[str]:
-    """Translation revisions with at least one stored local reviewer code."""
+    """Translation revisions with at least one current local reviewer code."""
     return {
         row["translation_revision"]
-        for row in repo.db.execute("SELECT translation_revision,issues_json FROM local_reviews")
+        for row in repo.db.execute(
+            "SELECT r.translation_revision,r.issues_json FROM local_reviews r "
+            f"WHERE r.issues_json<>'[]' AND {CURRENT_LOCAL_REVIEW}"
+        )
         if json.loads(row["issues_json"])
     }
 
@@ -727,15 +838,26 @@ def summary(reviews: Mapping[str, list[dict[str, Any]]]) -> dict[str, Any]:
     """Counts kept apart from deterministic checks: reviewed revisions and their codes."""
     # A revision counts once per code, however many reviewers reported it.
     codes = Counter(code for items in reviews.values() for code in issues_of(items))
+    versions = sorted({
+        str(review["prompt_version"]) for items in reviews.values() for review in items
+        if not review.get("superseded")
+    })
     return {
-        "prompt_version": PROMPT_VERSION,
+        # The version the counted codes came from; null when several versions are counted.
+        "prompt_version": (
+            PROMPT_VERSION if not versions else versions[0] if len(versions) == 1 else None
+        ),
+        "prompt_versions": versions,
         "reviewed_revisions": sum(bool(items) for items in reviews.values()),
         "revisions_with_codes": sum(
-            any(review["issues"] for review in items) for items in reviews.values()
+            bool(issues_of(items)) for items in reviews.values()
         ),
         "code_counts": dict(sorted(codes.items())),
     }
 
 
 def issues_of(reviews: Sequence[Mapping[str, Any]]) -> list[str]:
-    return sorted({code for review in reviews for code in review["issues"]})
+    """Distinct codes of the reviews that still count."""
+    return sorted({
+        code for review in reviews if not review.get("superseded") for code in review["issues"]
+    })
