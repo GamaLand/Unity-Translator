@@ -475,6 +475,16 @@ reuses its format checks: two native exports took 49.3 and 37.4 s against 52.1 a
 Script lines name 17 of the files (39 string literals, 9 `{font=}` tags), 14 named
 files were not found and 1 tag is dynamic. Which fonts the game shows was not checked.
 
+On 29 December 2026 the LR2 font uses were traced by reading its scripts as text, and
+Turkish sample text was drawn offscreen from the font files; nothing was launched. The
+fonts its styles, preferences and `{font=}` tags select (the default, title, text-message and
+two alternative dialogue fonts, Crimson Bold and DejaVu Sans) draw all 12 Turkish letters.
+Of the 6 fonts lacking them, 3 are named only in an unused list, one of these also in an
+always-overridden default, 1 only wraps the English words "cum" and "cumming", 1 is
+not named and 1 is the engine emoji font. LR2 therefore needs no font replacement by this static
+reading. The title font draws `i` like `I`, so its Turkish titles lose that dot. Text
+overflow and the running game remain unchecked.
+
 On 21 December 2026, a copy of the 113,898-record LR2 project measured the review read
 path (see Development, Review read path at scale) in two separate processes; nothing was
 launched and the game folder was not written. Before, every page took 1.0-2.1 s and the
