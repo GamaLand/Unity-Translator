@@ -207,8 +207,12 @@ def probe_source(
     paths: ProjectPaths, relative: str, timeout: float = 120, *, source_language: str = "en",
     cancellation: Callable[[], bool] | None = None,
     engine: str = "auto", text_rules: str | None = None,
+    progress: Callable[[str, str, int, int], None] | None = None,
 ) -> dict[str, Any]:
-    """Probe one selected source; ``text_rules`` is the Ren'Py rule readers apply."""
+    """Probe one selected source; ``text_rules`` is the Ren'Py rule readers apply.
+
+    ``progress`` receives the steps of the original-source Ren'Py reader.
+    """
     from unitytranslator.reader_adapters import BUILTIN_READERS
     from unitytranslator.source_contracts import ReaderContext, validate_relative_source
 
@@ -238,7 +242,7 @@ def probe_source(
         return BUILTIN_READERS.select(("renpy-scripts",)).probe(
             ReaderContext(
                 paths.game, paths.project, source_language, timeout,
-                cancellation or (lambda: False), text_rules or "",
+                cancellation or (lambda: False), text_rules or "", progress=progress,
             ), relative,
         ).report
     if source.name.lower().endswith("_ren.py"):

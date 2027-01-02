@@ -74,8 +74,12 @@ def test_extraction_upgrades_renpy_text_rules_only_when_chosen(monkeypatch):
                        if button.text() == tr("Read the source and extract text"))
         window.source_file.setEditText("game/script.rpy")
         submitted = []
+        def submit(*args):
+            submitted.append(args)
+            window.set_extracting(False)  # Every request ends at once here.
+
         with monkeypatch.context() as patch:
-            patch.setattr(window.bridge, "submit", lambda *args: submitted.append(args))
+            patch.setattr(window.bridge, "submit", submit)
             patch.setattr("unitytranslator.ui.window.QMessageBox.warning",
                           lambda *args: None)
             window.renpy_available = True

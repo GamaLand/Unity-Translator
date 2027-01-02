@@ -52,6 +52,10 @@ Arayüz dili, projenin kaynak/hedef dilini değiştirmez.
    değiştirilmemelidir. Yeni projeler bunları denetler; eski projelerde bu denetim
    `--format-rules renpy-text-v4` veya **Metinler** sayfasındaki
    **Bu çıkarmada Ren'Py metin kurallarını renpy-text-v4 sürümüne yükselt** ile açılır.
+   Bitmemiş çeviri işleri varsa program bunları listeler ve yalnızca siz onaylarsanız,
+   çıkarma kaydedilirken iptal eder. Çıkarma sürerken **Metinler** sayfası o anki adımı
+   (okuma, doğrulama, karşılaştırma, yazma) ve ilerlemesini gösterir.
+   Bu yükseltmeden sonra toplu iş için yeni bir pilotun incelenmesi gerekir.
 6. **İnceleme:** kaynakla çeviriyi karşılaştırın, düzeltmeleri kaydedip ayrıca onaylayın.
    Taslak kaydı onay değildir. Sayfa onayı yalnızca o sayfadaki seçilmiş uygun kayıtları
    kapsar. **Bütün çevirileri onayla** için önce sayı/uyarıları kabul edin; ikinci adımda

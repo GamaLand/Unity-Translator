@@ -291,12 +291,18 @@ class RenpyScriptReader:
         from unitytranslator.capabilities import discovery_capabilities
         from unitytranslator.renpy_format import reads_custom_tags, reads_self_closing_tags
         from unitytranslator.renpy_say import SCRIPT_SYNTAX, SYNTAX_V2, SYNTAX_V3, valid_syntax
-        from unitytranslator.worker_process import run_json_worker
+        from unitytranslator.worker_process import Progress, run_json_worker, throttled
         from unitytranslator.workers.renpy_script_probe import (
             digest_summary,
             probe,
             valid_digest_summary,
         )
+
+        def step(name: str) -> Progress | None:
+            report_step = context.progress
+            return None if report_step is None else throttled(
+                lambda activity, done, total: report_step(name, activity, done, total)
+            )
 
         anchor = _renpy_source_anchor(context)
         custom = reads_custom_tags(context.text_rules)
@@ -317,6 +323,7 @@ class RenpyScriptReader:
              *(["--self-closing-tags"] if self_closing else
                ["--custom-tags"] if custom else []), "--digest-report"],
             timeout=context.timeout, cancelled=context.cancelled, max_output=64 * 1024,
+            progress=step("read"),
         )
         if not valid_digest_summary(received):
             raise ValueError("Ren'Py source worker returned an invalid digest result.")
@@ -328,6 +335,7 @@ class RenpyScriptReader:
             context.game, relative, context.source_language,
             cancelled=context.cancelled, timeout=context.timeout, anchor=anchor,
             custom_tags=custom, say_syntax=say_syntax, self_closing_tags=self_closing,
+            progress=step("verify"),
         )
         local = digest_summary(report)
         if local != received:

@@ -755,6 +755,7 @@ def test_docstrings_stay_ignored_evidence_and_out_of_the_partial_count() -> None
     window = SimpleNamespace(
         show_capabilities=lambda value: None, discovery=SimpleNamespace(append=messages.append),
         refresh=lambda: None, schedule_bulk_readiness=lambda: None,
+        set_extracting=lambda active: None,
         upgrade_text_rules=SimpleNamespace(setChecked=lambda value: None),
     )
     ProjectController(window).extracted("extract", {  # type: ignore[arg-type]

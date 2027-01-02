@@ -493,6 +493,7 @@ class ProjectRepository:
 
     def ingest_reader_result(
         self, result: ReaderResult, *, format_rules: str | None = None,
+        progress: Callable[[str, int, int], None] | None = None,
     ) -> tuple[str, ...]:
         """Activate only a complete, validated built-in reader result, atomically.
 
@@ -500,7 +501,7 @@ class ProjectRepository:
         rule its sources were read with: renpy-text-v4 (self-closing custom tags, the
         extraction entry points' default), renpy-text-v3 (custom tags), and
         renpy-text-v2 otherwise. Only an explicit newer format_rules upgrades existing
-        sources; downgrades are refused.
+        sources; downgrades are refused. ``progress`` is display only.
         """
         if not result.complete or not result.snapshots:
             raise ValueError("Incomplete source discovery cannot replace active sources.")
@@ -542,11 +543,21 @@ class ProjectRepository:
         with self.transaction() as db:
             if upgrade is not None:
                 self._begin_renpy_rule_upgrade(db, target)
-            snapshots = tuple(
-                self.ingest(
-                    snapshot.units, {**result.metadata, **snapshot.metadata}, source=snapshot.source
-                ) for snapshot in result.snapshots
-            )
+            written = 0
+
+            def stored(count: int) -> None:
+                if progress is not None:
+                    progress("records", written + count, len(units))
+
+            snapshots: tuple[str, ...] = ()
+            for snapshot in result.snapshots:
+                snapshots += (self.ingest(
+                    snapshot.units, {**result.metadata, **snapshot.metadata},
+                    source=snapshot.source, stored=stored,
+                ),)
+                written += len(snapshot.units)
+            if progress is not None:
+                progress("finish", 0, 0)
             # Retire absent sources only after every member succeeded. Their history stays.
             retired = db.execute(
                 "SELECT id FROM source_descriptors WHERE adapter_id=? AND profile_id=? "
@@ -650,6 +661,7 @@ class ProjectRepository:
     def ingest(
         self, units: Sequence[TextUnitDraft], metadata: dict[str, Any], *,
         source: SourceDescriptor | None = None,
+        stored: Callable[[int], None] | None = None,
     ) -> str:
         if len({unit.unit_id for unit in units}) != len(units):
             raise ValueError("The source snapshot contains a duplicate identity.")
@@ -718,7 +730,9 @@ class ProjectRepository:
                         "UPDATE text_units SET active=0 WHERE logical_source_id IS NULL "
                         "AND source_file=?", (descriptor.source_file,),
                     )
-            for unit in units:
+            for position, unit in enumerate(units):
+                if stored is not None and position % 500 == 0:
+                    stored(position)
                 logical_id = (
                     source.logical_id if source is not None
                     else "legacy-file-v1:" + unit.source_file

@@ -44,6 +44,10 @@ your choice applies when you reopen the app. It does not change the game's trans
    stay unchanged. New projects check them; older projects enable this with
    `--format-rules renpy-text-v4` or, on **Texts**,
    **Upgrade Ren'Py text rules to renpy-text-v4 on this extraction**.
+   If translation jobs are unfinished, the program lists them and cancels them only after
+   you agree, together with the stored extraction. While text is extracted, **Texts**
+   shows the current step (reading, verifying, comparing, writing) and its progress.
+   After this upgrade a bulk job needs a new reviewed pilot.
 6. **Review:** compare source and translation, save edits, then approve. Draft autosave
    does not grant approval. Page approval affects selected eligible records on that page.
    **Approve all translations** covers the project: review the count/warnings, acknowledge,

@@ -638,6 +638,13 @@ such a record. A project restored from a
 portable file has no stored file list, so its first extraction cannot name missing
 files. Missing templates are still refused.
 
+Extraction reports its steps to the desktop: the worker reading, the independent second
+reading, the comparison with the project and the storing transaction. The worker writes
+`@progress activity done total` lines to stderr in digest mode only; its parent keeps
+them apart from diagnostics and uses them for display, never as evidence. Reading can be
+cancelled; the comparison and the storing transaction run on the session thread and
+cannot.
+
 The same revisions, pilot/queue, approval, portable format 3 and native exporter serve
 both readers. The fixed symbolic-say grammar (`renpy-symbolic-say-v2` for templates
 and older snapshots, `renpy-symbolic-say-v3` or, for new original-source extractions,
@@ -814,7 +821,11 @@ marker kind `text`, since the tag function inserts content. The upgrade from v3 
 explicit re-extraction (desktop: the Ren'Py text-rule upgrade option of the extraction
 step, cleared after one extraction; command line `--format-rules renpy-text-v4`); by
 construction it invalidates no v3 translation, and like any re-extraction that adds
-units it needs a new reviewed pilot. Downgrades are refused. Template input reads v4 as
+units it needs a new reviewed pilot. Jobs must not hold queued records across a rule
+change: the desktop lists unfinished jobs before it reads anything, and the agreed jobs
+are cancelled in the transaction that stores the extraction, so a failed or cancelled
+extraction keeps them. A job that the user has not seen listed is never cancelled. The
+command line refuses such an upgrade. Downgrades are refused. Template input reads v4 as
 v3 with no evidence. `tests/fixtures/renpy-format-v4.json` and
 `renpy-custom-tag-evidence-v1.json` run against the validator, the reader gate and the
 recipient tokenizer. Package formats and runtime families are unchanged.

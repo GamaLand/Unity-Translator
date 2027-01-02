@@ -575,6 +575,15 @@ class JobStore:
             raise ValueError("Job not found.")
         return dict(row)
 
+    def unfinished(self) -> list[dict[str, Any]]:
+        """Jobs that still hold queued records, newest first, with their waiting count."""
+        return [dict(row) for row in self.repository.db.execute(
+            "SELECT id AS job_id,kind,status,created_at,(SELECT count(*) FROM job_items i "
+            "WHERE i.job_id=jobs.id AND i.status IN ('queued','processing')) AS waiting "
+            "FROM jobs WHERE status IN ('queued','running','pausing','paused') "
+            "ORDER BY created_at DESC,rowid DESC"
+        )]
+
     def progress(self, job_id: str) -> dict[str, Any]:
         """Progress from a full scan of the job's records and runs."""
         return self.progress_view(job_id, self.progress_state(job_id))

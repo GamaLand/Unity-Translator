@@ -50,6 +50,11 @@ source et cible du projet.
    projets activent ce contrôle avec `--format-rules renpy-text-v4` ou
    **Mettre à niveau les règles de texte Ren'Py vers renpy-text-v4 lors de cette
    extraction** dans **Textes**.
+   S’il reste des tâches de traduction inachevées, le programme les énumère et ne les
+   annule qu’avec votre accord, en même temps que l’extraction est enregistrée. Pendant
+   l’extraction, **Textes** affiche l’étape en cours (lecture, vérification, comparaison,
+   écriture) et sa progression.
+   Après cette mise à niveau, une tâche groupée exige un nouveau pilote examiné.
 6. **Révision :** comparez, corrigez, enregistrez puis approuvez les traductions.
    L’enregistrement d’un brouillon ne vaut pas approbation. L’approbation par page ne
    concerne que les éléments admissibles sélectionnés. Pour tout approuver, confirmez

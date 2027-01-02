@@ -98,6 +98,10 @@ class ReaderContext:
     # The symbolic-say grammar an original-source reader applies. Empty selects the
     # current grammar (new extractions); export passes the grammar its snapshot recorded.
     say_syntax: str = ""
+    # Display only: receives step ("read" or "verify"), activity, done and total.
+    progress: Callable[[str, str, int, int], None] | None = field(
+        default=None, repr=False, compare=False,
+    )
 
 
 @dataclass(frozen=True)

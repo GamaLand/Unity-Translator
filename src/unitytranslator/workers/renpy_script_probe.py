@@ -29,15 +29,18 @@ from unitytranslator.renpy_scripts import (
     parse_scripts,
 )
 from unitytranslator.source_contracts import validate_relative_source
+from unitytranslator.worker_process import Progress, throttled
 
 
 def probe(
     game: Path, relative: str, source_language: str, *,
     cancelled: Callable[[], bool] = lambda: False, timeout: float = 120,
     anchor: str | None = None, custom_tags: bool = False, say_syntax: str = SCRIPT_SYNTAX,
-    self_closing_tags: bool = False,
+    self_closing_tags: bool = False, progress: Progress | None = None,
 ) -> dict[str, Any]:
     valid_syntax(say_syntax)
+    note = progress or (lambda activity, done, total: None)
+    note("files", 0, 0)
     deadline = time.monotonic() + timeout
 
     def interrupted() -> bool:
@@ -192,7 +195,8 @@ def probe(
         both passes, and archives are rehashed after reading."""
         nonlocal current_member
         compiled_total = 0
-        for name, expected_size in inventory:
+        for position, (name, expected_size) in enumerate(inventory):
+            note("tags" if prepass else "scripts", position, len(inventory))
             current_member = name
             if interrupted():
                 raise ValueError("Source extraction was cancelled.")
@@ -248,6 +252,7 @@ def probe(
         raise
     except ValueError as exc:
         raise Diagnostic("Source member {p0}: {p1}", p0=current_member, p1=exc) from exc
+    note("result", 0, 0)
     mixed = len(archive_sources) > 1 or bool(archive_sources and loose)
     if mixed:
         document = replace(document, members=tuple(
@@ -257,11 +262,13 @@ def probe(
             for location in document.locations
         ))
     snapshot = document.snapshot(relative, source_language)
-    for name, digest in fingerprints.items():
+    for position, (name, digest) in enumerate(fingerprints.items()):
+        note("hashes", position, len(fingerprints))
         if interrupted():
             raise ValueError("Source extraction was cancelled.")
         if current_hash(checked_path(game / name)) != digest:
             raise ValueError("Ren'Py source or version evidence changed during reading.")
+    note("result", 0, 0)
     if renpy_inputs(game)["source_candidates"] != candidates:
         raise ValueError("Ren'Py input selection changed during reading.")
     return {
@@ -363,10 +370,16 @@ def worker_arguments(args: list[str]) -> tuple[list[str], dict[str, Any], str | 
     }, mode
 
 
+def print_progress(activity: str, done: int, total: int) -> None:
+    print(f"@progress {activity} {done} {total}", file=sys.stderr, flush=True)
+
+
 def main() -> int:
     try:
         (game, relative, language), options, mode = worker_arguments(sys.argv[1:])
-        report = probe(Path(game), relative, language, **options)
+        # Only the reader's digest mode reports progress; its parent splits stderr.
+        progress = throttled(print_progress) if mode == "--digest-report" else None
+        report = probe(Path(game), relative, language, **options, progress=progress)
         if mode == "--digest-report":
             print(json.dumps(digest_summary(report), ensure_ascii=True))
         elif mode == "--stream-report":

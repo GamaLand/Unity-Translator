@@ -605,14 +605,42 @@ class ApplicationSession:
 
     @command("extract", idle=("work", "Another extraction or translation is running."))
     async def command_extract(self, data: ExtractPayload) -> dict[str, Any]:
-        if "confirm_source_changes" in data and data.get("project_id") != self.repo.project_id:
+        project_id = self.repo.project_id
+        if ("confirm_source_changes" in data or "cancel_jobs" in data) and (
+            data.get("project_id") != project_id
+        ):
             raise ValueError("Extraction request project identity does not match.")
+        # What a question hands back: the interface repeats it with the user's answer.
+        asked = {"project_id": project_id, "request": {
+            key: value for key, value in data.items()
+            if key in ("source", "engine", "format_rules", "cancel_jobs")
+        }}
+        detailed = False
+
+        def report_step(step: str, activity: str = "", done: int = 0, total: int = 0) -> None:
+            nonlocal detailed
+            # Only the original-source Ren'Py reader has a separate second reading.
+            detailed = detailed or step == "verify" or bool(activity) and step == "read"
+            if self.progress:
+                self.progress({
+                    "kind": "extraction", "project_id": project_id, "step": step,
+                    "activity": activity, "done": done, "total": total, "numbered": detailed,
+                })
+
         self.extracting = True
         self.extraction_cancelled.clear()
         self.extraction_task = asyncio.current_task()
         try:
             # Readers apply the rule the project will hold, so v3 reads custom tags.
             text_rules = self.repo.renpy_text_rules(data.get("format_rules"))
+            cancelling: list[str] = []
+            if self.repo.renpy_format_rules() not in (None, text_rules):
+                # A rule upgrade needs every job finished: ask before the long reading.
+                unfinished = JobStore(self.repo).unfinished()
+                cancelling = [job["job_id"] for job in unfinished]
+                if not set(cancelling) <= set(data.get("cancel_jobs", ())):
+                    return {"unfinished_jobs": unfinished, **asked}
+            report_step("read")
             report = await asyncio.to_thread(
                 probe_source,
                 self.repo.paths,
@@ -621,7 +649,9 @@ class ApplicationSession:
                 cancellation=self.extraction_cancelled.is_set,
                 engine=data.get("engine", "auto"),
                 text_rules=text_rules,
+                progress=report_step,
             )
+            report_step("compare")
             output = save_report(self.repo.paths, "extract", report)
             if self.extraction_cancelled.is_set():
                 raise ValueError("Extraction cancelled; existing records were preserved.")
@@ -635,22 +665,24 @@ class ApplicationSession:
                 )
             except SourceChangesUnconfirmed as exc:
                 # Nothing was stored; the interface asks and sends the token back.
-                return {
-                    "source_changes": exc.changes, "report": str(output),
-                    "project_id": self.repo.project_id,
-                    "request": {
-                        key: value for key, value in data.items()
-                        if key in ("source", "engine", "format_rules")
-                    },
-                }
-            snapshot = self.repo.ingest_reader_result(
-                result_from_report(
-                    report, replace_source_set=report.get("complete_source_set") is True
-                ),
-                format_rules=data.get("format_rules"),
-            )[0]
+                return {"source_changes": exc.changes, "report": str(output), **asked}
+            result = result_from_report(
+                report, replace_source_set=report.get("complete_source_set") is True
+            )
+            report_step("save")
+            # The agreed jobs end only together with a stored extraction.
+            with self.repo.transaction():
+                for job_id in cancelling:
+                    JobStore(self.repo).cancel(job_id)
+                snapshot = self.repo.ingest_reader_result(
+                    result, format_rules=data.get("format_rules"),
+                    progress=lambda activity, done, total: report_step(
+                        "save", activity, done, total
+                    ),
+                )[0]
             return {
                 "snapshot": snapshot,
+                "cancelled_jobs": len(cancelling),
                 "counts": report["counts"],
                 "report": str(output),
                 "capabilities": report["capabilities"],

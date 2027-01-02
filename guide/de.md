@@ -49,6 +49,11 @@ Quell- oder Zielsprache des Projekts.
    müssen unverändert bleiben. Neue Projekte prüfen sie; ältere Projekte aktivieren
    dies mit `--format-rules renpy-text-v4` oder unter **Texte** mit
    **Ren'Py-Textregeln bei dieser Extraktion auf renpy-text-v4 aktualisieren**.
+   Gibt es unfertige Übersetzungsaufträge, listet das Programm sie auf und bricht sie
+   erst nach Ihrer Zustimmung ab, zusammen mit der gespeicherten Extraktion. Während der
+   Extraktion zeigt **Texte** den aktuellen Schritt (Lesen, Überprüfen, Vergleichen,
+   Schreiben) und seinen Fortschritt.
+   Nach dieser Aktualisierung braucht ein Batch-Job einen neuen geprüften Piloten.
 6. **Prüfen:** Vergleichen und bearbeiten Sie Texte, speichern Sie und genehmigen Sie
    anschließend. Ein gespeicherter Entwurf ist keine Genehmigung. Die Seitengenehmigung
    gilt nur für ausgewählte geeignete Einträge. Bei der Genehmigung aller Übersetzungen

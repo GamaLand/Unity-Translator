@@ -134,8 +134,10 @@ class ExtractPayload(TypedDict, total=False):
     source: Required[str]
     engine: str
     format_rules: str
-    # Both repeat a returned ``source_changes`` question; the token is bound to the project.
+    # These repeat a returned ``source_changes`` or ``unfinished_jobs`` question for the
+    # project it was asked about: the change token, and the job IDs the user agreed to cancel.
     confirm_source_changes: str
+    cancel_jobs: list[str]
     project_id: str
 
 

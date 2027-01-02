@@ -72,6 +72,15 @@ def test_partial_or_failed_complete_read_cannot_publish_any_source(repo):
     assert list(repo.db.iterdump()) == before
 
 
+def test_stored_record_progress_counts_across_sources(repo):
+    seen = []
+    repo.ingest_reader_result(
+        ReaderResult((snapshot(), snapshot("b", 2)), True),
+        progress=lambda *values: seen.append(values),
+    )
+    assert seen == [("records", 0, 2), ("records", 1, 2), ("finish", 0, 0)]
+
+
 def test_complete_set_retires_missing_sources_but_retains_history(repo):
     first, second = snapshot(), snapshot("b", 2)
     repo.ingest_reader_result(ReaderResult((first, second), True))

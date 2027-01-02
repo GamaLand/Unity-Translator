@@ -51,6 +51,7 @@ class ProjectController(PageController):
         window.installation_log.clear()
         window.installation_log_reviewed.setChecked(False)
         window.upgrade_text_rules.setChecked(False)
+        window.set_extracting(False)
         window.scanned_engine = None
         window.approve_selection_token = None
         window.approve_all_token = None
@@ -190,6 +191,10 @@ class ProjectController(PageController):
         window = self.window
         # The text rule upgrade was a choice for this extraction only.
         window.upgrade_text_rules.setChecked(False)
+        window.set_extracting(False)
+        if "unfinished_jobs" in result:
+            window.confirm_job_cancellation(result)
+            return STOP
         if "source_changes" in result:
             window.confirm_source_changes(result)
             return STOP
@@ -225,6 +230,11 @@ class ProjectController(PageController):
                 p5=f"{result['report']}",
             )
         )
+        if cancelled := result.get("cancelled_jobs"):
+            window.discovery.append(tr(
+                "Cancelled unfinished jobs: {count}", count=str(cancelled),
+            ))
+            window.bridge.submit("jobs")
         window.refresh()
         window.schedule_bulk_readiness()
         return None

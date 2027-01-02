@@ -486,7 +486,11 @@ approved. After confirmation 113,619 records stayed active, none excluded for an
 ambiguous ID; restoring the files brought back all 114,226 with their 15 approvals, and the reviewed
 pilot stayed valid throughout. Without unreadable files the reader's report is identical
 to the previous reader's in every field. The confirmation check added 1-2 s to a
-67-second probe.
+67-second probe. On a copy of an older `renpy-text-v1` project (93,937 records, 32,345
+translations, two unfinished jobs), the desktop listed both jobs, upgraded to
+`renpy-text-v4` after agreement and stored 114,226 records in about 96 seconds with its
+four steps shown; 32,344 translations stayed attached and one belonged to a retired
+record. Cancelling during the first reading kept both jobs.
 
 On 29 December 2026 the LR2 font uses were traced by reading its scripts as text, and
 Turkish sample text was drawn offscreen from the font files; nothing was launched. The

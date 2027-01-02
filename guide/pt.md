@@ -49,6 +49,10 @@ destino do projeto.
    ativam esta verificação com `--format-rules renpy-text-v4` ou com
    **Atualizar as regras de texto do Ren'Py para renpy-text-v4 nesta extração**
    em **Textos**.
+   Se houver tarefas de tradução inacabadas, o programa as lista e só as cancela se você
+   concordar, junto com a extração salva. Durante a extração, **Textos** mostra a etapa
+   atual (leitura, verificação, comparação, gravação) e seu progresso.
+   Após esta atualização, uma tarefa em lote precisa de um novo piloto revisado.
 6. **Revisão:** compare, edite, salve e aprove. Salvar um rascunho não é aprová-lo.
    A aprovação por página inclui apenas os registros aptos selecionados. Para aprovar
    todas as traduções, confirme primeiro a quantidade e os avisos; depois digite exatamente

@@ -146,6 +146,8 @@ STATUS = {
     "needs_review": tr("Needs review"),
     "approved": tr("Approved"),
 }
+# An unfinished-job question shows this many jobs at once and the full list as details.
+MAX_NAMED_JOBS = 8
 JOB_STATUS = {
     "queued": tr("Queued"),
     "running": tr("Running"),
@@ -1194,18 +1196,27 @@ class MainWindow(QMainWindow):
             "Existing projects keep their text rule; new projects already use the newest "
             "one. When checked, the extraction also reads self-closing custom tags that "
             "the game registers statically and checks every translation against the new "
-            "rule: only failing translations return to review. Finish or cancel unfinished "
-            "jobs first. Text rules are never downgraded."
+            "rule: only failing translations return to review. If jobs are unfinished, the "
+            "program lists them and asks before it cancels them. Text rules are never "
+            "downgraded."
         ))
         layout.addWidget(self.upgrade_text_rules)
         # Engine evidence of the last scan in this session; None until a scan completes.
         self.scanned_engine: str | None = None
-        extract = QPushButton(tr("Read the source and extract text"))
-        extract.clicked.connect(self.submit_extract)
-        layout.addWidget(extract)
-        cancel_extract = QPushButton(tr("Cancel text extraction"))
-        cancel_extract.clicked.connect(lambda: self.bridge.submit("cancel_extract"))
-        layout.addWidget(cancel_extract)
+        self.extract_button = QPushButton(tr("Read the source and extract text"))
+        self.extract_button.clicked.connect(self.submit_extract)
+        layout.addWidget(self.extract_button)
+        self.cancel_extract_button = QPushButton(tr("Cancel text extraction"))
+        self.cancel_extract_button.clicked.connect(self.cancel_extract)
+        layout.addWidget(self.cancel_extract_button)
+        self.extract_status = QLabel()
+        self.extract_status.setWordWrap(True)
+        self.extract_status.setTextFormat(Qt.TextFormat.PlainText)
+        layout.addWidget(self.extract_status)
+        self.extract_progress = QProgressBar()
+        self.extract_progress.setTextVisible(False)
+        layout.addWidget(self.extract_progress)
+        self.set_extracting(False)
         self.discovery = QTextEdit()
         self.discovery.setReadOnly(True)
         layout.addWidget(self.discovery)
@@ -1217,12 +1228,130 @@ class MainWindow(QMainWindow):
         renpy = engine == "renpy" or (engine == "auto" and (
             self.renpy_available or self.scanned_engine == "renpy"
         ))
-        self.bridge.submit("extract", {
+        self.start_extract({
             "source": self.source_file.currentText(),
             "engine": engine,
             **({"format_rules": RENPY_SELF_CLOSING_FORMAT}
                if renpy and self.upgrade_text_rules.isChecked() else {}),
         })
+
+    def start_extract(self, request: dict[str, Any]) -> None:
+        self.set_extracting(True)
+        self.bridge.submit("extract", request)
+
+    def set_extracting(self, active: bool) -> None:
+        """Show the extraction's progress area; one extraction runs at a time."""
+        self.extracting, self.extract_cancelling = active, False
+        self.extract_button.setEnabled(not active)
+        self.cancel_extract_button.setEnabled(active)
+        self.extract_status.setVisible(active)
+        self.extract_status.setText(tr("Starting to read the source…"))
+        self.extract_progress.setVisible(active)
+        self.extract_progress.setRange(0, 0)
+
+    def cancel_extract(self) -> None:
+        # Later reading steps must not replace this note; a storing step means it came late.
+        self.extract_cancelling = True
+        self.cancel_extract_button.setEnabled(False)
+        self.extract_status.setText(tr("Cancelling the extraction…"))
+        self.bridge.submit("cancel_extract")
+
+    def show_extraction_progress(self, result: dict[str, Any]) -> None:
+        if result["project_id"] != self.current_project_id or not self.extracting:
+            return
+        step, done, total = result["step"], result["done"], result["total"]
+        reading = step in ("read", "verify")
+        if reading and self.extract_cancelling:
+            return
+        # Storing is one transaction on the backend thread, so it cannot be interrupted.
+        self.cancel_extract_button.setEnabled(reading)
+        titles = {
+            "read": tr("Reading the game files. Nothing is written yet."),
+            "verify": tr("Reading the game files a second time to verify the result."),
+            "compare": tr("Comparing the texts with the records in the project."),
+            "save": tr("Writing the records to the project. This step cannot be cancelled."),
+        }
+        title = titles[step]
+        if result["numbered"]:
+            title = tr(
+                "Step {p0} of {p1}: {p2}",
+                p0=str(list(titles).index(step) + 1), p1=str(len(titles)), p2=title,
+            )
+        counts = {"done": f"{done:,}", "total": f"{total:,}"}
+        detail = {
+            "files": tr("Collecting the script files…"),
+            "tags": tr("Looking for text tag registrations: {done} / {total} files", **counts),
+            "scripts": tr("Reading texts: {done} / {total} files", **counts),
+            "hashes": tr(
+                "Checking that no file changed meanwhile: {done} / {total} files", **counts
+            ),
+            "result": tr("Putting the result together…"),
+            "records": tr("{done} / {total} records written", **counts),
+            "finish": tr("Checking the stored records and finishing…"),
+        }.get(result["activity"])
+        self.extract_status.setText("\n".join(filter(None, (title, detail))))
+        # Without a total the bar only shows that work goes on.
+        self.extract_progress.setRange(0, total)
+        self.extract_progress.setValue(min(done, total))
+
+    def confirm_job_cancellation(self, result: dict[str, Any]) -> None:
+        """Ask before a text rule upgrade ends unfinished jobs; nothing was read yet.
+
+        ``result`` carries its own request and project, as for changed source files.
+        """
+        jobs, project_id = result["unfinished_jobs"], result["project_id"]
+        if self.closing or project_id != self.current_project_id:
+            return
+        kinds = {
+            "pilot": tr("Pilot"), "bulk": tr("Bulk translation"),
+            "prototype": tr("Small selection"),
+        }
+        lines = [
+            tr(
+                "• {kind} · {status} · {waiting} records waiting · {date} · {job}",
+                kind=kinds.get(job["kind"], job["kind"]),
+                status=JOB_STATUS.get(job["status"], job["status"]),
+                waiting=f"{job['waiting']:,}", date=job["created_at"][:10],
+                job=job["job_id"][:8],
+            ) for job in sorted(jobs, key=lambda job: -job["waiting"])
+        ]
+        named = lines[:MAX_NAMED_JOBS]
+        if len(jobs) > MAX_NAMED_JOBS:
+            named.append(tr("and {count} more", count=str(len(jobs) - MAX_NAMED_JOBS)))
+        dialog = QMessageBox(self)
+        dialog.setIcon(QMessageBox.Icon.Question)
+        dialog.setWindowTitle(tr("Unfinished translation jobs"))
+        dialog.setTextFormat(Qt.TextFormat.PlainText)
+        dialog.setText(tr(
+            "The text rules can only be upgraded when no translation job is unfinished. "
+            "Unfinished jobs in this project: {count}", count=str(len(jobs)),
+        ))
+        dialog.setInformativeText("\n".join(named) + "\n\n" + tr(
+            "Cancel all of these jobs and extract the text? Finished translations are kept. "
+            "After the upgrade, a new bulk job for the waiting records needs a new reviewed "
+            "pilot first. The jobs are cancelled only when the extraction is stored."
+        ))
+        if len(jobs) > MAX_NAMED_JOBS:
+            # Every job that the answer cancels is listed.
+            dialog.setDetailedText("\n".join(lines))
+        yes, no = QMessageBox.StandardButton.Yes, QMessageBox.StandardButton.No
+        dialog.setStandardButtons(yes | no)
+        dialog.button(yes).setText(tr("Cancel the jobs and extract"))
+        dialog.button(no).setText(tr("Keep the jobs"))
+        dialog.setDefaultButton(no)
+        accepted = dialog.exec() == yes
+        if self.closing or project_id != self.current_project_id:
+            return
+        if accepted:
+            self.start_extract({
+                **result["request"], "project_id": project_id,
+                "cancel_jobs": [job["job_id"] for job in jobs],
+            })
+            return
+        self.discovery.append(tr(
+            "Extraction not started: the unfinished jobs were kept. Existing records are "
+            "unchanged."
+        ))
 
     def confirm_source_changes(self, result: dict[str, Any]) -> None:
         """Ask before an extraction leaves script files out; nothing is stored until then.
@@ -1266,7 +1395,7 @@ class MainWindow(QMainWindow):
             return
         if accepted:
             self.discovery.append(tr("Reading the source again without the listed files…"))
-            self.bridge.submit("extract", {
+            self.start_extract({
                 **result["request"], "project_id": project_id,
                 "confirm_source_changes": changes["token"],
             })
@@ -3561,6 +3690,9 @@ class MainWindow(QMainWindow):
                     self.job_status.setText(note)
                     self.job_progress.setFormat(note)
             return
+        if result.get("kind") == "extraction":
+            self.show_extraction_progress(result)
+            return
         if self.job_preparing:
             return
         if result.get("kind") == "deployment":
@@ -3692,6 +3824,7 @@ class MainWindow(QMainWindow):
         if command == "extract":
             # The upgrade is a choice for one extraction; it is never carried over.
             self.upgrade_text_rules.setChecked(False)
+            self.set_extracting(False)
         if command in ("create_job", "create_affected_job", "create_page_job"):
             self.set_job_preparing(False)
             self.job_progress.setRange(0, 1)

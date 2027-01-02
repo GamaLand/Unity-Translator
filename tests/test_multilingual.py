@@ -108,6 +108,7 @@ def test_application_forwards_source_language_to_worker(tmp_path, monkeypatch, e
 
     def probe(
         paths, source, *, source_language, cancellation=None, engine="auto", text_rules=None,
+        progress=None,
     ):
         captured.append((source_language, engine))
         units = extract_i2(

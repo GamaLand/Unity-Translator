@@ -49,6 +49,10 @@ de origen y destino del proyecto.
    activan esta comprobación con `--format-rules renpy-text-v4` o con
    **Actualizar las reglas de texto de Ren'Py a renpy-text-v4 en esta extracción**
    en **Textos**.
+   Si hay trabajos de traducción sin terminar, el programa los enumera y solo los cancela
+   si lo aceptas, junto con la extracción guardada. Durante la extracción, **Textos**
+   muestra el paso actual (lectura, verificación, comparación, escritura) y su progreso.
+   Tras esta actualización, un trabajo por lotes necesita un nuevo piloto revisado.
 6. **Revisión:** compara, corrige, guarda y aprueba. Guardar un borrador no lo aprueba.
    La aprobación por página afecta solo a los registros aptos seleccionados. Para aprobar
    todas las traducciones, acepta primero el alcance y las advertencias; después escribe

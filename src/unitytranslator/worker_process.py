@@ -2,8 +2,10 @@
 
 import math
 import os
+import re
 import subprocess
 import tempfile
+import threading
 import time
 import unicodedata
 from collections.abc import Callable, Sequence
@@ -11,6 +13,38 @@ from typing import IO, Any
 
 from unitytranslator.diagnostics import Diagnostic
 from unitytranslator.json_boundary import strict_json
+
+# A worker may report ``activity done total`` on stderr. Progress is display data only:
+# fixed grammar, bounded numbers and never part of a result or a failure summary.
+PROGRESS_LINE = re.compile(rb"@progress ([a-z]{1,16}) ([0-9]{1,9}) ([0-9]{1,9})\r?\n")
+Progress = Callable[[str, int, int], None]
+
+
+def throttled(report: Progress, interval: float = 0.1) -> Progress:
+    """Forward a new activity at once and its counts at most every ``interval`` seconds."""
+    last: tuple[str, float] = ("", 0.0)
+
+    def forward(activity: str, done: int = 0, total: int = 0) -> None:
+        nonlocal last
+        moment = time.monotonic()
+        if activity != last[0] or moment - last[1] >= interval:
+            last = (activity, moment)
+            report(activity, done, total)
+
+    return forward
+
+
+def _split_stderr(
+    stream: IO[bytes], errors: IO[bytes], latest: list[tuple[str, int, int]],
+) -> None:
+    """Keep the newest progress line in ``latest`` and every other byte in ``errors``."""
+    with stream:
+        for line in iter(lambda: stream.readline(4096), b""):
+            if match := PROGRESS_LINE.fullmatch(line):
+                latest[:] = [(match[1].decode("ascii"), int(match[2]), int(match[3]))]
+            else:
+                errors.write(line)
+                errors.flush()
 
 
 def run_json_worker(
@@ -20,8 +54,12 @@ def run_json_worker(
     cancelled: Callable[[], bool],
     max_output: int = 32 * 1024 * 1024,
     stream_report: bool = False,
+    progress: Progress | None = None,
 ) -> dict[str, Any]:
-    """The command is constructed exclusively by bundled reader implementations."""
+    """The command is constructed exclusively by bundled reader implementations.
+
+    ``progress`` receives the worker's progress lines on the calling thread.
+    """
     if not math.isfinite(timeout) or not 0 < timeout <= 120:
         raise ValueError("Worker timeout must be between zero and 120 seconds.")
     if cancelled():
@@ -31,12 +69,22 @@ def run_json_worker(
             list(command),
             stdin=subprocess.DEVNULL,
             stdout=output,
-            stderr=errors,
+            stderr=subprocess.PIPE,
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         )
         deadline = time.monotonic() + timeout
+        latest: list[tuple[str, int, int]] = []
+        shown: tuple[str, int, int] | None = None
+        # Always split: a worker reports progress whether or not a caller displays it.
+        splitter = threading.Thread(
+            target=_split_stderr, args=(process.stderr, errors, latest), daemon=True,
+        )
+        splitter.start()
         try:
             while process.poll() is None:
+                if progress is not None and latest and latest[0] != shown:
+                    shown = latest[0]
+                    progress(*shown)
                 if cancelled():
                     raise ValueError("Source extraction was cancelled.")
                 if time.monotonic() > deadline:
@@ -47,6 +95,7 @@ def run_json_worker(
                 ):
                     raise ValueError("Source worker exceeded its IPC size limit.")
                 time.sleep(0.05)
+            splitter.join(5)
             if os.fstat(output.fileno()).st_size > max_output:
                 raise ValueError("Source worker exceeded its IPC size limit.")
             if process.returncode:
@@ -72,6 +121,7 @@ def run_json_worker(
             if process.poll() is None:
                 process.kill()
             process.wait()
+            splitter.join(5)
 
 
 SUMMARY_CHARACTERS = 300

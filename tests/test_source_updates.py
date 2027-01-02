@@ -742,6 +742,7 @@ def test_desktop_question_repeats_only_its_own_request(monkeypatch):
             assert ask() == [("extract", {
                 **request, "project_id": "a", "confirm_source_changes": "t" * 16,
             })]
+            assert window.extracting  # The second reading shows its progress too.
             # Another project opened while the question was shown, or before it.
             during = lambda: setattr(window, "current_project_id", "b")  # noqa: E731
             assert ask() == [] and len(shown) == 3
