@@ -18,11 +18,11 @@ concurrency:
 jobs:
   python:
     runs-on: windows-latest
-    # The full pytest suite (about 1,500 tests) takes 18-21 minutes on a local Windows
-    # machine. Its step limit allows a slower hosted runner; the job limit adds a cold
+    # The full pytest suite (about 3,300 tests) took 27 to more than 41 minutes on hosted
+    # runners. Its step limit allows a slower one; the job limit adds a cold
     # dependency cache and packaging. A hung test ends sooner through the per-test timeout
     # in tests/conftest.py (default 120 s; the slowest test measured 23 s).
-    timeout-minutes: 75
+    timeout-minutes: 100
     env:
       QT_QPA_PLATFORM: offscreen
       UV_CACHE_DIR: .cache/uv
@@ -49,7 +49,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           uv sync --locked --extra ui --python 3.12
       - name: Ruff, mypy and pytest
-        timeout-minutes: 45
+        timeout-minutes: 70
         run: uv run --locked --extra ui python tools/check.py --python-only
       - name: Check documentation and guide layout
         timeout-minutes: 5
