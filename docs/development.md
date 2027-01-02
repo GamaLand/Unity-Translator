@@ -315,7 +315,10 @@ Unsupported combinations are refused before any request. Default profile seriali
 omits the field for compatibility, and a changed mode needs a matching reviewed pilot. Requested settings do not
 prove server behavior; no model/server starts or downloads automatically.
 The synthetic connection test uses the selected context, output and temperature
-settings. llama.cpp model discovery reads the running per-slot `meta.n_ctx`, never
+settings. Only one runs at a time. The Model page shows its elapsed time, names usual
+causes after 30 seconds (a shared graphics card, unlimited default reasoning) and can
+cancel it, which closes the request; closing or switching projects cancels it too. Its
+result adds the whole request's time, generated tokens and tokens per second. llama.cpp model discovery reads the running per-slot `meta.n_ctx`, never
 the model's training context. Client context settings do not resize server slots;
 server context and parallel-slot configuration must provide the requested budget.
 

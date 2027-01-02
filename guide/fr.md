@@ -33,6 +33,7 @@ source et cible du projet.
    extrayez les textes. L’extraction et l’installation ont des compatibilités distinctes.
 3. **Modèle :** démarrez LM Studio ou llama-server et chargez vous-même le modèle.
    Indiquez l’adresse locale et l’identifiant du modèle, puis testez la connexion.
+   Le test affiche le temps écoulé et la vitesse de réponse, et peut être annulé.
 4. **Glossaire :** ajoutez au besoin des noms à conserver, des termes et des règles de style.
 5. **Traduction :** examinez d’abord un essai représentatif avant la traduction globale.
    Choisissez entre 1 et 36 requêtes parallèles selon le serveur. La réduction de la

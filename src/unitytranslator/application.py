@@ -152,6 +152,7 @@ class ApplicationSession:
         self.extracting = False
         self.extraction_cancelled = threading.Event()
         self.extraction_task: asyncio.Task[Any] | None = None
+        self.connection_test: asyncio.Task[dict[str, Any]] | None = None
         self.preparing = threading.Event()
         self.preparation_cancelled = threading.Event()
         self.shutdown_requested = threading.Event()
@@ -181,6 +182,7 @@ class ApplicationSession:
 
     async def close(self) -> None:
         self.extraction_cancelled.set()
+        await self.stop_connection_test()
         if self.local_review is not None:
             # Completed reviews are already committed; the rest is abandoned.
             self.local_review.cancel()
@@ -704,12 +706,15 @@ class ApplicationSession:
     # The address is validated before the project, as before the registry.
     @command("connection_test", project=False, idle=MODEL_IDLE)
     async def command_connection_test(self, data: ModelPayload) -> dict[str, Any]:
+        """Translate one synthetic text; a cancelled test returns ``{"cancelled": True}``."""
+        if self.connection_test is not None:
+            raise ValueError("A connection test is already running.")
         provider = LocalProvider(
             data["provider"],
             data["address"],
             structured_output=data.get("structured_output", True),
         )
-        return await provider.translate_sample(
+        test = self.connection_test = asyncio.ensure_future(provider.translate_sample(
             data["model"],
             "<b>Welcome {0}</b>\nYou have 3 points.",
             source_language="en",
@@ -722,7 +727,31 @@ class ApplicationSession:
                 if data.get("reasoning_effort", "default") != "default"
                 else {}
             ),
-        )
+        ))
+        try:
+            return await test
+        except asyncio.CancelledError:
+            current = asyncio.current_task()
+            if current is not None and current.cancelling():
+                raise  # This command itself was cancelled, not only its test.
+            return {"cancelled": True}
+        finally:
+            self.connection_test = None
+
+    @command("cancel_connection_test", project=False)
+    async def command_cancel_connection_test(self, data: Mapping[str, Any]) -> bool:
+        return await self.stop_connection_test()
+
+    async def stop_connection_test(self) -> bool:
+        """Cancel a running test; closing its connection also ends the server's generation."""
+        test = self.connection_test
+        if test is None:
+            return False
+        while not test.done():
+            # The network library can swallow a cancellation that meets a new connection.
+            test.cancel()
+            await asyncio.wait({test}, timeout=0.5)
+        return test.cancelled()
 
     @command("policies")
     async def command_policies(self, data: Mapping[str, Any]) -> dict[str, Any]:

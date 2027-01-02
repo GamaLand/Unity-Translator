@@ -32,6 +32,7 @@ destino do projeto.
    O suporte à extração é verificado separadamente do suporte à instalação.
 3. **Modelo:** inicie o LM Studio ou llama-server e carregue o modelo por conta própria.
    Informe o endereço local e o identificador do modelo e teste a conexão.
+   O teste mostra o tempo decorrido e a velocidade da resposta e pode ser cancelado.
 4. **Glossário:** adicione, se desejar, nomes preservados, termos preferidos e regras de estilo.
 5. **Traduzir:** execute e revise primeiro um piloto representativo; depois inicie o lote.
    Escolha de 1 a 36 solicitações paralelas conforme o servidor. Minimizar a janela não

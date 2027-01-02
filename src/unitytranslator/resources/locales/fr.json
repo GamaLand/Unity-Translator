@@ -1652,5 +1652,12 @@
   "Cancel the jobs and extract": "Annuler les tâches et extraire",
   "Keep the jobs": "Conserver les tâches",
   "Extraction not started: the unfinished jobs were kept. Existing records are unchanged.": "Extraction non lancée : les tâches inachevées ont été conservées. Les enregistrements existants sont inchangés.",
-  "Cancelled unfinished jobs: {count}": "Tâches inachevées annulées : {count}"
+  "Cancelled unfinished jobs: {count}": "Tâches inachevées annulées : {count}",
+  "Cancel test": "Annuler le test",
+  "The connection test is running; the model has not finished its answer yet. {p0} s elapsed.": "Le test de connexion est en cours ; le modèle n’a pas encore terminé sa réponse. {p0} s écoulées.",
+  "This is slow for one short text. Another program that uses the graphics card, such as a game or a render, can cause this. You can wait or cancel.": "C’est lent pour un texte court. Un autre programme qui utilise la carte graphique, comme un jeu ou un rendu, peut en être la cause. Vous pouvez attendre ou annuler.",
+  "This test uses the server's default model reasoning, which may be unlimited. The adaptive budget in the advanced settings limits it.": "Ce test utilise le raisonnement par défaut du serveur, qui peut être illimité. Le budget adaptatif des réglages avancés le limite.",
+  "The connection test was cancelled.": "Le test de connexion a été annulé.",
+  "Answer time: {p0} s · {p1} tokens with reasoning · {p2} tokens/s.": "Temps de réponse : {p0} s · {p1} jetons avec raisonnement · {p2} jetons/s.",
+  "A connection test is already running.": "Un test de connexion est déjà en cours."
 }

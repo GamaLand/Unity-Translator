@@ -32,6 +32,8 @@ de origen y destino del proyecto.
    La extracción y la instalación se comprueban por separado.
 3. **Modelo:** inicia LM Studio o llama-server y carga tú mismo el modelo. Introduce la
    dirección local y el identificador del modelo, y prueba la conexión.
+   La prueba muestra el tiempo transcurrido y la velocidad de respuesta, y se puede
+   cancelar.
 4. **Glosario:** añade opcionalmente nombres protegidos, términos preferidos y reglas de estilo.
 5. **Traducir:** realiza y revisa primero una prueba representativa; después inicia el
    trabajo completo. Selecciona de 1 a 36 solicitudes paralelas según la capacidad del

@@ -3,6 +3,7 @@ import os
 import sys
 from importlib.resources import files
 from pathlib import Path
+from time import monotonic
 from typing import Any, cast
 from uuid import uuid4
 
@@ -148,6 +149,8 @@ STATUS = {
 }
 # An unfinished-job question shows this many jobs at once and the full list as details.
 MAX_NAMED_JOBS = 8
+# A connection test that runs longer than this names the usual causes.
+SLOW_TEST_SECONDS = 30
 JOB_STATUS = {
     "queued": tr("Queued"),
     "running": tr("Running"),
@@ -1429,10 +1432,15 @@ class MainWindow(QMainWindow):
         controls = QHBoxLayout()
         listing = QPushButton(tr("List models"))
         listing.clicked.connect(lambda: self.bridge.submit("models", self.model_data()))
-        testing = QPushButton(tr("Synthetic connection / format test"))
-        testing.clicked.connect(lambda: self.bridge.submit("connection_test", self.profile()))
+        self.test_button = QPushButton(tr("Synthetic connection / format test"))
+        self.test_button.clicked.connect(self.start_connection_test)
+        self.cancel_test_button = QPushButton(tr("Cancel test"))
+        self.cancel_test_button.clicked.connect(
+            lambda: self.bridge.submit("cancel_connection_test")
+        )
         controls.addWidget(listing)
-        controls.addWidget(testing)
+        controls.addWidget(self.test_button)
+        controls.addWidget(self.cancel_test_button)
         connection.addLayout(controls)
         self.model_status = QLabel(
             tr(
@@ -1442,7 +1450,17 @@ class MainWindow(QMainWindow):
             )
         )
         self.model_status.setWordWrap(True)
+        # It shows model output and server-supplied names, never markup.
+        self.model_status.setTextFormat(Qt.TextFormat.PlainText)
         connection.addWidget(self.model_status)
+        self.test_status = QLabel()
+        self.test_status.setWordWrap(True)
+        self.test_status.setTextFormat(Qt.TextFormat.PlainText)
+        connection.addWidget(self.test_status)
+        self.test_timer = QTimer(self)
+        self.test_timer.setInterval(1000)
+        self.test_timer.timeout.connect(self.show_connection_test)
+        self.set_testing(False)
         advanced = QGroupBox(tr("Advanced generation settings"))
         advanced.setCheckable(True)
         advanced.setChecked(False)
@@ -2493,6 +2511,54 @@ class MainWindow(QMainWindow):
             data,
         )
         self.statusBar().showMessage(tr("Opening project…"))
+
+    def start_connection_test(self) -> None:
+        profile = self.profile()
+        self.model_status.clear()  # An earlier result must not read as this test's.
+        self.set_testing(True, profile)
+        self.bridge.submit("connection_test", profile)
+
+    def set_testing(self, active: bool, profile: dict[str, Any] | None = None) -> None:
+        """Show that a connection test runs; the server itself reports no progress."""
+        self.test_profile, self.test_started = profile or {}, monotonic()
+        used, offered = self.test_button, self.cancel_test_button
+        if not active:
+            used, offered = offered, used
+        focused = used.hasFocus()
+        self.cancel_test_button.setVisible(active or focused)
+        offered.setEnabled(True)
+        if focused:
+            # Keyboard users stay on the button that replaces the one they pressed.
+            offered.setFocus()
+        self.test_button.setEnabled(not active)
+        self.cancel_test_button.setVisible(active)
+        self.test_status.setVisible(active)
+        if active:
+            self.show_connection_test()
+            self.test_timer.start()
+        else:
+            self.test_timer.stop()
+
+    def show_connection_test(self) -> None:
+        elapsed = int(monotonic() - self.test_started)
+        lines = [tr(
+            "The connection test is running; the model has not finished its answer yet. "
+            "{p0} s elapsed.", p0=f"{elapsed:,}",
+        )]
+        if elapsed >= SLOW_TEST_SECONDS:
+            lines.append(tr(
+                "This is slow for one short text. Another program that uses the graphics "
+                "card, such as a game or a render, can cause this. You can wait or cancel."
+            ))
+            if (
+                self.test_profile.get("provider") == "llama-cpp"
+                and "reasoning_effort" not in self.test_profile
+            ):
+                lines.append(tr(
+                    "This test uses the server's default model reasoning, which may be "
+                    "unlimited. The adaptive budget in the advanced settings limits it."
+                ))
+        self.test_status.setText("\n".join(lines))
 
     def model_data(self) -> dict[str, Any]:
         return {
@@ -3825,6 +3891,8 @@ class MainWindow(QMainWindow):
             # The upgrade is a choice for one extraction; it is never carried over.
             self.upgrade_text_rules.setChecked(False)
             self.set_extracting(False)
+        if command == "connection_test":
+            self.set_testing(False)
         if command in ("create_job", "create_affected_job", "create_page_job"):
             self.set_job_preparing(False)
             self.job_progress.setRange(0, 1)
@@ -3857,6 +3925,8 @@ class MainWindow(QMainWindow):
             self.pilot_profile_token = None
             self.schedule_bulk_readiness()
         message = localize(message)
+        if command == "connection_test":
+            self.model_status.setText(message)
         if command == "font_coverage" and self.font_check_token is not None:
             # A check dropped by a project or text change leaves the cleared label alone.
             self.font_check_token = None

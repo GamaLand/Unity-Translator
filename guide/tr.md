@@ -38,6 +38,7 @@ Arayüz dili, projenin kaynak/hedef dilini değiştirmez.
    Metin çıkarma ve oyuna uygulama desteği ayrı değerlendirilir.
 3. **Model:** LM Studio veya llama-server’ı açıp modeli kendiniz yükleyin. Yerel adresi
    ve model kimliğini girip bağlantıyı test edin. Uygulama sunucuyu/modeli başlatmaz.
+   Test, geçen süreyi ve yanıt hızını gösterir; isterseniz iptal edebilirsiniz.
 4. **Sözlük:** isteğe bağlı korunacak adlar, tercih edilen terimler ve üslup ekleyin.
 5. **Çeviri:** önce temsilî pilotu çalıştırıp inceleyin, sonra toplu işe geçin. Sunucunuza
    göre 1–36 paralel istek seçin. Pencere küçültülünce çeviri sürer. Duraklatma yeni

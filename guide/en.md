@@ -31,6 +31,7 @@ your choice applies when you reopen the app. It does not change the game's trans
    Extraction and game installation have separate support checks.
 3. **Model:** start LM Studio or llama-server and load your model yourself. Enter the
    local server address and model ID, then test the connection. The app does not start them.
+   The test shows its elapsed time and the answer speed, and you can cancel it.
 4. **Glossary:** optionally enter preserved names, preferred terms and category styles.
 5. **Translate:** run and review the representative pilot before starting the bulk job.
    Select 1–36 parallel requests according to server capacity. Minimized translation continues.

@@ -1652,5 +1652,12 @@
   "Cancel the jobs and extract": "İşleri iptal et ve metinleri çıkar",
   "Keep the jobs": "İşleri koru",
   "Extraction not started: the unfinished jobs were kept. Existing records are unchanged.": "Çıkarma başlatılmadı: bitmemiş işler korundu. Mevcut kayıtlar değişmedi.",
-  "Cancelled unfinished jobs: {count}": "İptal edilen bitmemiş iş sayısı: {count}"
+  "Cancelled unfinished jobs: {count}": "İptal edilen bitmemiş iş sayısı: {count}",
+  "Cancel test": "Testi iptal et",
+  "The connection test is running; the model has not finished its answer yet. {p0} s elapsed.": "Bağlantı testi sürüyor; model yanıtını henüz tamamlamadı. Geçen süre: {p0} sn.",
+  "This is slow for one short text. Another program that uses the graphics card, such as a game or a render, can cause this. You can wait or cancel.": "Tek bir kısa metin için bu yavaş. Ekran kartını kullanan başka bir program, örneğin bir oyun veya render, buna yol açabilir. Bekleyebilir veya iptal edebilirsiniz.",
+  "This test uses the server's default model reasoning, which may be unlimited. The adaptive budget in the advanced settings limits it.": "Bu test sunucunun varsayılan muhakeme ayarını kullanıyor; muhakeme sınırsız olabilir. Gelişmiş ayarlardaki uyarlanabilir bütçe bunu sınırlar.",
+  "The connection test was cancelled.": "Bağlantı testi iptal edildi.",
+  "Answer time: {p0} s · {p1} tokens with reasoning · {p2} tokens/s.": "Yanıt süresi: {p0} sn · muhakeme dahil {p1} token · {p2} token/sn.",
+  "A connection test is already running.": "Zaten süren bir bağlantı testi var."
 }

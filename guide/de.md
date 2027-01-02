@@ -33,6 +33,8 @@ Quell- oder Zielsprache des Projekts.
    extrahieren Sie die Texte. Lese- und Installationsunterstützung werden getrennt geprüft.
 3. **Modell:** Starten Sie LM Studio oder llama-server und laden Sie selbst ein Modell.
    Tragen Sie die lokale Adresse und Modell-ID ein und testen Sie die Verbindung.
+   Der Test zeigt die vergangene Zeit und die Antwortgeschwindigkeit und lässt sich
+   abbrechen.
 4. **Glossar:** Ergänzen Sie bei Bedarf geschützte Namen, Fachbegriffe und Stilregeln.
 5. **Übersetzen:** Führen Sie zuerst einen repräsentativen Pilotlauf durch und prüfen
    Sie ihn, bevor Sie den Gesamtauftrag starten. Wählen Sie 1–36 parallele Anfragen

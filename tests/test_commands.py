@@ -41,9 +41,12 @@ LEGACY_COMMANDS = {
     "font_coverage",
     # Added with chunked local review (Q5).
     "local_review_pause",
+    # Added with the visible, cancellable connection test.
+    "cancel_connection_test",
 }
 NO_PROJECT = {
     "cancel_preparation", "cancel_extract", "open", "models", "connection_test", "run_job",
+    "cancel_connection_test",
     "pause", "cancel", "local_review_cancel", "local_review_pause",
 }
 WORK = "work"
