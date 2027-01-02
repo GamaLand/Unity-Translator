@@ -42,6 +42,12 @@ class TranslationController(PageController):
             if result["allowed"]
             else tr("Bulk job unavailable: review the pilot for this profile/sources.")
         )
+        if result["allowed"] and result.get("source_drift"):
+            window.bulk_note.setText(tr(
+                "Bulk job ready: the reviewed pilot still applies. {count} records are new or "
+                "changed since that pilot.",
+                count=str(result["source_drift"]),
+            ))
         if result.get("reason") == "profile_changed":
             fields = set(result.get("different_fields", ()))
             settings = []

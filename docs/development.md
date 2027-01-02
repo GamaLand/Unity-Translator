@@ -133,6 +133,18 @@ without another pilot. Attempt profiles and translation revision metadata record
 the exact versions used. Original job profiles and policy versions remain immutable.
 Policy changes mark affected records for review; existing translations, drafts and
 approvals are preserved and regeneration remains an explicit action.
+
+Small source updates keep a reviewed pilot. Creating a pilot stores the snapshots it
+sampled with the text rules and control markers (`pilot_sources:<job>` setting). While
+those rules and markers are equal and at most one active record in 20 is absent from
+those snapshots or has another source revision, the pilot still matches; the count is
+always taken against the pilot's own snapshots, so updates cannot add up unnoticed, and
+Bulk readiness reports it. A pilot reviewed only after such an update also needs every
+sampled record attempted, because a run skips records that changed meanwhile. Model and generation settings are compared exactly. Pilots
+without that setting, and projects under 20 records, need the exact source fingerprint.
+A prepared job with neighbouring dialogue stays bound to its exact sources: after an
+update it must be cancelled and a new one started, which takes only records without a
+translation. Other jobs resume and skip records whose source changed.
 An interrupted pilot can also be reviewed after cancellation if the complete required
 sample was attempted, at least one result completed, and no requests remain active.
 Its cancelled status, failed/unfinished records, revisions and individual approvals
@@ -553,7 +565,7 @@ continuations and bracketed arguments over several lines are accepted, only the 
 name affects identity, a non-ASCII menu label is counted like an unsupported label
 statement, and shapes that grammar rejects refuse the member with a precise reason.
 Menu say statements before choices retain implicit `nointeract`; say statements
-after choices or mixed with captions reject the set because lexical processing
+after choices or mixed with captions refuse the member because lexical processing
 does not prove the engine's reordered serial allocation. Other suffixes, voice/nvl groups,
 multiline/backtick/raw literals and unsupported text syntax are excluded with counts.
 Custom statement registration refuses the source set. Private-name munging (`__`)
@@ -600,8 +612,31 @@ again. Concurrent in-place rewrites of member data are caught by the probe's
 whole-container hashes before and after reading, not by member reads.
 
 Existing logical source anchors survive new earlier-sorting filenames and new
-disjoint containers. Missing prior members/anchors or another input profile cannot
-silently retire the source set. These changes require no persistence migration.
+disjoint containers. A missing anchor or another input profile cannot silently retire
+the source set. These changes require no persistence migration.
+
+A member that cannot be decoded, tokenized or read by the rules above does not stop the
+others: everything it added is dropped, its bytes and hash stay in the snapshot with the
+reason (`unreadable`), and it is counted and listed in coverage. Limits on the whole
+set, cancellation, custom statement registration and an unverified `_ren.py` contract
+still refuse the set. The engine keeps dialogue IDs unique across files, so later says
+under a label name that the unread member also declares, and says whose ID it writes in
+an `id` clause, are excluded (`ambiguous_after_unreadable_member`). A member that cannot be
+decoded or tokenized and mentions text tag registration leaves every self-closing tag
+unproven; one refused later still gives static evidence.
+
+Such an extraction, or one where members read before are gone, stores nothing until the
+user confirms that exact list. The question names each file and reason and counts all
+active, translated and approved records that would leave the active list, also those in
+other files; its token binds the project, the missing names, the unread names with their
+hashes and those records, so any other state asks again. The command line prints the
+complete question and takes the token in `--confirm-source-changes`. Confirmed records
+leave the active inventory with their history and return with their translations when
+the text can be read again. A member accepted as unread before is asked about again
+only when active records would leave and it changed, is gone or hides the dialogue ID of
+such a record. A project restored from a
+portable file has no stored file list, so its first extraction cannot name missing
+files. Missing templates are still refused.
 
 The same revisions, pilot/queue, approval, portable format 3 and native exporter serve
 both readers. The fixed symbolic-say grammar (`renpy-symbolic-say-v2` for templates

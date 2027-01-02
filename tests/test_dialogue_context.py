@@ -251,7 +251,7 @@ def test_frozen_job_rejects_changed_neighbourhood_on_resume(project_paths):
         store.pause(job)
         store.settle(job)
         ingest(repo, SOURCE.replace('    b "Two', '    call elsewhere\n    b "Two'))
-        with pytest.raises(ValueError, match="context sources changed"):
+        with pytest.raises(ValueError, match="sources changed after this job"):
             store.start(job)
 
 

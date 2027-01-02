@@ -357,7 +357,7 @@ def menu_header(statement: Sequence[Lexeme], text: str) -> tuple[str, bool]:
     if len(statement) < 2 or statement[0].raw != "menu" or statement[-1].raw != ":" or (
         statement[-1].kind != "punctuation"
     ):
-        raise ValueError("Unsupported Ren'Py menu header.")
+        raise SourceMemberError("Unsupported Ren'Py menu header.")
     body = list(statement[1:-1])
     if body and body[-1].kind == "punctuation" and body[-1].raw == ")":
         depth = 0
@@ -370,14 +370,14 @@ def menu_header(statement: Sequence[Lexeme], text: str) -> tuple[str, bool]:
                 if depth == 0:
                     break
         if depth != 0 or body[index].raw != "(":
-            raise ValueError("Unsupported Ren'Py menu header.")
+            raise SourceMemberError("Unsupported Ren'Py menu header.")
         body = body[:index]
     if not body:
         return "", True
     span = text[body[0].start:body[-1].end]
     match = _ENGINE_LABEL.fullmatch(span)
     if match is None or not (match[1] or match[2]):
-        raise ValueError("Unsupported Ren'Py menu header.")
+        raise SourceMemberError("Unsupported Ren'Py menu header.")
     name = (match[1] or "") + ("." + match[2] if match[2] else "")
     return name, _ASCII_LABEL.fullmatch(name) is not None
 
@@ -504,6 +504,8 @@ class ScriptDocument:
     syntax_version: str = SYNTAX_V2
     # renpy-text-v4 registration evidence; the metadata key exists only under v4.
     custom_tag_evidence: dict[str, Any] | None = None
+    # Texts of says excluded only because a skipped member may hold their dialogue ID.
+    unproven_texts: tuple[str, ...] = ()
 
     def snapshot(self, relative: str, source_language: str) -> SourceSnapshot:
         base = self.document.snapshot(relative, source_language)
@@ -526,6 +528,53 @@ class ScriptDocument:
         ), metadata)
 
 
+class SourceMemberError(Diagnostic):
+    """One member's own statements are outside the subset; other members stay readable.
+
+    Cancellation and every limit on the whole set never use it: a resource failure must
+    abort the complete source set instead of passing as one unreadable file.
+    """
+
+
+class UnreadableSourceError(Diagnostic):
+    """No member was readable; the message already names the first one and its reason."""
+
+
+# Label names an unreadable member may declare: every spelling of ``label name`` and
+# ``menu name`` up to its parameters or colon, and of ``call ... from name`` up to the
+# line end. Lookaheads consume nothing, so prose ending in "menu" hides no declaration;
+# a match in a comment or text only excludes more says.
+_NAME_PARTS = (
+    r"(?:([^\W\d]\w*)(?:[\s\\]*\.[\s\\]*([^\W\d]\w*))?|\.[\s\\]*([^\W\d]\w*))"
+)
+_LABEL_NAMES = re.compile(
+    rf"\b(?:label|menu)\b(?=[\s\\]*{_NAME_PARTS}[\s\\]*(?:[:(]|hide\b))"
+    rf"|\bfrom\b(?=[\s\\]*{_NAME_PARTS}[ \t\\]*(?:[^\S \t]|#|\Z))"
+)
+_CLAUSE_IDS = re.compile(r"\bid\b(?=[\s\\]+([^\W\d]\w*))")
+
+
+def _member_statements(
+    member: str, raw: bytes, python_dialect: str | None,
+) -> tuple[str, PythonSourceView | None, dict[int, list[Lexeme]], Counter[str]]:
+    """Decode and tokenize one member; every refusal here belongs to this member alone."""
+    text = raw.decode("utf-8-sig")
+    if "\x00" in text:
+        raise ValueError("NUL characters are outside the source subset.")
+    if len(text.splitlines()) > MAX_PHYSICAL_LINES:
+        raise ValueError("Ren'Py source physical line count limit exceeded.")
+    if any(len(line) > 65536 for line in text.split("\n")):
+        raise ValueError("Ren'Py source physical line limit exceeded.")
+    view = None
+    if member.endswith("_ren.py"):
+        if raw.startswith(b"\xef\xbb\xbf") and python_dialect == PYTHON_BLOCKS_V1:
+            raise ValueError("A BOM in _ren.py requires the verified BOM-aware source dialect.")
+        view = python_source_view(text)
+        text = view.text
+    statements, skipped = lex(text)
+    return text, view, statements, skipped
+
+
 def parse_scripts(
     members: Iterable[tuple[str, bytes]], fingerprint: str, *,
     cancelled: Callable[[], bool] = lambda: False,
@@ -536,6 +585,8 @@ def parse_scripts(
     say_features: str | None = None,
     self_closing_tags: bool = False,
     tag_evidence: dict[str, Any] | None = None,
+    skip_unreadable: bool = False,
+    unreadable: frozenset[str] = frozenset(),
 ) -> ScriptDocument:
     """Read a complete selected container's plain dialogue and explicit string keys.
 
@@ -550,6 +601,14 @@ def parse_scripts(
     every v3 record and native ID. Under v4, literal speakers and say arguments need
     ``say_features`` to name the verified say-feature contracts; ``\\u`` escapes decode
     under v4 alone.
+
+    By default one member outside the subset refuses the whole set. With
+    ``skip_unreadable`` its records are dropped and its entry in ``members`` names the
+    reason under ``unreadable``; ``unreadable`` names members a stored snapshot already
+    left out, which are never read again. The engine keeps dialogue IDs unique across
+    files, so a later say under a label name a skipped member also holds could share an
+    ID base with it, and an ID written in such a member may equal one read elsewhere;
+    these says are excluded and counted.
     """
     v3 = valid_syntax(say_syntax) != SYNTAX_V2
     v4 = say_syntax == SYNTAX_V4
@@ -557,13 +616,55 @@ def parse_scripts(
     standalone: frozenset[str] | None = None
     evidence: dict[str, Any] | None = None
     records: list[TemplateRecord] = []
-    originals = []
+    originals: list[dict[str, Any]] = []
     locations: list[dict[str, Any]] = []
     exclusions: Counter[str] = Counter()
     ids: set[str] = set()
     strings: dict[str, int] = {}
     view: PythonSourceView | None = None
     suspects: dict[tuple[object, ...], str] = {}
+    added_ids: list[str] = []
+    added_suspects: list[tuple[object, ...]] = []
+    first_refusal: tuple[str, ValueError] | None = None
+    # ID prefixes skipped members may hold, and the local suffixes they may add to them.
+    hidden_labels: set[str] = set()
+    hidden_locals: set[str] = set()
+    # Explicit ``id`` clauses of skipped members and of says excluded because of them.
+    hidden_ids: set[str] = set()
+    unproven: list[str] = []
+
+    def hides_identity(*labels: str) -> bool:
+        """Whether a skipped member may already hold a dialogue ID under these labels."""
+        return any(name in hidden_labels or bool(hidden_locals) and any(
+            char == "_" and name[index:] in hidden_locals and name[:index] in hidden_labels
+            for index, char in enumerate(name)
+        ) for name in (label.replace(".", "_") for label in labels) if name)
+
+    def conceal(text: str, explicit_id: str, *labels: str) -> None:
+        """Exclude one say; later serials under its labels are unknown from here on."""
+        exclusions["ambiguous_after_unreadable_member"] += 1
+        unproven.append(text)
+        hidden_labels.update(label.replace(".", "_") for label in labels if label)
+        if explicit_id:
+            hidden_ids.add(explicit_id)
+
+    def leave_out(raw: bytes, reason: str) -> None:
+        originals[-1]["unreadable"] = reason[:500]
+        exclusions["unreadable_source_member"] += 1
+        text = raw.decode("utf-8-sig", errors="replace")
+        for groups in _LABEL_NAMES.findall(text):
+            for name, part, local in (groups[:3], groups[3:]):
+                if name:
+                    hidden_labels.update((name, name + "_" + part if part else name))
+                elif local:
+                    hidden_locals.add("_" + local)
+        hidden_ids.update(_CLAUSE_IDS.findall(text))
+
+    def hold(*identifiers: str) -> None:
+        for identifier in identifiers:
+            if identifier and identifier not in ids:
+                ids.add(identifier)
+                added_ids.append(identifier)
 
     def add(
         kind: str, block: str, speaker: str, value: str, token: Lexeme, member: str,
@@ -617,47 +718,9 @@ def parse_scripts(
                 ordered, python_dialect=python_dialect, cancelled=cancelled,
             )
         standalone = evidence_names(evidence)
-    count, total, lexical_total, previous = 0, 0, 0, ""
-    for member, raw in ordered:
-        if cancelled():
-            raise ValueError("Source extraction was cancelled.")
-        count += 1
-        total += len(raw)
-        if count > MAX_FILES or total > MAX_TOTAL_BYTES:
-            raise ValueError("Ren'Py source container bounds exceeded.")
-        order = source_order(member)
-        if order <= previous:
-            raise ValueError("Ren'Py source inventory is duplicate or out of order.")
-        previous = order
-        if len(raw) > MAX_FILE_BYTES:
-            raise ValueError("Ren'Py source member size limit exceeded.")
-        if b"register_statement" in raw:
-            raise ValueError(
-                "Custom Ren'Py statements require a separately verified source profile."
-            )
-        text = raw.decode("utf-8-sig")
-        if "\x00" in text:
-            raise ValueError("NUL characters are outside the source subset.")
-        if len(text.splitlines()) > MAX_PHYSICAL_LINES:
-            raise ValueError("Ren'Py source physical line count limit exceeded.")
-        if any(len(line) > 65536 for line in text.split("\n")):
-            raise ValueError("Ren'Py source physical line limit exceeded.")
-        originals.append({"name": member, "sha256": sha256(raw).hexdigest(),
-                          "raw_base64": base64.b64encode(raw).decode("ascii")})
-        view = None
-        if member.endswith("_ren.py"):
-            if python_dialect not in (PYTHON_BLOCKS_V1, PYTHON_BLOCKS_V2):
-                raise ValueError("The _ren.py source conversion contract has not been verified.")
-            if raw.startswith(b"\xef\xbb\xbf") and python_dialect == PYTHON_BLOCKS_V1:
-                raise ValueError("A BOM in _ren.py requires the verified BOM-aware source dialect.")
-            view = python_source_view(text)
-            text = view.text
-            exclusions["renpy_python_ignored_lines"] += view.ignored_lines
-            originals[-1]["source_dialect"] = python_dialect
-        statements, skipped = lex(text)
-        lexical_total += sum(len(statement) for statement in statements.values())
-        if lexical_total > MAX_TOTAL_LEXEMES:
-            raise ValueError("Ren'Py source total lexical token limit exceeded.")
+    def read_member(
+        member: str, text: str, statements: dict[int, list[Lexeme]], skipped: Counter[str],
+    ) -> None:
         if v3:
             # Opaque literals are classified by scope below, once per lexeme.
             skipped.pop("multiline_or_backtick_literal", None)
@@ -704,7 +767,7 @@ def parse_scripts(
             base: str, reserved: set[str] = preexisting, allocated: dict[str, int] = serials,
         ) -> str:
             if len(base) > MAX_NATIVE_IDENTIFIER:
-                raise ValueError("Ren'Py native identifier size limit exceeded.")
+                raise SourceMemberError("Ren'Py native identifier size limit exceeded.")
             serial = allocated.get(base, 0)
             candidate = base if serial == 0 else base + "_" + str(serial)
             while candidate in ids or candidate in reserved:
@@ -918,7 +981,10 @@ def parse_scripts(
                     return
                 if key[0]:
                     for candidate in _say_candidates(token.raw, v4):
-                        suspects.setdefault((*key, candidate), where)
+                        entry = (*key, candidate)
+                        if entry not in suspects:
+                            suspects[entry] = where
+                            added_suspects.append(entry)
 
             if head == "extend":
                 exclusions["extend_say"] += 1
@@ -946,9 +1012,9 @@ def parse_scripts(
                     nointeract=extend_nointeract or (direct_menu_item and True),
                 )
                 extend_digest = extend_base.rsplit("_", 1)[-1]
-                ids.add(unique(extend_base))
+                hold(unique(extend_base))
                 if alternate:
-                    ids.add(unique(alternate.replace(".", "_") + "_" + extend_digest))
+                    hold(unique(alternate.replace(".", "_") + "_" + extend_digest))
                 continue
             if v3 and literal_index == 1 and statement[0].raw == "r" and (
                 statement[0].end == literal_token.start
@@ -1059,7 +1125,9 @@ def parse_scripts(
                     menus[-1].choice_seen = True
                 else:
                     if menus[-1].say_seen:
-                        raise ValueError("Menu captions and say statements cannot be mixed.")
+                        raise SourceMemberError(
+                            "Menu captions and say statements cannot be mixed."
+                        )
                     menus[-1].caption_seen = True
                 add("string", "strings", "", value, literal, member)
             elif direct_menu_item and not speaker:
@@ -1072,7 +1140,7 @@ def parse_scripts(
             ):
                 # The engine moves a menu's say before its choices. Defer lexical
                 # layouts requiring reordered serial allocation rather than guess IDs.
-                raise ValueError(
+                raise SourceMemberError(
                     "Menu say ordering requires separately verified native-ID mapping."
                 )
             elif tail or not label or pending_translatable or (
@@ -1085,6 +1153,10 @@ def parse_scripts(
                     # Voice/nvl groups hash the whole group's code, so their base cannot
                     # equal a plain say's base; only suffix exclusions stay suspects.
                     suspect()
+            elif hides_identity(label, alternate):
+                conceal(value, explicit_id, label, alternate)
+                if direct_menu_item:
+                    menus[-1].say_seen = True
             else:
                 where = suspects.get((*say_key, _squash(value)))
                 if where is not None and (v4 or standalone is not None):
@@ -1099,7 +1171,7 @@ def parse_scripts(
                         pending_translatable = False
                         continue
                 if where is not None:
-                    raise Diagnostic(
+                    raise SourceMemberError(
                         "An excluded say statement at {p0} may share the native "
                         "dialogue ID base of a later statement; serials are ambiguous.", p0=where,
                     )
@@ -1119,15 +1191,102 @@ def parse_scripts(
                 elif explicit_id:
                     alternate_id = base
                 block = explicit_id or base
+                if not hidden_ids.isdisjoint((base, alternate_id, block)):
+                    conceal(value, explicit_id, label, alternate)
+                    pending_translatable = False
+                    continue
                 if len(block) > MAX_NATIVE_IDENTIFIER:
-                    raise ValueError("Ren'Py native identifier size limit exceeded.")
+                    raise SourceMemberError("Ren'Py native identifier size limit exceeded.")
                 if block in ids:
-                    raise ValueError("Ambiguous native Ren'Py dialogue identifier.")
-                ids.add(block)
-                if alternate_id:
-                    ids.add(alternate_id)
+                    raise SourceMemberError("Ambiguous native Ren'Py dialogue identifier.")
+                hold(block, alternate_id)
                 add("dialogue", block, speaker, value, literal, member, shape)
             pending_translatable = False
+
+    count, total, lexical_total, previous = 0, 0, 0, ""
+    for member, raw in ordered:
+        if cancelled():
+            raise ValueError("Source extraction was cancelled.")
+        count += 1
+        total += len(raw)
+        if count > MAX_FILES or total > MAX_TOTAL_BYTES:
+            raise ValueError("Ren'Py source container bounds exceeded.")
+        order = source_order(member)
+        if order <= previous:
+            raise ValueError("Ren'Py source inventory is duplicate or out of order.")
+        previous = order
+        if len(raw) > MAX_FILE_BYTES:
+            raise ValueError("Ren'Py source member size limit exceeded.")
+        if b"register_statement" in raw:
+            raise ValueError(
+                "Custom Ren'Py statements require a separately verified source profile."
+            )
+        if member.endswith("_ren.py") and python_dialect not in (
+            PYTHON_BLOCKS_V1, PYTHON_BLOCKS_V2,
+        ):
+            raise ValueError("The _ren.py source conversion contract has not been verified.")
+        originals.append({"name": member, "sha256": sha256(raw).hexdigest(),
+                          "raw_base64": base64.b64encode(raw).decode("ascii")})
+        if member.endswith("_ren.py"):
+            originals[-1]["source_dialect"] = python_dialect
+        if member in unreadable:
+            leave_out(raw, "")
+            continue
+        kept_records, kept_locations = len(records), len(locations)
+        kept_exclusions, kept_unproven = exclusions.copy(), len(unproven)
+        added_ids.clear()
+        added_suspects.clear()
+        refusal: ValueError | None = None
+        try:
+            text, view, statements, skipped = _member_statements(member, raw, python_dialect)
+        except ValueError as exc:
+            refusal = exc
+        else:
+            lexical_total += sum(len(statement) for statement in statements.values())
+            if lexical_total > MAX_TOTAL_LEXEMES:
+                raise ValueError("Ren'Py source total lexical token limit exceeded.")
+            if view is not None:
+                exclusions["renpy_python_ignored_lines"] += view.ignored_lines
+            try:
+                read_member(member, text, statements, skipped)
+            except SourceMemberError as exc:
+                refusal = exc
+        if refusal is None:
+            continue
+        if not skip_unreadable:
+            raise refusal
+        if first_refusal is None:
+            first_refusal = (member, refusal)
+        # Drop everything this member added; the members read before it are unchanged.
+        del records[kept_records:], locations[kept_locations:], unproven[kept_unproven:]
+        exclusions.clear()
+        exclusions.update(kept_exclusions)
+        for value in [key for key, index in strings.items() if index >= kept_records]:
+            del strings[value]
+        ids.difference_update(added_ids)
+        for key in added_suspects:
+            del suspects[key]
+        leave_out(raw, str(refusal))
+    shadowed = {
+        index for index, record in enumerate(records)
+        if record.kind == "dialogue" and record.block in hidden_ids
+    }
+    if shadowed:
+        # A member skipped later writes the same ID, which the reader calls ambiguous.
+        exclusions["ambiguous_after_unreadable_member"] += len(shadowed)
+        unproven.extend(records[index].source for index in sorted(shadowed))
+        kept = [index for index in range(len(records)) if index not in shadowed]
+        position = {index: new for new, index in enumerate(kept)}
+        records = [records[index] for index in kept]
+        locations = [
+            {**location, "record": position[location["record"]]}
+            for location in locations if location["record"] in position
+        ]
+    if not records and first_refusal is not None:
+        # Nothing else is readable: report the first member's own reason.
+        raise UnreadableSourceError(
+            "Source member {p0}: {p1}", p0=first_refusal[0], p1=first_refusal[1],
+        ) from first_refusal[1]
     if not records:
         raise ValueError("No supported translatable source statements were found.")
     # A data-only normalized intermediate; retained originals are the source authority.
@@ -1139,5 +1298,5 @@ def parse_scripts(
     )
     return ScriptDocument(
         document, fingerprint, tuple(originals), tuple(locations), dict(exclusions),
-        say_syntax, evidence,
+        say_syntax, evidence, tuple(sorted(set(unproven))),
     )

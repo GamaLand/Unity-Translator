@@ -3,6 +3,7 @@
 import asyncio
 import json
 import random
+import sqlite3
 from bisect import bisect_left, bisect_right
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field, replace
@@ -32,6 +33,11 @@ from unitytranslator.translation_memory import (
 )
 
 MAX_PARALLEL_REQUESTS = 36
+# A reviewed pilot survives source updates touching at most one record in this many.
+PILOT_DRIFT_SHARE = 20
+PILOT_SOURCES = "pilot_sources:"
+# Outcome of a queued record whose source changed or left before its request.
+SKIPPED_SOURCE = "source_changed"
 MAX_ATTEMPTS = 3
 # Server outages are not the record's fault: they keep their attempt history but refund the
 # attempt budget. Consecutive outages spanning several records pause the job; a record that
@@ -210,6 +216,7 @@ class ProgressTracker:
 class JobStore:
     def __init__(self, repository: ProjectRepository):
         self.repository = repository
+        self._drift_cache: dict[str, tuple[int, int]] | None = None
 
     def fingerprint(
         self, profile: GenerationProfile | None = None, *,
@@ -248,6 +255,80 @@ class JobStore:
             digest.update(profile.dialogue_context.encode())
             digest.update(DialogueContextStore(self.repository).fingerprint().encode())
         return digest.hexdigest()
+
+    def _source_policy(self, control_markers: bool | str = True) -> dict[str, Any]:
+        """The rules and markers a pilot ran with; neither may drift."""
+        return {
+            "format_rules": sorted({
+                json.loads(row[0]).get("format_rules") or "" for row in self.repository.db.execute(
+                    "SELECT descriptor_json FROM source_descriptors WHERE active=1"
+                )
+            }),
+            "control_markers": (
+                control_markers if isinstance(control_markers, str)
+                else self.repository.control_marker_version() if control_markers else None
+            ),
+        }
+
+    def _bind_pilot_sources(self, db: sqlite3.Connection, job_id: str) -> None:
+        """Record the snapshots a pilot sampled, so a later drift can be counted."""
+        snapshots = [row[0] for row in db.execute(
+            "SELECT DISTINCT (SELECT ss.id FROM source_snapshots ss JOIN snapshot_sources s "
+            "ON s.snapshot_id=ss.id WHERE s.source_id=d.id "
+            "ORDER BY ss.created_at DESC,ss.rowid DESC LIMIT 1) "
+            "FROM source_descriptors d WHERE d.active=1"
+        ) if row[0] is not None]
+        db.execute(
+            "INSERT INTO project_settings(key,value) VALUES(?,?)",
+            (PILOT_SOURCES + job_id, canonical({
+                "version": 1, "snapshots": sorted(snapshots), **self._source_policy(),
+            })),
+        )
+
+    def source_drift(
+        self, job: dict[str, Any], fingerprint: str, *, control_markers: bool | str = True,
+    ) -> int | None:
+        """Records added or changed since a pilot, or None when it no longer applies.
+
+        A game update usually changes a few records. A pilot stays valid while at most
+        1/PILOT_DRIFT_SHARE of the current records differ from the snapshots it sampled and
+        the text rules and control markers are the same; model and generation settings are
+        compared by the caller. Projects too small for that share, and pilots recorded
+        before this rule, need the exact source identity.
+        """
+        if job["source_fingerprint"] == fingerprint:
+            return 0
+        row = self.repository.db.execute(
+            "SELECT value FROM project_settings WHERE key=?", (PILOT_SOURCES + job["id"],)
+        ).fetchone()
+        if row is None:
+            return None
+        bound = json.loads(row[0])
+        policy = self._source_policy(control_markers)
+        if bound.get("version") != 1 or any(bound.get(k) != v for k, v in policy.items()):
+            return None
+        total, changed = self._drift_counts(canonical(bound["snapshots"]))
+        allowed = total // PILOT_DRIFT_SHARE
+        return changed if allowed and changed <= allowed else None
+
+    def _drift_counts(self, snapshots: str) -> tuple[int, int]:
+        """Active records, and how many of them the given snapshots do not hold as they are."""
+        known = self._drift_cache
+        if known is not None and snapshots in known:
+            return known[snapshots]
+        total = int(self.repository.db.execute(
+            "SELECT count(*) FROM text_units WHERE active=1"
+        ).fetchone()[0])
+        # Walk each snapshot once; probing all of them per record is slow for templates.
+        same = int(self.repository.db.execute(
+            "SELECT count(DISTINCT s.unit_id) FROM json_each(?) j "
+            "CROSS JOIN snapshot_units s ON s.snapshot_id=j.value "
+            "CROSS JOIN text_units u ON u.unit_id=s.unit_id "
+            "WHERE u.active=1 AND u.source_revision=s.source_revision", (snapshots,),
+        ).fetchone()[0])
+        if known is not None:
+            known[snapshots] = (total, total - same)
+        return total, total - same
 
     def create(
         self,
@@ -335,6 +416,8 @@ class JobStore:
                 "VALUES(?,?,'queued',?,?,?,?)",
                 (identifier, kind, encoded, fingerprint, now(), now()),
             )
+            if kind == "pilot":
+                self._bind_pilot_sources(db, identifier)
             if profile.dialogue_context != "none":
                 contexts = DialogueContextStore(self.repository)
                 contexts.bind(identifier)
@@ -359,18 +442,40 @@ class JobStore:
             self.repository.check_cancelled()
         return identifier
 
-    def pilot_reviewed(self, profile: GenerationProfile, fingerprint: str | None = None) -> bool:
+    def _reviewed_pilots(self) -> list[dict[str, Any]]:
+        return [dict(row) for row in self.repository.db.execute(
+            "SELECT * FROM jobs WHERE kind='pilot' AND report_seen=1 "
+            "AND status IN ('completed','completed_with_errors','cancelled') "
+            "ORDER BY created_at DESC,rowid DESC",
+        )]
+
+    def _pilot_drift(
+        self, profile: GenerationProfile, fingerprint: str, *,
+        control_markers: bool | str = True,
+    ) -> int | None:
+        """The smallest source drift of a reviewed pilot with these settings, if any."""
         expected = replace(profile, glossary_version=None, style_version=None)
-        return any(
-            replace(GenerationProfile(**json.loads(row[0])),
-                    glossary_version=None, style_version=None) == expected
-            for row in self.repository.db.execute(
-                "SELECT profile_json FROM jobs WHERE kind='pilot' "
-                "AND status IN ('completed','completed_with_errors','cancelled') "
-                "AND report_seen=1 AND source_fingerprint=?",
-                (fingerprint or self.fingerprint(profile),),
-            )
-        )
+        matching = [job for job in self._reviewed_pilots() if replace(
+            GenerationProfile(**json.loads(job["profile_json"])),
+            glossary_version=None, style_version=None,
+        ) == expected]
+        if any(job["source_fingerprint"] == fingerprint for job in matching):
+            return 0
+        drifts = [
+            drift for job in matching
+            if (drift := self.source_drift(
+                job, fingerprint, control_markers=control_markers,
+            )) is not None
+        ]
+        return min(drifts) if drifts else None
+
+    def pilot_reviewed(
+        self, profile: GenerationProfile, fingerprint: str | None = None, *,
+        control_markers: bool | str = True,
+    ) -> bool:
+        return self._pilot_drift(
+            profile, fingerprint or self.fingerprint(profile), control_markers=control_markers,
+        ) is not None
 
     def create_review_job(
         self, records: list[dict[str, Any]], profile: GenerationProfile,
@@ -403,24 +508,30 @@ class JobStore:
             )
 
     def reviewed_pilot(self) -> dict[str, Any] | None:
-        fingerprints = {}
-        rows = self.repository.db.execute(
-            "SELECT * FROM jobs WHERE kind='pilot' AND report_seen=1 "
-            "AND status IN ('completed','completed_with_errors','cancelled') "
-            "ORDER BY created_at DESC,rowid DESC",
-        )
-        for row in rows:
+        fingerprints: dict[str, str] = {}
+        for row in self._reviewed_pilots():
             saved = GenerationProfile(**json.loads(row["profile_json"]))
             if saved.dialogue_context not in fingerprints:
                 fingerprints[saved.dialogue_context] = self.fingerprint(saved)
-            if row["source_fingerprint"] == fingerprints[saved.dialogue_context]:
-                return dict(row)
+            if self.source_drift(row, fingerprints[saved.dialogue_context]) is not None:
+                return row
         return None
 
     def bulk_readiness(self, profile: GenerationProfile) -> dict[str, Any]:
-        if self.pilot_reviewed(profile):
+        """Whether a reviewed pilot covers these settings and sources, or why not."""
+        # Several pilots usually share their snapshots; count each set once per call.
+        self._drift_cache = {}
+        try:
+            return self._bulk_readiness(profile)
+        finally:
+            self._drift_cache = None
+
+    def _bulk_readiness(self, profile: GenerationProfile) -> dict[str, Any]:
+        drift = self._pilot_drift(profile, self.fingerprint(profile))
+        if drift is not None:
+            # A non-zero count tells the user how much text the pilot did not cover.
             return {"allowed": True, "reason": None, "pilot_job_id": None,
-                    "different_fields": []}
+                    "different_fields": [], "source_drift": drift}
         pilot = self.reviewed_pilot()
         if pilot is not None:
             previous = GenerationProfile(**json.loads(pilot["profile_json"])).to_dict()
@@ -451,7 +562,10 @@ class JobStore:
             ) if str(row[0]).split(":", 1)[1] != current
         ]
         return any(
-            self.pilot_reviewed(profile, self.fingerprint(profile, control_markers=version))
+            self.pilot_reviewed(
+                profile, self.fingerprint(profile, control_markers=version),
+                control_markers=version,
+            )
             for version in others
         )
 
@@ -576,17 +690,25 @@ class JobStore:
             "completed", "completed_with_errors", "cancelled",
         ):
             return "unfinished"
-        if job["source_fingerprint"] != self.fingerprint(
-            GenerationProfile(**json.loads(job["profile_json"])),
-        ):
+        fingerprint = self.fingerprint(GenerationProfile(**json.loads(job["profile_json"])))
+        drift = self.source_drift(job, fingerprint)
+        if drift is None:
             return "source_changed"
         count = self.repository.db.execute(
             "SELECT count(*) FROM job_items WHERE job_id=?", (job_id,)
         ).fetchone()[0]
-        required = min(200, self.repository.count())
+        # Records added since the pilot were not there to sample.
+        required = min(200, self.repository.count() - drift)
         if count < required:
             return "sample"
-        if job["status"] == "cancelled":
+        if job["status"] == "cancelled" or not job["report_seen"] and (
+            # An update before the review may have skipped sampled records unseen, also
+            # when the earlier sources have returned since.
+            job["source_fingerprint"] != fingerprint or self.repository.db.execute(
+                "SELECT 1 FROM job_items WHERE job_id=? AND error_code=? LIMIT 1",
+                (job_id, SKIPPED_SOURCE),
+            ).fetchone() is not None
+        ):
             attempted, completed, active = self.repository.db.execute(
                 "SELECT coalesce(sum(attempts>0 OR EXISTS(SELECT 1 FROM translation_runs r "
                 "WHERE r.job_id=job_items.job_id AND r.unit_id=job_items.unit_id "
@@ -623,7 +745,10 @@ class JobStore:
     def start(self, job_id: str) -> GenerationProfile:
         job = self.job(job_id)
         if not DialogueContextStore(self.repository).current(job_id):
-            raise ValueError("Dialogue context sources changed; prepare a new job and pilot.")
+            raise ValueError(
+                "The sources changed after this job was prepared. Cancel it and start a new "
+                "one; finished translations are kept."
+            )
         if job["status"] not in ("queued", "paused") or job["cancel_requested"]:
             raise ValueError("This job cannot be started; check its status.")
         with self.repository.transaction() as db:
@@ -740,10 +865,12 @@ class JobStore:
                 or item["version"] != item["work_version"]
             ):
                 status = "failed" if item["attempts"] >= 3 else "skipped"
+                moved = not item["active"] or item["current_source"] != item["source_revision"]
                 db.execute(
-                    "UPDATE job_items SET status=?,error_code='stale_or_exhausted' "
+                    "UPDATE job_items SET status=?,error_code=? "
                     "WHERE job_id=? AND unit_id=?",
-                    (status, job_id, item["unit_id"]),
+                    (status, SKIPPED_SOURCE if moved else "stale_or_exhausted", job_id,
+                     item["unit_id"]),
                 )
                 skipped.append(item["unit_id"])
                 continue

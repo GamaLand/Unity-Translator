@@ -56,7 +56,7 @@ def result_from_report(report: dict[str, Any], *, replace_source_set: bool = Fal
     return ReaderResult(
         tuple(snapshots),
         True,
-        {k: v for k, v in report.items() if k not in ("units", "payloads")},
+        {k: v for k, v in report.items() if k not in ("units", "payloads", "unproven_texts")},
         replace_source_set,
     )
 

@@ -386,6 +386,8 @@
     "İçe aktarılmış arşiv onay ilişkisi geçersiz.": "Invalid imported archive approval relationship.",
     "İş bulunamadı.": "Job not found.",
     "İş claim'i geçersiz veya deneme bütçesi tükendi.": "The job claim is invalid or the attempt budget is exhausted.",
-    "İş türü/kayıt seçimi geçersiz.": "Invalid job type or record selection."
+    "İş türü/kayıt seçimi geçersiz.": "Invalid job type or record selection.",
+    "Dialogue context sources changed; prepare a new job and pilot.": "The sources changed after this job was prepared. Cancel it and start a new one; finished translations are kept.",
+    "Previously active Ren'Py original-source members are missing.": "Extraction not saved: script files are missing or cannot be read. Existing records are unchanged."
   }
 }

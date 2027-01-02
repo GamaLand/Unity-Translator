@@ -134,6 +134,9 @@ class ExtractPayload(TypedDict, total=False):
     source: Required[str]
     engine: str
     format_rules: str
+    # Both repeat a returned ``source_changes`` question; the token is bound to the project.
+    confirm_source_changes: str
+    project_id: str
 
 
 class ModelPayload(TypedDict, total=False):

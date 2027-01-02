@@ -25,6 +25,7 @@ from unitytranslator.renpy_scripts import (
     MAX_TOTAL_BYTES,
     PARSER_VERSION,
     SOURCE_NAMESPACE,
+    UnreadableSourceError,
     parse_scripts,
 )
 from unitytranslator.source_contracts import validate_relative_source
@@ -240,7 +241,11 @@ def probe(
             python_dialect=dialect["python_source"], custom_tags=custom_tags,
             say_syntax=say_syntax, say_features=dialect.get("say_features"),
             self_closing_tags=self_closing_tags, tag_evidence=evidence,
+            # The report names every member left out; activating it needs a user decision.
+            skip_unreadable=True,
         )
+    except UnreadableSourceError:
+        raise
     except ValueError as exc:
         raise Diagnostic("Source member {p0}: {p1}", p0=current_member, p1=exc) from exc
     mixed = len(archive_sources) > 1 or bool(archive_sources and loose)
@@ -272,9 +277,12 @@ def probe(
         "units": [asdict(unit) for unit in snapshot.units], "payloads": [snapshot.metadata],
         "coverage": [{"path": name, "kind": (
             "renpy_python_source" if name.endswith("_ren.py") else "original_script"
-        ), "sha256": member["sha256"]}
+        ), "sha256": member["sha256"],
+            **({"excluded_reason": member["unreadable"]} if "unreadable" in member else {})}
                      for name, member in ((m["name"], m) for m in document.members)],
         "exclusion_counts": document.exclusions,
+        # Lets the source-change decision blame a left-out file; never stored.
+        **({"unproven_texts": list(document.unproven_texts)} if document.unproven_texts else {}),
         "paired_source_evidence": pairs,
         "source_resolution": "disjoint-basename-union-v1" if mixed else "single-source-scope-v1",
         "outside_scope": [

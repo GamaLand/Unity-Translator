@@ -47,6 +47,8 @@ def script_runs(
     runs: list[list[int]] = []
     for member in document.members:
         _check(cancelled)
+        if "unreadable" in member:
+            continue  # Left out of the reading: it holds no record and proves no order.
         original = base64.b64decode(member["raw_base64"], validate=True).decode("utf-8-sig")
         converted = member["name"].endswith("_ren.py")
         text = python_source_view(original).text if converted else original
@@ -177,6 +179,8 @@ def snapshot_windows(
             cancelled=cancelled, custom_tags=reads_custom_tags(source.format_rules),
             say_syntax=syntax, say_features=dialect.get("say_features"),
             self_closing_tags=reads_self_closing_tags(source.format_rules),
+            # Members the extraction left out stay out, even if this reader could read them.
+            unreadable=frozenset(m["name"] for m in members if "unreadable" in m),
         )
         rebuilt = document.snapshot(source.source_file, source.source_language)
         runs = script_runs(document, cancelled=cancelled)

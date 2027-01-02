@@ -6,6 +6,7 @@ import sys
 from collections import Counter
 from collections.abc import Callable
 from datetime import UTC, datetime
+from hashlib import sha256
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
@@ -15,7 +16,7 @@ from unitytranslator.diagnostics import Diagnostic
 from unitytranslator.engines import engine_evidence, renpy_inputs
 from unitytranslator.filesystem import ProjectPaths, checked_path, hash_file
 from unitytranslator.profiles import match_profile
-from unitytranslator.repository import ProjectRepository
+from unitytranslator.repository import ProjectRepository, canonical
 
 
 def scan(paths: ProjectPaths, *, engine: str = "auto") -> dict[str, Any]:
@@ -275,8 +276,13 @@ def save_report(paths: ProjectPaths, kind: str, report: dict[str, Any]) -> Path:
     return paths.write_json(f"snapshots/{kind}-{uuid4().hex}.json", report)
 
 
-def validate_source_selection(repository: ProjectRepository, report: dict[str, Any]) -> None:
-    """Missing Ren'Py templates require a separate decision, never silent retirement."""
+def validate_source_selection(
+    repository: ProjectRepository, report: dict[str, Any], *, confirmed: str | None = None,
+) -> None:
+    """Missing Ren'Py sources require a separate decision, never silent retirement.
+
+    ``confirmed`` is the token of the exact ``source_changes`` list the user accepted.
+    """
     if report.get("adapter_id") not in ("renpy-templates", "renpy-scripts"):
         return
     profiles = {source["profile_id"] for source in report["source_descriptors"]}
@@ -299,25 +305,109 @@ def validate_source_selection(repository: ProjectRepository, report: dict[str, A
         raise Diagnostic(
             "Previously active Ren'Py templates are missing: {p0}", p0=", ".join(sorted(missing))
         )
-    if report["adapter_id"] == "renpy-scripts":
-        payloads = {payload["logical_id"]: payload for payload in report["payloads"]}
-        for logical in existing & incoming:
-            previous = repository.db.execute(
-                "SELECT ss.metadata_json FROM snapshot_sources s "
-                "JOIN source_snapshots ss ON ss.id=s.snapshot_id WHERE s.source_id=? "
-                "ORDER BY ss.created_at DESC,ss.rowid DESC LIMIT 1", (logical,),
-            ).fetchone()
-            if previous is None:
-                continue
-            old = {member["name"] for member in json.loads(previous[0]).get("original_members", ())}
-            new = {member["name"] for member in payloads[logical]["original_members"]}
-            if old - new:
-                raise ValueError("Previously active Ren'Py original-source members are missing.")
+    changes = source_changes(repository, report)
+    if changes is not None and changes["token"] != confirmed:
+        raise SourceChangesUnconfirmed(changes=changes)
+
+
+MAX_NAMED_CHANGES = 5
+
+
+class SourceChangesUnconfirmed(Diagnostic):
+    """Script files vanished or cannot be read; ``changes`` is what a user must confirm."""
+
+    def __init__(self, changes: dict[str, Any]) -> None:
+        names = [f"{item['name']} ({item['reason']})" for item in changes["unreadable"]] + [
+            name + " (missing)" for name in changes["missing"]
+        ]
+        if len(names) > MAX_NAMED_CHANGES:
+            # ``changes`` keeps the full list; the message must not be cut silently.
+            names[MAX_NAMED_CHANGES:] = [f"and {len(names) - MAX_NAMED_CHANGES} more"]
+        super().__init__(
+            "Source files are missing or cannot be read, so nothing was changed: {p0}. "
+            "To continue without them, confirm this exact list with {p1}.",
+            p0="; ".join(names), p1=changes["token"],
+        )
+        self.changes = changes
+
+
+def source_changes(
+    repository: ProjectRepository, report: dict[str, Any],
+) -> dict[str, Any] | None:
+    """Script files a new reading would drop that the user has not accepted before.
+
+    A file is listed when the last extraction read it and it is gone, or when it cannot be
+    read and the last extraction did not already leave it out. An already left-out file is
+    listed again only when active records would leave and it changed, is gone or hides the
+    dialogue ID of such a record: its text decides which IDs and text tags of other files
+    are unproven. ``records`` counts every active record this extraction would take off
+    the active list; history and translations stay.
+    """
+    if report.get("adapter_id") != "renpy-scripts":
+        return None
+    missing: set[str] = set()
+    unreadable: dict[str, dict[str, Any]] = {}
+    leaving: set[str] = set()
+    for payload in report["payloads"]:
+        previous = repository.db.execute(
+            "SELECT ss.metadata_json FROM snapshot_sources s "
+            "JOIN source_snapshots ss ON ss.id=s.snapshot_id "
+            "JOIN source_descriptors d ON d.id=s.source_id "
+            "WHERE s.source_id=? AND d.active=1 "
+            "ORDER BY ss.created_at DESC,ss.rowid DESC LIMIT 1", (payload["logical_id"],),
+        ).fetchone()
+        # A project restored from a portable file has no stored file list to compare.
+        members = json.loads(previous[0]).get("original_members", ()) if previous else ()
+        accepted = {m["name"]: m["sha256"] for m in members if "unreadable" in m}
+        present = {m["name"]: m for m in payload["original_members"]}
+        gone = {m["name"] for m in members} - accepted.keys() - present.keys()
+        refused = {
+            name: member for name, member in present.items()
+            if "unreadable" in member and accepted.get(name) != member["sha256"]
+        }
+        dropped = accepted.keys() - present.keys()
+        unproven = set(report.get("unproven_texts", ()))
+        if not (gone or refused or dropped or unproven):
+            continue
+        retired = {row[0] for row in repository.db.execute(
+            "SELECT unit_id FROM text_units WHERE active=1 AND logical_source_id=?",
+            (payload["logical_id"],),
+        )} - {entry["unit_id"] for entry in payload["records"]}
+        if retired and not unproven.isdisjoint(row[0] for row in repository.db.execute(
+            "SELECT s.source_text FROM text_units u JOIN source_revisions s "
+            "ON s.id=u.source_revision WHERE u.unit_id IN (SELECT value FROM json_each(?))",
+            (canonical(sorted(retired)),),
+        )):
+            refused = {name: m for name, m in present.items() if "unreadable" in m}
+        if gone or retired and (refused or dropped) or refused.keys() - accepted.keys():
+            missing |= (gone | dropped) if retired else gone
+            unreadable.update(refused)
+            leaving |= retired
+    if not missing and not unreadable:
+        return None
+    units = canonical(sorted(leaving))
+    counts = repository.db.execute(
+        "SELECT coalesce(sum(translation_revision IS NOT NULL),0),"
+        "coalesce(sum(status='approved'),0) FROM work_items "
+        "WHERE unit_id IN (SELECT value FROM json_each(?))", (units,),
+    ).fetchone()
+    return {
+        "missing": sorted(missing),
+        "unreadable": [
+            {"name": name, "reason": member["unreadable"]}
+            for name, member in sorted(unreadable.items())
+        ],
+        "records": len(leaving), "translated": counts[0], "approved": counts[1],
+        "token": sha256(canonical([
+            repository.project_id, sorted(missing),
+            [[name, member["sha256"]] for name, member in sorted(unreadable.items())], units,
+        ]).encode("utf-8")).hexdigest()[:16],
+    }
 
 
 def extract_to_project(
     paths: ProjectPaths, relative: str, *, engine: str = "auto",
-    format_rules: str | None = None,
+    format_rules: str | None = None, confirm_source_changes: str | None = None,
 ) -> dict[str, Any]:
     # Hold the writer lock during extraction, but no transaction while the worker runs.
     with ProjectRepository(paths) as repository:
@@ -333,7 +423,11 @@ def extract_to_project(
             )
         from unitytranslator.reader_adapters import result_from_report
 
-        validate_source_selection(repository, report)
+        try:
+            validate_source_selection(repository, report, confirmed=confirm_source_changes)
+        except SourceChangesUnconfirmed as exc:
+            exc.changes["report"] = str(output)
+            raise
         snapshot = repository.ingest_reader_result(result_from_report(
             report, replace_source_set=report.get("complete_source_set") is True
         ), format_rules=format_rules)[0]

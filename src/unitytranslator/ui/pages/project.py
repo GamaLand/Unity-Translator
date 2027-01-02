@@ -190,6 +190,9 @@ class ProjectController(PageController):
         window = self.window
         # The text rule upgrade was a choice for this extraction only.
         window.upgrade_text_rules.setChecked(False)
+        if "source_changes" in result:
+            window.confirm_source_changes(result)
+            return STOP
         window.show_capabilities(result.get("capabilities"))
         evidence = list((result.get("capabilities") or {}).get("extraction", {}).get(
             "evidence", ()

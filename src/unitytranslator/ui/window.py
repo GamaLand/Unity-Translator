@@ -1224,6 +1224,58 @@ class MainWindow(QMainWindow):
                if renpy and self.upgrade_text_rules.isChecked() else {}),
         })
 
+    def confirm_source_changes(self, result: dict[str, Any]) -> None:
+        """Ask before an extraction leaves script files out; nothing is stored until then.
+
+        ``result`` carries its own request and project: another extraction or project may
+        have been submitted or opened since, also while the question is shown.
+        """
+        changes, project_id = result["source_changes"], result["project_id"]
+        if self.closing or project_id != self.current_project_id:
+            return
+        dialog = QMessageBox(self)
+        dialog.setIcon(QMessageBox.Icon.Warning)
+        dialog.setWindowTitle(tr("Game script files changed"))
+        # File names and reasons come from the game: plain text only.
+        dialog.setTextFormat(Qt.TextFormat.PlainText)
+        dialog.setText(tr(
+            "{missing} script files read before are gone and {unreadable} cannot be read. "
+            "The extraction was not saved.",
+            missing=str(len(changes["missing"])), unreadable=str(len(changes["unreadable"])),
+        ))
+        dialog.setInformativeText(tr(
+            "Continue without these files? In total {records} records leave the active list "
+            "({translated} translated, {approved} approved), including lines in other files "
+            "that can no longer be identified safely. Their translations stay in the project "
+            "and return when the text can be read again. Text from unreadable files stays in "
+            "the original language in the game.",
+            records=str(changes["records"]), translated=str(changes["translated"]),
+            approved=str(changes["approved"]),
+        ))
+        dialog.setDetailedText("\n".join([
+            *(tr("{file}: missing", file=name) for name in changes["missing"]),
+            *(f"{item['name']}: {localize(item['reason'])}" for item in changes["unreadable"]),
+            tr("Report: {path}", path=result["report"]),
+        ]))
+        dialog.setStandardButtons(
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No
+        )
+        dialog.setDefaultButton(QMessageBox.StandardButton.No)
+        accepted = dialog.exec() == QMessageBox.StandardButton.Yes
+        if self.closing or project_id != self.current_project_id:
+            return
+        if accepted:
+            self.discovery.append(tr("Reading the source again without the listed files…"))
+            self.bridge.submit("extract", {
+                **result["request"], "project_id": project_id,
+                "confirm_source_changes": changes["token"],
+            })
+            return
+        self.discovery.append(tr(
+            "Extraction not saved: script files are missing or cannot be read. Existing "
+            "records are unchanged."
+        ))
+
     def check_game_process(self):
         if not self.project_open:
             return
@@ -3610,7 +3662,8 @@ class MainWindow(QMainWindow):
                 "unauthorized": tr("The model server denied access."),
                 "unsupported_option": tr("The model server does not support a generation option."),
                 "context_sources_changed": tr(
-                    "Dialogue context sources changed; prepare a new job and pilot."
+                    "The sources changed after this job was prepared. Cancel it and start a "
+                    "new one; finished translations are kept."
                 ),
             }
             self.job_status.setText(

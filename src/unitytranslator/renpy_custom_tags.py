@@ -101,15 +101,23 @@ def custom_tag_evidence(
             raise ValueError("Source extraction was cancelled.")
         if _MARKER not in raw:
             continue
-        text = raw.decode("utf-8-sig")
         if member.endswith("_ren.py"):
             # The same conversion contract the reader applies to the member.
             if python_dialect not in (PYTHON_BLOCKS_V1, PYTHON_BLOCKS_V2):
                 raise ValueError("The _ren.py source conversion contract has not been verified.")
-            if raw.startswith(b"\xef\xbb\xbf") and python_dialect == PYTHON_BLOCKS_V1:
-                raise ValueError("A BOM in _ren.py requires the verified BOM-aware source dialect.")
-            text = python_source_view(text).text
-        statements, _ = lex(text)
+        try:
+            text = raw.decode("utf-8-sig")
+            if member.endswith("_ren.py"):
+                if raw.startswith(b"\xef\xbb\xbf") and python_dialect == PYTHON_BLOCKS_V1:
+                    raise ValueError(
+                        "A BOM in _ren.py requires the verified BOM-aware source dialect."
+                    )
+                text = python_source_view(text).text
+            statements, _ = lex(text)
+        except ValueError:
+            # An unreadable member may register or remove any tag; prove none of them.
+            refuse(member, 1)
+            continue
         physical = text.split("\n")
         header: int | None = None
         body: int | None = None

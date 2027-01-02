@@ -6,7 +6,6 @@
   "Use up to two source utterances on each side within a verified Ren'Py segment. Uncertain order and Unity term tables use isolated translation. Changing this setting requires a matching reviewed pilot.": "Use up to two source utterances on each side within a verified Ren'Py segment. Uncertain order and Unity term tables use isolated translation. Changing this setting requires a matching reviewed pilot.",
   "Source references only; the request budget may reduce this window.": "Source references only; the request budget may reduce this window.",
   "No verified neighbouring dialogue for this record.": "No verified neighbouring dialogue for this record.",
-  "Dialogue context sources changed; prepare a new job and pilot.": "Dialogue context sources changed; prepare a new job and pilot.",
   "Ren'Py source: {file}:{line} · block {block} · speaker {speaker}": "Ren'Py source: {file}:{line} · block {block} · speaker {speaker}",
   "Unreviewed template text: {language} · {file}:{line}. Its target language and approval are not verified.": "Unreviewed template text: {language} · {file}:{line}. Its target language and approval are not verified.",
   "Ren'Py native-file export": "Ren'Py native-file export",
@@ -1028,7 +1027,6 @@
   "Portable record has invalid source ownership or format.": "Portable record has invalid source ownership or format.",
   "Portable record has invalid source ownership or format: Ren'Py sources must use one text rule.": "Portable record has invalid source ownership or format: Ren'Py sources must use one text rule.",
   "Previously active Ren'Py original-source anchor is missing.": "Previously active Ren'Py original-source anchor is missing.",
-  "Previously active Ren'Py original-source members are missing.": "Previously active Ren'Py original-source members are missing.",
   "Previously active Ren'Py templates are missing: {p0}": "Previously active Ren'Py templates are missing: {p0}",
   "Process enumeration incomplete": "Process enumeration incomplete",
   "Process snapshot failed": "Process snapshot failed",
@@ -1617,5 +1615,16 @@
   "The local review is paused; completed reviews were kept and {p0} records are left. Use Resume local review to continue.": "The local review is paused; completed reviews were kept and {p0} records are left. Use Resume local review to continue.",
   "{p0} records are left; Resume local review continues them with the same model once the server is ready.": "{p0} records are left; Resume local review continues them with the same model once the server is ready.",
   "The local review stopped after {p0} records in a row failed. Completed reviews were kept; check the model and its settings, then run the review again.": "The local review stopped after {p0} records in a row failed. Completed reviews were kept; check the model and its settings, then run the review again.",
-  "Wait for the local review to finish, or pause or cancel it first.": "Wait for the local review to finish, or pause or cancel it first."
+  "Wait for the local review to finish, or pause or cancel it first.": "Wait for the local review to finish, or pause or cancel it first.",
+  "The sources changed after this job was prepared. Cancel it and start a new one; finished translations are kept.": "The sources changed after this job was prepared. Cancel it and start a new one; finished translations are kept.",
+  "Source files are missing or cannot be read, so nothing was changed: {p0}. To continue without them, confirm this exact list with {p1}.": "Source files are missing or cannot be read, so nothing was changed: {p0}. To continue without them, confirm this exact list with {p1}.",
+  "Game script files changed": "Game script files changed",
+  "{missing} script files read before are gone and {unreadable} cannot be read. The extraction was not saved.": "{missing} script files read before are gone and {unreadable} cannot be read. The extraction was not saved.",
+  "Continue without these files? In total {records} records leave the active list ({translated} translated, {approved} approved), including lines in other files that can no longer be identified safely. Their translations stay in the project and return when the text can be read again. Text from unreadable files stays in the original language in the game.": "Continue without these files? In total {records} records leave the active list ({translated} translated, {approved} approved), including lines in other files that can no longer be identified safely. Their translations stay in the project and return when the text can be read again. Text from unreadable files stays in the original language in the game.",
+  "{file}: missing": "{file}: missing",
+  "Report: {path}": "Report: {path}",
+  "Reading the source again without the listed files…": "Reading the source again without the listed files…",
+  "Extraction not saved: script files are missing or cannot be read. Existing records are unchanged.": "Extraction not saved: script files are missing or cannot be read. Existing records are unchanged.",
+  "Bulk job ready: the reviewed pilot still applies. {count} records are new or changed since that pilot.": "Bulk job ready: the reviewed pilot still applies. {count} records are new or changed since that pilot.",
+  "Extraction request project identity does not match.": "Extraction request project identity does not match."
 }

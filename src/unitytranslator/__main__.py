@@ -5,7 +5,13 @@ import subprocess
 import sys
 from pathlib import Path
 
-from unitytranslator.discovery import extract_to_project, probe_source, save_report, scan
+from unitytranslator.discovery import (
+    SourceChangesUnconfirmed,
+    extract_to_project,
+    probe_source,
+    save_report,
+    scan,
+)
 from unitytranslator.filesystem import ProjectPaths
 from unitytranslator.providers import LocalProvider
 from unitytranslator.renpy_format import RENPY_DESCRIPTOR_FORMATS
@@ -55,6 +61,11 @@ def main() -> int:
                 "string keys, renpy-text-v3 also balanced custom text tags, renpy-text-v4 "
                 "also self-closing custom tags the game registers statically. New projects "
                 "use renpy-text-v4; existing projects keep their rule unless upgraded here.",
+            )
+            item.add_argument(
+                "--confirm-source-changes", metavar="TOKEN",
+                help="Continue without the exact missing or unreadable script files a "
+                "refused extraction listed with this token; their translations are kept",
             )
         if command in ("export-renpy", "export-renpy-zip"):
             item.add_argument(
@@ -122,7 +133,8 @@ def main() -> int:
         if args.command == "extract":
             print(json.dumps(
                 extract_to_project(
-                    paths, args.source, engine=args.engine, format_rules=args.format_rules
+                    paths, args.source, engine=args.engine, format_rules=args.format_rules,
+                    confirm_source_changes=args.confirm_source_changes,
                 ),
                 ensure_ascii=True, indent=2,
             ))
@@ -150,6 +162,9 @@ def main() -> int:
         print(json.dumps(summary, ensure_ascii=True, indent=2))
         return 0
     except (OSError, ValueError, subprocess.TimeoutExpired) as exc:
+        if isinstance(exc, SourceChangesUnconfirmed):
+            # The complete list and counts the token stands for.
+            print(json.dumps({"source_changes": exc.changes}, ensure_ascii=True, indent=2))
         print(f"Operation failed: {exc}", file=sys.stderr)
         return 1
 

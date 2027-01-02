@@ -492,7 +492,7 @@ def test_missing_loose_member_does_not_retire_previous_records(tmp_path):
     with ProjectRepository(paths) as repo:
         approved = approve(repo, "Extra text.", "Ek metin.")
     extra.unlink()
-    with pytest.raises(ValueError, match="members are missing"):
+    with pytest.raises(ValueError, match="extra.rpy \\(missing\\)"):
         extract_to_project(paths, "game/script.rpy")
     with ProjectRepository(paths) as repo:
         archived = repo.db.execute(

@@ -475,6 +475,19 @@ reuses its format checks: two native exports took 49.3 and 37.4 s against 52.1 a
 Script lines name 17 of the files (39 string literals, 9 `{font=}` tags), 14 named
 files were not found and 1 tag is dynamic. Which fonts the game shows was not checked.
 
+On 2 January 2027, game updates were measured on copies of LR2 projects and scripts;
+nothing was launched and the game folder was only read. One small mod update kept 114,225
+of 114,226 records (1 new, 1 retired) and all 345 approvals; the state of 1 October 2026
+against the current one differed by 141 new and 140 retired records, that of
+15 November 2025 by 1,043 and 204. No record changed in place. With an older
+`sex_positions/doggy.rpy`, whose menu order is refused, and one mod script deleted, the
+extraction first stored nothing and named both files and 607 records, 10 of them
+approved. After confirmation 113,619 records stayed active, none excluded for an
+ambiguous ID; restoring the files brought back all 114,226 with their 15 approvals, and the reviewed
+pilot stayed valid throughout. Without unreadable files the reader's report is identical
+to the previous reader's in every field. The confirmation check added 1-2 s to a
+67-second probe.
+
 On 29 December 2026 the LR2 font uses were traced by reading its scripts as text, and
 Turkish sample text was drawn offscreen from the font files; nothing was launched. The
 fonts its styles, preferences and `{font=}` tags select (the default, title, text-message and
